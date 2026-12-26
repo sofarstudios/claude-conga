@@ -8,8 +8,10 @@ export const config = {
   chatBox: { first: 'Describe what comes next', later: 'Describe a change, or share it' },
   /** The headline on the start screen. */
   headline: 'Welcome to Claude Conga',
-  /** Large, above the headline. */
+  /** Before the headline where no picture can be shown. */
   emblem: '🪩',
+  /** Our disco ball, large above the headline. The plugin's icon is the same drawing. */
+  ball: 'starter/ball.png',
   /** The big button that starts a turn. */
   startButton: 'Get In Line',
   /** What it says, with moving dots, while the turn is made ready: about two seconds. */

@@ -1,7 +1,7 @@
 import { atom, read, update } from 'claude-code'
 import type { EngineInterface, Register } from 'claude-code'
 import { config } from '../config.mjs'
-import { coverBox, headline, startFace, tileBox, tilesToLoad, type Cell, type Tile } from './layout'
+import { ballBox, coverBox, headline, startFace, tileBox, tilesToLoad, type Cell, type Tile } from './layout'
 import { pencil, readSketch } from '../scripts/sketch.mjs'
 import { dataDir, draw, isWorkingCopy, pictureFile, runScript, type Attached } from './draw'
 
@@ -385,6 +385,7 @@ export const register: Register = on => {
   let scrolls = 0 // moves the person made that the app told us about
   const pixels = new Map<string, string>()
   let paper: string | undefined // the start screen's sheet; empty if it could not be read
+  let ball: string | undefined // and its disco ball, likewise
 
   on('session.start', async ($, e, next) => {
     loadedAt = await $.clock.now()
@@ -587,6 +588,7 @@ export const register: Register = on => {
       const startWords = typeof startLook === 'number' ? config.startLoading : config.startButton
       const startHeight = Math.round(Math.min(startWidth / 4, (rows * cell.height) / 2))
       paper ??= await $.fs.read(await pictureFile($, config.paper.file), { as: 'bytes' }).then(file => file.base64).catch(() => '')
+      ball ??= await $.fs.read(await pictureFile($, config.ball), { as: 'bytes' }).then(file => file.base64).catch(() => '')
       const sheet = coverBox(e.props.bodyColumns, rows, cell, config.paper)
       const rowsAbove = Math.max(1, Math.round((rows - (e.surface === 'desktop' ? startHeight / cell.height : 1)) / 2))
       return (
@@ -597,13 +599,19 @@ export const register: Register = on => {
               <Image source={{ png: paper }} columns={sheet.columns} rows={sheet.rows} alt="Paper" />
             </Box>
           )}
-          <Box position="absolute" top={0} left={0} width="100%" height={rowsAbove} alignItems="center" justifyContent="center">
+          <Box position="absolute" top={0} left={0} width="100%" height={rowsAbove} flexDirection="column" alignItems="center" justifyContent="center">
             {e.surface === 'desktop'
               ? (() => {
                   const { Svg } = $.ui.resolve(e)
                   const width = Math.round(e.props.bodyColumns * cell.width)
-                  const { source, height } = headline(config.headline, config.emblem, width, Math.floor(rowsAbove * cell.height))
-                  return <Svg source={source} alt={config.headline} width={width} height={height} />
+                  const { source, height } = headline(config.headline, width)
+                  const box = ball ? ballBox(e.props.bodyColumns, rowsAbove, height, cell) : undefined
+                  return (
+                    <Box flexDirection="column" alignItems="center">
+                      {box && <Image source={{ png: ball! }} columns={box.columns} rows={box.rows} alt="Disco ball" />}
+                      <Svg source={source} alt={config.headline} width={width} height={height} />
+                    </Box>
+                  )
                 })()
               : <Text bold>{`${config.emblem} ${config.headline}`}</Text>}
           </Box>

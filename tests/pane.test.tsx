@@ -46,7 +46,7 @@ for (const [where, hasTool] of [['in the app', true], ['in a terminal', false]] 
 test('the panel opens on just a Start button, and the first piece carries on from the starter', async ($, on) => {
   const { asked, ran } = world(on, [], [])
   const ui = await $.ui.mount(pane('dock', 90))
-  expect((await ui.findAll({ type: 'Image' })).map((i: any) => i.props.alt)).toEqual(['Paper'])
+  expect((await ui.findAll({ type: 'Image' })).map((i: any) => i.props.alt)).toEqual(['Paper', 'Disco ball'])
   expect((await ui.findAll({ type: 'Button' })).map((b: any) => b.props.label)).toEqual(['Get In Line'])
   await ui.press({ key: 'start' })
   expect(ran[0].join(' ')).toMatch(/starter/)
@@ -220,6 +220,7 @@ test('the start button is three eighths of the panel wide, and a wide button in 
   expect(Number(face[1])).toBe(Math.round(90 * width * 0.375))
   expect(Number(face[2])).toBe(Math.round((90 * width * 0.375) / 4))
   expect(await ui.find({ type: 'Svg', props: { alt: 'Welcome to Claude Conga' } } as any)).toBeDefined()
+  expect(await ui.find({ type: 'Image', props: { alt: 'Disco ball' } } as any)).toBeDefined()
   // The count sits just under the button.
   const rows = 40, tall = Number(face[2]) / config.fallbackCell.height
   const under: any = (await ui.findAll({ type: 'Box' })).find((b: any) => b.props.position === 'absolute' && b.props.top > rows / 2)

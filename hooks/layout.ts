@@ -56,18 +56,21 @@ export function startFace(text: string, width: number, height: number, state: 'r
     + `<text x="50%" y="50%" dy="0.35em" text-anchor="middle" font-family="-apple-system, system-ui, sans-serif" font-weight="700" font-size="${size}" fill="${isPressed ? '#f3cdbd' : '#fff'}">${text}${dots}</text></g></svg>`
 }
 
-/** The start screen's headline, on one line across `width` pixels, with the emblem large above it where there is room. */
-export function headline(text: string, emblem: string, width: number, room: number) {
+/** The start screen's headline, on one line across `width` pixels. */
+export function headline(text: string, width: number) {
   const size = Math.round(width * 0.06)
-  const line = Math.round(size * 1.4)
-  const big = Math.min(Math.round(size * 2.6), Math.floor((room - line) / 1.25))
-  const above = big >= size ? Math.round(big * 1.25) : 0
-  const height = above + line
+  const height = Math.round(size * 1.4)
   const safe = text.replace(/&/g, '&amp;').replace(/</g, '&lt;')
   return {
     height,
     source: `<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}" viewBox="0 0 ${width} ${height}">`
-      + (above ? `<text x="50%" y="${Math.round(big * 0.95)}" text-anchor="middle" font-family="Apple Color Emoji, Segoe UI Emoji, Noto Color Emoji, sans-serif" font-size="${big}">${emblem}</text>` : '')
-      + `<text x="50%" y="${above + line / 2}" dy="0.35em" text-anchor="middle" font-family="-apple-system, system-ui, sans-serif" font-weight="700" font-size="${size}" fill="#000">${safe}</text></svg>`,
+      + `<text x="50%" y="50%" dy="0.35em" text-anchor="middle" font-family="-apple-system, system-ui, sans-serif" font-weight="700" font-size="${size}" fill="#000">${safe}</text></svg>`,
   }
+}
+
+/** The disco ball above the headline, a fifth of the pane wide or as big as there is room for; nothing where it would be tiny. */
+export function ballBox(bodyColumns: number, rowsAbove: number, headlineHeight: number, cell: Cell) {
+  const room = Math.floor(rowsAbove - headlineHeight / cell.height - 1)
+  const rows = Math.min(room, Math.round((bodyColumns * cell.width * 0.2) / cell.height))
+  return rows < 3 ? undefined : { rows, columns: Math.round((rows * cell.height) / cell.width) }
 }
