@@ -1,0 +1,13 @@
+{
+  "name": "conga-server",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "wrangler dev",
+    "fast": "wrangler dev --var SPEED:12",
+    "deploy": "wrangler deploy"
+  },
+  "devDependencies": {
+    "wrangler": "^4.172.1"
+  }
+}
