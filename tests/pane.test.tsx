@@ -57,6 +57,7 @@ test('the panel opens on just a Start button, and the first piece carries on fro
 test('Share shows the whole conga line with nothing over it, and Start leads to the next turn', async ($, on) => {
   const { ran, opened } = world(on, [], ['0001.png', '0002.png', ...three])
   on('ui.close', () => ({ value: undefined }))
+  await $.command.run({ command: 'conga', args: '' } as any)
   const ui = await $.ui.mount(pane('dock', 90))
   await ui.press({ key: 'start' })
   await say($, 'a whale')
@@ -69,7 +70,7 @@ test('Share shows the whole conga line with nothing over it, and Start leads to 
   expect(await ui.find({ type: 'Text' })).toBeUndefined()
   await above.press({ key: 'open' })
   await ui.redraw()
-  expect(opened.length).toBe(1)
+  expect(opened.length).toBe(2) // by /conga, then by Start
   await ui.press({ key: 'start' }); await ui.redraw()
   expect(ran.at(-1)!.join(' ')).toMatch(/prepare .*pieces\/0002.png/)
   expect((await ui.findAll({ type: 'Image' })).length).toBe(1)
@@ -79,10 +80,13 @@ test('Share shows the whole conga line with nothing over it, and Start leads to 
   expect((await full.findAll({ type: 'Image' })).length).toBe(1)
 })
 
-test('the game bar is always there, with Start between turns', async ($, on) => {
+test('the game bar keeps out of a session until /conga is typed, then stays, with Start between turns', async ($, on) => {
   world(on, [])
   on('ui.close', () => ({ value: undefined }))
   const bar = await $.ui.mount(band)
+  expect(await bar.find({ key: 'bar' })).toBeUndefined()
+  expect((await bar.findAll({ type: 'Button' })).length).toBe(0)
+  await $.command.run({ command: 'conga', args: '' } as any); await settle()
   const look = async () => { await bar.redraw(); const { label, endsAt } = (await bar.find({ key: 'bar' }))!.props.props as any; return [label, endsAt === null ? 'no clock' : 'clock', ...(await bar.findAll({ type: 'Button' })).map((b: any) => b.props.label)].join(', ') }
   const idle = '🪩 Claude Conga, no clock, Start'
   expect(await look()).toBe(idle)

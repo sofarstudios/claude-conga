@@ -1,3 +1,4 @@
+import { atom, read, update } from 'claude-code'
 import type { EngineInterface, Register } from 'claude-code'
 import { config } from '../config.mjs'
 import { coverBox, headline, startFace, tileBox, tilesToLoad, type Cell, type Tile } from './layout'
@@ -5,6 +6,8 @@ import { pencil, readSketch } from '../scripts/sketch.mjs'
 import { dataDir, draw, isWorkingCopy, pictureFile, runScript, type Attached } from './draw'
 
 const PANE = 'conga'
+/** Most sessions are for work, so the game keeps out of one until /conga is typed there. Kept with the conversation. */
+const isPlaying = atom({ plugin: 'conga', key: 'isPlaying' } as const, false)
 // The rulers: a blank of known pixels in a known count of cells, the rest measured.
 const RULER = { columns: 250, widthPx: 1200, rows: 200, heightPx: 2400 }
 const blank = (w: number, h: number) =>
@@ -226,6 +229,7 @@ async function show($: EngineInterface) {
 async function openGame($: EngineInterface) {
   finished = undefined
   const opened = await show($)
+  if (opened.isPlaced) await update($, isPlaying, () => true, { lasts: 'transcript' })
   $.ui.invalidate('ui.render')
   return opened.isPlaced ? undefined : `${config.name} could not open: ${opened.reason}`
 }
@@ -456,9 +460,10 @@ export const register: Register = on => {
   on('ui.render', { component: 'AbovePrompt' }, async ($, e, next) => {
     if (e.surface !== 'desktop' && e.surface !== 'terminal') return next(e)
     const mine = turn
+    if (!mine && !(await read($, isPlaying))) return next(e)
     const isMaker = await isWorkingCopy($)
     const { Box, Button, Client } = $.ui.resolve(e)
-    // The bar never leaves: between turns it offers the next one.
+    // Once the game is open in a session the bar never leaves: between turns it offers the next one.
     if (!mine) return (
       <Box flexDirection="row" gap={2} alignItems="center">
         <Client key="bar" module="./bar.tsx" flexGrow={1} height={1} props={{ endsAt: null, pausedMs: null, lastCallMs: config.lastCallMs, isDrawing: false, label: config.gameBar.idle }} />

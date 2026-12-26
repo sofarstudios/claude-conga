@@ -2,6 +2,7 @@
 import { spawnSync } from 'node:child_process'
 import fs from 'node:fs'; import net from 'node:net'; import os from 'node:os'; import path from 'node:path'; import { fileURLToPath } from 'node:url'
 import { config } from '../config.mjs'
+import { decode } from './png.mjs'
 const here = path.dirname(fileURLToPath(import.meta.url)), tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'conga-smoke-')), strip = 103
 const run = (...args) => {
   const r = spawnSync('/bin/sh', [path.join(here, 'run.sh'), ...args], { encoding: 'utf8' }), said = JSON.parse(r.stdout || '{"ok":false,"error":"no answer"}')
@@ -52,6 +53,14 @@ x.fillStyle = '#e4572e'; x.fillRect(${400 * n}, 0, 150, 1080);</script></body></
   run('render.mjs', 'prepare', path.join(block, 'house.txt'), `${strip}`, block)
   const whole = fs.readFileSync(path.join(block, 'edges.txt'), 'utf8')
   if (!/^1\. a cream BLOCK, 1[12]\d\dpx wide: left side M\d+ 0L\d+ 103, right side .*inside it green from x \d+ to \d+$/.test(whole)) throw new Error('A broad body was not handed over whole: ' + whole)
+  // Several strokes on one line stay apart, and a thick one keeps its colour.
+  const apart = path.join(tmp, 'apart'); fs.mkdirSync(apart)
+  fs.writeFileSync(path.join(apart, 'v1.txt'), 'line yellow 40 M300 500h200M1300 500h200\nline dark 40 M300 800l200 0m800 0l200 0\nline dark 20 M300 1000h1200\n')
+  run('render.mjs', 'render', path.join(apart, 'v1.txt'), apart, '1')
+  const sheet = decode(fs.readFileSync(path.join(apart, 'v1-full.png'))), at = (x, y) => [...sheet.rgb.subarray((y * sheet.w + x) * 3, (y * sheet.w + x) * 3 + 3)]
+  if ([[900, 500], [900, 800]].some(p => at(...p)[0] < 200)) throw new Error('Separate strokes were joined into one.')
+  const [red, , blue] = at(400, 500)
+  if (red < 150 || red - blue < 60) throw new Error(`A thick yellow line lost its colour: ${at(400, 500)}`)
   const state = JSON.parse(fs.readFileSync(path.join(tmp, 'data/line.json'), 'utf8')), tall = config.full.height * 2 - strip
   if (state.pieces.length !== 2 || state.height !== tall) throw new Error(`The conga line came out ${state.height}px tall with ${state.pieces.length} pieces, not ${tall}px with 2.`)
   console.log('Two pieces drawn and joined each way, cut off from the network.')
