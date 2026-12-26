@@ -1,7 +1,8 @@
 import { atom, read, update } from 'claude-code'
 import type { EngineInterface, Register } from 'claude-code'
 import { config } from '../config.mjs'
-import { ballBox, coverBox, headline, startFace, tileBox, tilesToLoad, type Cell, type Tile } from './layout'
+import { clubButton, clubLayout, clubScene } from './club'
+import { handNote, tileBox, tilesToLoad, type Cell, type Tile } from './layout'
 import { pencil, readSketch } from '../scripts/sketch.mjs'
 import { dataDir, draw, isWorkingCopy, pictureFile, runScript, type Attached } from './draw'
 
@@ -114,6 +115,7 @@ async function drawWaiting($: EngineInterface, stopped: AbortSignal | undefined)
   stopped?.addEventListener('abort', () => stop.abort())
   const since = await $.clock.now()
   mine.isDrawing = true
+  void $.store.set('hasDrawn', true).catch(() => {}) // the first-time note has done its job
   mine.isInking = false
   mine.sketch = undefined
   const sketchTimes: number[] = []
@@ -384,8 +386,7 @@ export const register: Register = on => {
   const measured: { width?: number; height?: number } = {}
   let scrolls = 0 // moves the person made that the app told us about
   const pixels = new Map<string, string>()
-  let paper: string | undefined // the start screen's sheet; empty if it could not be read
-  let ball: string | undefined // and its disco ball, likewise
+  let club: { key: string; scene: string } | undefined // the start screen, drawn once for each size of pane
 
   on('session.start', async ($, e, next) => {
     loadedAt = await $.clock.now()
@@ -553,6 +554,16 @@ export const register: Register = on => {
           </Box>
         )
       })()
+      const hint = e.surface === 'desktop' && !mine.isDrawing && !mine.shown && !(await $.store.get('hasDrawn').catch(() => true)) && (() => {
+        const { Svg } = $.ui.resolve(e)
+        const top = Math.ceil((frame.rows * mine.stripHeight) / 1080), room = (frame.rows - top) * cell.height
+        const width = Math.round(Math.min(e.props.bodyColumns * cell.width, (room * 600) / 290) * 0.75)
+        return (
+          <Box key="hint" position="absolute" top={top} left={0} width="100%" justifyContent="center">
+            <Svg source={handNote(config.firstTime, width)} alt={config.firstTime.join(' ')} width={width} height={Math.round((width * 290) / 600)} />
+          </Box>
+        )
+      })()
       return (
         <Box flexDirection="column" width="100%" minHeight={e.props.scroll.bodyRows} backgroundColor={config.background}>
           {e.surface === 'desktop' && measure($, e)}
@@ -561,6 +572,7 @@ export const register: Register = on => {
               <Image source={{ png }} columns={frame.columns} rows={frame.rows} alt="Your piece so far" />
               {live}
             </Box>
+            {hint}
           </Box>
         </Box>
       )
@@ -583,55 +595,33 @@ export const register: Register = on => {
     if (!isFull && !finished) {
       if (!isStarting) askAhead($, pictureWidthPx)
       const rows = Math.max(3, e.props.scroll.bodyRows)
-      // The button is three eighths of the panel wide, and a quarter as tall as that.
-      const startWidth = Math.round(e.props.bodyColumns * cell.width * 0.375)
-      const startWords = typeof startLook === 'number' ? config.startLoading : config.startButton
-      const startHeight = Math.round(Math.min(startWidth / 4, (rows * cell.height) / 2))
-      paper ??= await $.fs.read(await pictureFile($, config.paper.file), { as: 'bytes' }).then(file => file.base64).catch(() => '')
-      ball ??= await $.fs.read(await pictureFile($, config.ball), { as: 'bytes' }).then(file => file.base64).catch(() => '')
-      const sheet = coverBox(e.props.bodyColumns, rows, cell, config.paper)
-      const rowsAbove = Math.max(1, Math.round((rows - (e.surface === 'desktop' ? startHeight / cell.height : 1)) / 2))
+      const words = typeof startLook === 'number' ? config.startLoading : config.startButton
+      const press = () => { void startOnce($, pictureWidthPx) }
+      if (e.surface !== 'desktop') return (
+        <Box width="100%" height={rows} flexDirection="column" gap={1} alignItems="center" justifyContent="center">
+          <Text bold>{`${config.emblem} ${config.headline}`}</Text>
+          <Button key="start" label={words} variant="primary" onPress={press} />
+        </Box>
+      )
+      const { Svg } = $.ui.resolve(e)
+      // A little wider and taller than the pane, so that no edge shows.
+      const OVER = 2, width = Math.round((e.props.bodyColumns + OVER * 2) * cell.width), height = Math.round((rows + 1) * cell.height)
+      const place = clubLayout(width, height, cell), key = `${width}x${height}`
+      if (club?.key !== key) club = { key, scene: clubScene(config.headline, width, height, place) }
       return (
-        <Box width="100%" height={rows} alignItems="center" justifyContent="center" overflow="hidden" backgroundColor={config.background}>
-          {e.surface === 'desktop' && measure($, e)}
-          {e.surface === 'desktop' && paper && (
-            <Box key="paper" position="absolute" top={0} left={sheet.left} width={sheet.columns} height={sheet.rows}>
-              <Image source={{ png: paper }} columns={sheet.columns} rows={sheet.rows} alt="Paper" />
-            </Box>
-          )}
-          <Box position="absolute" top={0} left={0} width="100%" height={rowsAbove} flexDirection="column" alignItems="center" justifyContent="center">
-            {e.surface === 'desktop'
-              ? (() => {
-                  const { Svg } = $.ui.resolve(e)
-                  const width = Math.round(e.props.bodyColumns * cell.width)
-                  const { source, height } = headline(config.headline, width)
-                  const box = ball ? ballBox(e.props.bodyColumns, rowsAbove, height, cell) : undefined
-                  return (
-                    <Box flexDirection="column" alignItems="center">
-                      {box && <Image source={{ png: ball! }} columns={box.columns} rows={box.rows} alt="Disco ball" />}
-                      <Svg source={source} alt={config.headline} width={width} height={height} />
-                    </Box>
-                  )
-                })()
-              : <Text bold>{`${config.emblem} ${config.headline}`}</Text>}
+        <Box width="100%" height={rows} overflow="hidden" backgroundColor={config.startScreen.background}>
+          {measure($, e)}
+          <Box key="club" position="absolute" top={0} left={-OVER} width={e.props.bodyColumns + OVER * 2} height={rows + 1}>
+            <Svg source={club.scene} alt={config.headline} width={width} height={height} />
           </Box>
-          {/* Placed like the paper, or the paper would lie over it. */}
-          <Box position="absolute" top={rowsAbove} left={0} width="100%" justifyContent="center">
-          {e.surface === 'desktop'
-            ? (() => {
-                // Only a card can be this big, and only the desktop draws an Svg.
-                const { Svg } = $.ui.resolve(e)
-                return (
-                  <Button key="start" label={config.startButton} plain onPress={() => { void startOnce($, pictureWidthPx) }}>
-                    <Svg source={startFace(startWords, startWidth, startHeight, startLook)} alt={startWords} width={startWidth} height={startHeight} />
-                  </Button>
-                )
-              })()
-            : <Button key="start" label={startWords} variant="primary" onPress={() => { void startOnce($, pictureWidthPx) }} />}
+          <Box position="absolute" top={place.above} left={0} width="100%" justifyContent="center">
+            <Button key="start" label={config.startButton} plain onPress={press}>
+              <Svg source={clubButton(words, place.button.width, place.button.height, startLook)} alt={words} width={place.button.width} height={place.button.height} />
+            </Button>
           </Box>
           {config.inLine && await isWorkingCopy($) && (
-            <Box position="absolute" top={rowsAbove + (e.surface === 'desktop' ? startHeight / cell.height : 1) + 1.4} left={0} width="100%" height={1} justifyContent="center">
-              <Text color={config.ink}>{config.inLine}</Text>
+            <Box position="absolute" top={place.above + place.button.height / cell.height + 0.6} left={0} width="100%" height={1} justifyContent="center">
+              <Text color={config.startScreen.ink}>{config.inLine}</Text>
             </Box>
           )}
         </Box>

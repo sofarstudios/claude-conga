@@ -10,8 +10,6 @@ export const config = {
   headline: 'Welcome to Claude Conga',
   /** Before the headline where no picture can be shown. */
   emblem: '🪩',
-  /** Our disco ball, large above the headline. The plugin's icon is the same drawing. */
-  ball: 'starter/ball.png',
   /** The big button that starts a turn. */
   startButton: 'Get In Line',
   /** What it says, with moving dots, while the turn is made ready: about two seconds. */
@@ -25,8 +23,10 @@ export const config = {
   colors: 128,
   /** The pane's own background, the same as an undrawn canvas. */
   background: '#f1e9d8',
-  /** The sheet behind the start screen, made by scripts/paper.mjs. */
-  paper: { file: 'starter/paper.png', width: 800, height: 1350 },
+  /** Written by hand under the strip, until a player's first drawing. The last line is underlined. */
+  firstTime: ['Continue this drawing.', 'Describe what comes next in the', 'Claude Code prompt.'],
+  /** The start screen's background and lettering. */
+  startScreen: { background: '#000000', ink: '#ffffff' },
   /** Words on it. */
   ink: '#2b2b2b',
   inkError: '#b3261e',

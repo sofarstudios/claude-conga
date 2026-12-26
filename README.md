@@ -35,7 +35,7 @@ To say something to Claude during a turn, start with "Claude".
 | `config.mjs` | Every setting, and the drawing instructions |
 | `hooks/` | The panel, the bar above the prompt, and the call to Claude |
 | `scripts/` | Inks a sketch in a sealed Chrome and joins it to the conga line |
-| `starter/` | The picture the first piece carries on from, and the start screen's paper |
+| `starter/` | The picture the first piece carries on from |
 
 Claude draws in a shorthand of simple shapes and lines, which you watch appear as a pencil sketch. Then the game inks it: a throwaway Chrome with no network, stopped after ten seconds at most, turns the sketch into the finished picture. No AI is used for that step.
 
