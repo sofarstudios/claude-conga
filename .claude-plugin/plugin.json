@@ -4,6 +4,7 @@
   "version": "0.1.0",
   "description": "An endless drawing passed down a line of players, drawn with Claude beside the chat",
   "types": "./types/index.d.ts",
-  "author": { "name": "So Far Studios" },
+  "author": { "name": "So Far Studios", "url": "https://github.com/sofarstudios" },
+  "icon": "./.claude-plugin/icon.png",
   "repository": "https://github.com/sofarstudios/claude-conga"
 }

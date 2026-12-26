@@ -52,3 +52,5 @@ The last one plays two pieces with a real browser and no Claude. `claude --plugi
 ## Rights
 
 © 2026 So Far Studios. All rights reserved. You may install and play the game; please do not copy, change or republish it.
+
+The disco ball icon is from [Noto Emoji](https://github.com/googlefonts/noto-emoji) by Google, under the SIL Open Font License 1.1 (`licenses/noto-emoji.txt`).
