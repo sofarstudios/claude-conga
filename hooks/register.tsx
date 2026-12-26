@@ -1,0 +1,676 @@
+import type { EngineInterface, Register } from 'claude-code'
+import { config } from '../config.mjs'
+import { coverBox, headline, startFace, tileBox, tilesToLoad, type Cell, type Tile } from './layout'
+import { pencil, readSketch } from '../scripts/sketch.mjs'
+import { dataDir, draw, isWorkingCopy, pictureFile, runScript, type Attached } from './draw'
+
+const PANE = 'conga'
+// The rulers: a blank of known pixels in a known count of cells, the rest measured.
+const RULER = { columns: 250, widthPx: 1200, rows: 200, heightPx: 2400 }
+const blank = (w: number, h: number) =>
+  `<svg xmlns="http://www.w3.org/2000/svg" width="${w}" height="${h}"></svg>`
+
+const log: Record<string, unknown> = {}
+let written = ''
+
+// For Claude to read back: what the real pane reported.
+async function note($: EngineInterface, facts: Record<string, unknown>) {
+  Object.assign(log, facts)
+  const text = JSON.stringify(log, null, 1)
+  if (text === written) return
+  written = text
+  await $.fs.write(`${await dataDir($)}/debug.json`, text).catch(() => {})
+}
+
+/** Changes with every load. The app keeps the rulers across a reload, and they answer again only when this changes. */
+let loadedAt = 0
+
+/** Two invisible rulers behind the first tile, taking no room. */
+function measure($: EngineInterface, e: any) {
+  const { Box, Svg, Client } = $.ui.resolve(e)
+  return (
+    <Box position="absolute" top={0} left={0} width="100%" height={1} overflow="hidden">
+      <Box position="absolute" top={0} left={0} width={RULER.columns} height={1} flexDirection="row">
+        <Svg source={blank(RULER.widthPx, 1)} alt=" " width={RULER.widthPx} height={1} />
+        <Client key="ruler-x" module="./ruler.tsx" flexGrow={1} height={1} props={{ loadedAt }} />
+      </Box>
+      <Box position="absolute" top={0} left={0} width={10} height={RULER.rows} flexDirection="column">
+        <Svg source={blank(1, RULER.heightPx)} alt=" " width={1} height={RULER.heightPx} />
+        <Client key="ruler-y" module="./ruler.tsx" flexGrow={1} width={2} props={{ loadedAt }} />
+      </Box>
+    </Box>
+  )
+}
+
+type Turn = {
+  dir: string
+  stripHeight: number
+  endsAt: number
+  /** The version on show: 0 is the blank canvas. */
+  shown: number
+  /** Counts every attempt, failed ones too. */
+  tries: number
+  html?: string
+  isDrawing?: boolean
+  /** What Claude has sketched so far, while it draws; `lines` is how many could be read. */
+  sketch?: { text: string; lines: number }
+  isInking?: boolean
+  isAskingToCancel?: boolean
+  /** Dev mode: the clock waits and typing goes to Claude. */
+  isDev?: boolean
+  /** Time ran out while Claude was drawing: what it is drawing is shared when it is done. */
+  isTimeUp?: boolean
+  /** The time left while the clock waits, in dev mode only. */
+  pausedMs?: number
+  /** Counts the alarms set, so only the latest one ends the turn. */
+  alarm: number
+  waiting: { prompt: string; images: Attached[] }[]
+  /** Stops the drawing under way. */
+  stop?: AbortController
+}
+let turn: Turn | undefined
+/** The piece just submitted, on show until the next turn. */
+let finished: { dir: string; shown: number; isJoining: boolean; error?: string } | undefined
+/** Set when a piece was just shared: the view starts at the newest piece. */
+let landing = false
+let isLanding = false
+/** Prompts let into the chat for the game, until the chat turn that carries them starts. */
+const sent: string[] = []
+/** The chat turns the game answers, so that no model is asked. */
+const gameTurns = new Set<string>()
+/** "Claude, ..." during a turn is for the chat, not the drawing. */
+const isForClaude = (text: string) => /^\s*(hey\s+)?@?claude\b/i.test(text)
+
+async function readImages($: EngineInterface, attachments: readonly { type: string; id?: string }[]): Promise<Attached[]> {
+  const images: Attached[] = []
+  for (const { type, id } of attachments) {
+    if (type !== 'image' || !id) continue
+    let base64 = '', offset: number | undefined = 0, mediaType = 'image/png'
+    while (offset !== undefined) {
+      const part = await $.prompt.media({ id, offset }) as any
+      if (part.base64 === undefined) throw new Error('that image could not be read')
+      base64 += part.base64
+      mediaType = part.mediaType
+      offset = part.next
+    }
+    images.push({ mediaType, base64 })
+  }
+  return images
+}
+
+/** Draws every prompt that is waiting, together, and says in a line how it went. */
+async function drawWaiting($: EngineInterface, stopped: AbortSignal | undefined): Promise<string> {
+  const mine = turn
+  if (!mine) return 'That turn is over, so this was not drawn.'
+  const batch = mine.waiting.splice(0)
+  if (!batch.length) return mine.shown ? `Already in version ${mine.shown}.` : 'Nothing to draw.'
+  const version = ++mine.tries
+  const images = batch.flatMap(b => b.images)
+  const stop = mine.stop = new AbortController()
+  if (stopped?.aborted) stop.abort()
+  stopped?.addEventListener('abort', () => stop.abort())
+  const since = await $.clock.now()
+  mine.isDrawing = true
+  mine.isInking = false
+  mine.sketch = undefined
+  const sketchTimes: number[] = []
+  $.ui.invalidate('ui.render')
+  const drawn = await draw($, {
+    dir: mine.dir, version, stripHeight: mine.stripHeight, html: mine.html,
+    prompt: batch.map(b => b.prompt).join('\nThen: '), images, signal: stop.signal,
+    onText: text => {
+      if (!config.inkStyle || turn !== mine) return
+      const lines = readSketch(text, false).length
+      if (lines === (mine.sketch?.lines ?? 0)) return
+      mine.sketch = { text, lines }
+      sketchTimes.push(lines)
+      $.ui.invalidate('ui.render')
+    },
+    onInk: () => { mine.isInking = !!config.inkStyle; $.ui.invalidate('ui.render') },
+  }).catch((error: unknown) => ({ ok: false as const, error: String((error as Error)?.message ?? error) }))
+  mine.isDrawing = false
+  mine.isInking = false
+  if (turn !== mine) return 'The turn ended before this was drawn.'
+  if (drawn.ok) {
+    mine.html = drawn.html
+    mine.shown = version
+    timings.push({ version, model: config.model, effort: config.effort, modelMs: drawn.modelMs, renderMs: drawn.renderMs, joinMatch: drawn.joinMatch, tokens: drawn.tokens, images: images.length, handoffs: drawn.handoffs, isCut: drawn.isCut, characters: drawn.html.length, sketchSteps: sketchTimes })
+  }
+  $.ui.invalidate('ui.render')
+  await note($, { timings, lastError: drawn.ok ? null : drawn.error })
+  const said = drawn.ok
+    ? `Version ${version} is ready (${Math.round(((await $.clock.now()) - since) / 1000)} seconds).`
+    : `${drawn.error}${mine.shown ? ` Version ${mine.shown} is still there.` : ''}`
+  if (mine.isTimeUp) $.clock.after(0, () => timeUp($, mine))
+  return said
+}
+const timings: Record<string, unknown>[] = []
+
+/** Draws the set in config.mjs at once, for Claude to look at and time. */
+async function bench($: EngineInterface) {
+  const root = `${await dataDir($)}/bench/${await $.clock.now()}`
+  const results = await Promise.all(config.bench.map(async (one: any) => {
+    const dir = `${root}/${one.name}`, stripHeight = 103
+    await $.fs.write(`${dir}/turn.json`, JSON.stringify({ ...one, stripHeight }))
+    const ready = await runScript($, ['prepare', await pictureFile($, config.inkStyle ? 'starter/first.txt' : one.from), `${stripHeight}`, dir])
+    if (!ready.ok) return { ...one, ...ready }
+    const drawn = await draw($, { dir, version: 1, stripHeight, prompt: one.prompt, images: [], model: one.model, measure: one.measure })
+      .catch((error: unknown) => ({ ok: false as const, error: String(error) }))
+    return { ...one, ...drawn, html: undefined, characters: drawn.ok ? drawn.html.length : 0 }
+  }))
+  await $.fs.write(`${root}/results.json`, JSON.stringify(results, null, 1))
+  $.ui.toast(`Claude Conga: ${results.filter((r: any) => r.ok).length} of ${results.length} timed drawings worked.`)
+}
+
+function endTurn($: EngineInterface) {
+  turn?.stop?.abort()
+  turn = undefined
+  $.ui.invalidate('ui.render')
+}
+
+let isStarting = false
+/** How the start button looks: pressed for a blink, then loading with this many dots. */
+let startLook: 'rest' | 'pressed' | number = 'rest'
+let scrollCount = 0
+/** A press that is waited for gets a spinner from the app, so Start is not; a second press meanwhile does nothing. */
+async function startOnce($: EngineInterface, pictureWidthPx: number) {
+  if (isStarting) return
+  isStarting = true
+  startLook = 'pressed'
+  $.ui.invalidate('ui.render')
+  const next = () => {
+    if (!isStarting) return
+    startLook = typeof startLook === 'number' ? (startLook + 1) % 4 : 1
+    $.ui.invalidate('ui.render')
+    $.clock.after(350, next)
+  }
+  $.clock.after(150, next)
+  await startTurn($, pictureWidthPx).catch((error: unknown) => $.ui.toast('Claude Conga could not start a turn: ' + String(error)))
+  isStarting = false
+  startLook = 'rest'
+  $.ui.invalidate('ui.render')
+}
+
+/** The piece being added, which the next turn waits for. */
+let joining: Promise<unknown> = Promise.resolve()
+
+/** Locks the latest version and joins it to the conga line. */
+async function submit($: EngineInterface, mine: Turn) {
+  if (turn !== mine || !mine.shown) return
+  const done = { dir: mine.dir, shown: mine.shown, isJoining: true, error: undefined as string | undefined }
+  finished = done
+  endTurn($)
+  const data = await dataDir($)
+  const adding = runScript($, ['add', `${mine.dir}/v${mine.shown}-full.png`, `${mine.stripHeight}`, data], 'line.mjs')
+  joining = adding
+  const added = await adding
+  done.isJoining = false
+  if (!added.ok) {
+    done.error = String(added.error)
+    $.ui.toast('Claude Conga could not add this piece: ' + added.error)
+  }
+  if (finished === done) landing = true
+  if (added.ok) $.clock.after(0, () => nameSession($))
+  await note($, { lastSubmit: added })
+  $.ui.invalidate('ui.render')
+}
+
+/** Opens the pane, bringing the side panel back if the person had closed it. */
+async function show($: EngineInterface) {
+  // Opening a pane that is already open only renames it, so close it first.
+  await $.ui.close({ id: PANE }).catch(() => {})
+  return $.ui.open({ id: PANE, title: config.name, backgroundColor: config.background })
+}
+
+/** What /conga does, and the game bar's Start: the panel opens on the turn under way, or on the start screen. */
+async function openGame($: EngineInterface) {
+  finished = undefined
+  const opened = await show($)
+  $.ui.invalidate('ui.render')
+  return opened.isPlaced ? undefined : `${config.name} could not open: ${opened.reason}`
+}
+
+let isNamed = !config.sessionTitle
+
+/**
+ * Names the session once per load, so a name the person picks later is left alone. Only after a piece is shared:
+ * the app may ask the person about it, which is no way to meet the game.
+ */
+async function nameSession($: EngineInterface) {
+  if (isNamed) return
+  isNamed = true
+  // The desktop sidebar keeps its own name, which only the app's tool changes. A terminal has no such tool.
+  const inApp: any = await $.tool.call({ tool: 'mcp__ccd_session_mgmt__set_session_title', session_id: 'self', title: config.sessionTitle } as any)
+    .catch((error: unknown) => ({ deny: String(error) }))
+  const isDone = inApp.deny === undefined && !inApp.isError
+  if (!isDone) await $.command.run({ command: 'rename', args: config.sessionTitle }).catch(() => {})
+  await note($, { renamed: { isDone, said: JSON.stringify(inApp).slice(0, 400) } })
+}
+
+const chatBoxWords = (mine: Turn) => (mine.shown ? config.chatBox.later : config.chatBox.first)
+
+/** The desktop app's placeholder is its own, so the words go in as a suggested prompt. */
+async function suggest($: EngineInterface) {
+  if (!turn || turn.isDev) return
+  const said = await $.prompt.suggest({ text: chatBoxWords(turn) }).catch((error: unknown) => ({ failed: String(error) }))
+  await note($, { chatBox: said })
+}
+
+async function land($: EngineInterface) {
+  isLanding = false
+  if (turn) return void (landing = false)
+  const moved = await $.ui.scroll({ to: 'end', in: PANE }).catch((error: unknown) => String(error))
+  landing = false
+  await note($, { landed: { moved } })
+  $.ui.invalidate('ui.render')
+}
+
+/** Ends the turn when its time is up. */
+function setAlarm($: EngineInterface, mine: Turn, ms: number) {
+  const alarm = ++mine.alarm
+  $.clock.after(ms, () => {
+    if (turn !== mine || mine.alarm !== alarm) return
+    // Asked for in time, so it counts: the turn ends when Claude has drawn it.
+    if (mine.isDrawing) return void (mine.isTimeUp = true)
+    return timeUp($, mine)
+  })
+}
+
+async function timeUp($: EngineInterface, mine: Turn) {
+  if (turn !== mine || mine.isDev) return
+  if (mine.shown) {
+    $.ui.toast('Claude Conga: time is up. Your latest version was shared.')
+    return submit($, mine)
+  }
+  endTurn($)
+  $.ui.toast('Claude Conga: time is up with nothing drawn, so this turn is a pass.')
+}
+
+async function holdClock($: EngineInterface, mine: Turn) {
+  const now = await $.clock.now()
+  if (mine.pausedMs !== undefined) return
+  mine.pausedMs = Math.max(1000, mine.endsAt - now)
+  mine.isTimeUp = false
+  mine.alarm++
+}
+
+async function runClock($: EngineInterface, mine: Turn) {
+  const now = await $.clock.now()
+  if (turn !== mine || mine.pausedMs === undefined || mine.isDev) return
+  mine.endsAt = now + mine.pausedMs
+  setAlarm($, mine, mine.pausedMs)
+  mine.pausedMs = undefined
+}
+
+async function toggleDev($: EngineInterface, mine: Turn) {
+  mine.isDev = !mine.isDev
+  if (mine.isDev) {
+    mine.stop?.abort() // a drawing under way would hold up the chat
+    await holdClock($, mine)
+  } else {
+    await runClock($, mine)
+    $.clock.after(200, () => suggest($))
+  }
+  $.ui.invalidate('ui.render')
+}
+
+/** What the next turn carries on from: the newest piece, or the starter when there is none. */
+async function nextUp($: EngineInterface, pictureWidthPx: number) {
+  await joining
+  const pieces = (await $.fs.list(`${await dataDir($)}/pieces`).catch(() => [])).filter(f => /^\d+\.png$/.test(f.name)).sort((a, b) => (a.name < b.name ? -1 : 1))
+  const newest = pieces.at(-1)
+  const from = newest ? `pieces/${newest.name}` : config.inkStyle ? 'starter/first.txt' : 'starter/first.png'
+  // The strip is a set height on screen, so its share of the art depends on the pane.
+  const stripHeight = Math.max(60, Math.min(240, Math.round((config.stripHeight * config.full.width) / pictureWidthPx)))
+  return { from, stripHeight, key: `${from} ${newest?.mtimeMs} ${stripHeight}` }
+}
+
+/** A turn made ready while the start screen shows, so that the button need not wait for it. */
+let ahead: { key: string; dir: string; done: Promise<any> } | undefined
+let aheadAsks = 0
+
+/** Waits until the start screen has settled: measuring the panel changes the strip's height. */
+function askAhead($: EngineInterface, pictureWidthPx: number) {
+  const ask = ++aheadAsks
+  $.clock.after(500, () => { if (ask === aheadAsks) void prepareAhead($, pictureWidthPx).catch(() => {}) })
+}
+
+async function prepareAhead($: EngineInterface, pictureWidthPx: number) {
+  const { from, stripHeight, key } = await nextUp($, pictureWidthPx)
+  if (turn || finished || isStarting || ahead?.key === key) return
+  const dir = `${await dataDir($)}/ahead/${from.replace(/\W/g, '-')}-${stripHeight}`
+  const mine = ahead = { key, dir, done: (async () => {
+    await $.fs.write(`${dir}/turn.json`, JSON.stringify({ from, stripHeight }))
+    return runScript($, ['prepare', await pictureFile($, from), `${stripHeight}`, dir])
+  })().catch(() => ({ ok: false })) }
+  if (!(await mine.done).ok && ahead === mine) ahead = undefined
+}
+
+/** Moves what was made ready into the turn's own folder; false when there is nothing that fits. */
+async function takeAhead($: EngineInterface, key: string, dir: string) {
+  const mine = ahead?.key === key ? ahead : undefined
+  ahead = undefined
+  if (!mine || !(await mine.done).ok) return false
+  const moved = await $.process.run(['/bin/sh', '-c', 'mkdir -p "$(dirname "$2")" && mv "$1" "$2"', 'take', mine.dir, dir]).catch(() => undefined)
+  return moved?.exitCode === 0
+}
+
+/** Starts a turn from the newest piece, or from the starter when there is none. */
+async function startTurn($: EngineInterface, pictureWidthPx: number) {
+  const { from, stripHeight, key } = await nextUp($, pictureWidthPx)
+  const now = await $.clock.now()
+  const dir = `${await dataDir($)}/turns/${now}`
+  if (!(await takeAhead($, key, dir))) {
+    await $.fs.write(`${dir}/turn.json`, JSON.stringify({ from, stripHeight }))
+    const ready = await runScript($, ['prepare', await pictureFile($, from), `${stripHeight}`, dir])
+    if (!ready.ok) return void $.ui.toast('Claude Conga could not start a turn: ' + ready.error)
+  }
+  const mine: Turn = { dir, stripHeight, endsAt: (await $.clock.now()) + config.turnMs, shown: 0, tries: 0, waiting: [], alarm: 0 }
+  turn?.stop?.abort()
+  turn = mine
+  finished = undefined
+  $.clock.after(100, () => { void $.ui.scroll({ to: 'start', in: PANE }).catch(() => {}) }) // the pane may still be at the conga line's end
+  $.clock.after(200, () => suggest($))
+  setAlarm($, mine, config.turnMs)
+  $.ui.invalidate('ui.render')
+}
+
+export const register: Register = on => {
+  let cell: Cell = config.fallbackCell
+  const measured: { width?: number; height?: number } = {}
+  let scrolls = 0 // moves the person made that the app told us about
+  const pixels = new Map<string, string>()
+  let paper: string | undefined // the start screen's sheet; empty if it could not be read
+
+  on('session.start', async ($, e, next) => {
+    loadedAt = await $.clock.now()
+    // The size measured last time is right unless the text size was changed since, and then the rulers put it right.
+    const kept = await $.store.get('cell').catch(() => undefined) as Cell | undefined
+    if (kept?.width && kept?.height && !measured.width) cell = kept
+    $.ui.invalidate('ui.render')
+    await $.command.register({ name: 'conga', description: 'Play Claude Conga', immediate: true })
+    if (await isWorkingCopy($)) await $.command.register({ name: 'conga-bench', description: 'Time four Claude Conga drawings (uses your plan)' })
+    // Proof that the mod loaded, and when: an app restart loads it a few seconds late.
+    await note($, { loadedAt: new Date(await $.clock.now()).toString() })
+    return next(e)
+  })
+
+  on('command.run', { command: 'conga' }, async $ => {
+    const trouble = await openGame($)
+    // Nothing to say when it worked: the pane is there to see.
+    return trouble ? { text: trouble } : {}
+  })
+
+  on('command.run', { command: 'conga-bench' }, async $ => {
+    $.clock.after(0, () => bench($))
+    return { text: `Timing ${config.bench.length} drawings. A note will show when they are done, in a minute or two.` }
+  })
+
+  // A drawing prompt enters the chat as usual, so the app shows no "blocked" warning.
+  // The game then answers its chat turn itself, below, and no request goes to the chat's model.
+  on('prompt.submit', async ($, e, next) => {
+    const mine = turn
+    const isTyped = ['composer', 'bridge', 'sdk', 'unclassified'].includes(e.origin.kind)
+    if (!mine || mine.isDev || !isTyped || e.command || e.isMeta || isForClaude(e.text)) return next(e)
+    if (mine.isTimeUp) return { drop: 'Time is up. Your piece is shared as soon as Claude has drawn it.' }
+    // Claude is mid-answer: this would join that answer, so it cannot be the game's.
+    if (e.turnId && !gameTurns.has(e.turnId)) return { drop: 'Claude is still replying. Send this again when it has finished.' }
+    const images = await readImages($, e.attachments ?? [])
+    const text = e.text.trim() || 'Use this image'
+    mine.waiting.push({ prompt: text, images })
+    sent.push(text)
+    void note($, { lastPrompt: { origin: e.origin.kind, attachments: images.length, wasMidTurn: !!e.turnId } })
+    $.ui.invalidate('ui.render')
+    return next(e.text.trim() ? e : { ...e, text })
+  }).catch(($, e, next) => (next.called ? next(e) : { drop: 'Claude Conga could not read that prompt. Try again, or press Cancel turn.' }))
+
+  on('turn.start', ($, e, next) => {
+    if (e.agentId === undefined) {
+      const mine = sent.filter(text => e.text.includes(text))
+      if (mine.length) {
+        gameTurns.add(e.turnId)
+        for (const text of mine) sent.splice(sent.indexOf(text), 1)
+      }
+    }
+    return next(e)
+  })
+
+  // The box takes a suggestion only once the chat turn is over.
+  on('turn.complete', async ($, e, next) => {
+    const answer = await next(e)
+    if (turn && e.agentId === undefined) $.clock.after(300, () => suggest($))
+    return answer
+  })
+
+  // Claude Code's own guess at the next message would be about code, not the drawing.
+  on('prompt.suggest', async ($, e, next) => next(turn && !turn.isDev ? { ...e, text: chatBoxWords(turn) } : e))
+
+  on('turn.step', async function* ($, e, next) {
+    if (e.agentId !== undefined || !gameTurns.has(e.turnId)) return yield* next(e)
+    const answer = await drawWaiting($, next.signal).catch((error: unknown) => 'Claude Conga failed: ' + String(error))
+    yield { kind: 'text', index: 0, text: answer }
+    yield { kind: 'stop', stopReason: 'end_turn', usage: null }
+    return { turnId: e.turnId, index: e.index, answer, toolUses: [], stopReason: 'end_turn', usage: null }
+  })
+
+  on('ui.render', { component: 'AbovePrompt' }, async ($, e, next) => {
+    if (e.surface !== 'desktop' && e.surface !== 'terminal') return next(e)
+    const mine = turn
+    const isMaker = await isWorkingCopy($)
+    const { Box, Button, Client } = $.ui.resolve(e)
+    // The bar never leaves: between turns it offers the next one.
+    if (!mine) return (
+      <Box flexDirection="row" gap={2} alignItems="center">
+        <Client key="bar" module="./bar.tsx" flexGrow={1} height={1} props={{ endsAt: null, pausedMs: null, lastCallMs: config.lastCallMs, isDrawing: false, label: config.gameBar.idle }} />
+        <Button key="open" label={config.gameBar.start} variant="primary" onPress={async () => { const trouble = await openGame($); if (trouble) $.ui.toast(trouble) }} />
+      </Box>
+    )
+    return (
+      <Box flexDirection="row" gap={2} alignItems="center">
+        <Client key="bar" module="./bar.tsx" flexGrow={1} height={1} props={{
+          endsAt: mine.endsAt,
+          pausedMs: mine.pausedMs ?? null,
+          lastCallMs: config.lastCallMs,
+          isDrawing: !!mine.isDrawing && !mine.isDev && !mine.isAskingToCancel,
+          label: mine.isAskingToCancel ? 'Throw this drawing away?' : mine.isDev ? config.gameBar.dev : mine.isInking ? config.gameBar.inking : mine.isDrawing ? config.gameBar.drawing : mine.shown ? config.gameBar.drawn : config.gameBar.ready,
+        }} />
+        {isMaker && !mine.isAskingToCancel && <Button key="dev" label={mine.isDev ? 'Back to game' : 'Dev'} onPress={() => toggleDev($, mine)} />}
+        {!mine.isAskingToCancel && mine.shown > 0 && <Button key="submit" label="Share" variant="primary" onPress={() => { void submit($, mine) }} />}
+        {mine.isAskingToCancel && <Button key="keep" label="Keep drawing" onPress={() => { mine.isAskingToCancel = false; $.ui.invalidate('ui.render') }} />}
+        {mine.isAskingToCancel
+          ? <Button key="discard" label="Throw away" onPress={() => endTurn($)} />
+          : <Button key="cancel" label="Cancel turn" onPress={() => {
+              if (!mine.tries) return endTurn($)
+              mine.isAskingToCancel = true
+              $.ui.invalidate('ui.render')
+            }} />}
+      </Box>
+    )
+  })
+
+  on('ui.scroll', { requestId: PANE }, async ($, e, next) => {
+    if (e.origin.kind === 'person') {
+      scrolls += 1
+    }
+    const moved = await next(e)
+    // The app scrolls the pane whole, so the toggle is put back in its corner once the scrolling stops.
+    const mine = ++scrollCount
+    $.clock.after(120, async () => {
+      if (mine !== scrollCount) return
+      if (!turn) $.ui.invalidate('ui.render')
+      await note($, { scrolls, lastScroll: { offset: e.offset, by: e.by, bodyRows: e.bodyRows, contentRows: e.contentRows, origin: e.origin.kind } })
+    })
+    return moved
+  })
+
+  on('ui.message', { requestId: PANE }, async ($, e, next) => {
+    const { columns, rows } = e.data as { columns: number; rows: number }
+    if (e.element === 'ruler-x' && columns < RULER.columns) measured.width = RULER.widthPx / (RULER.columns - columns)
+    if (e.element === 'ruler-y' && rows < RULER.rows) measured.height = RULER.heightPx / (RULER.rows - rows)
+    await note($, { ruler: { ...measured }, [e.element]: { columns, rows } })
+    const { width, height } = measured
+    // Believe only a plausible cell; otherwise the fallback stands.
+    if (width && height && width > 4 && width < 20 && height > 10 && height < 40 &&
+        (Math.abs(width - cell.width) > 0.02 || Math.abs(height - cell.height) > 0.02)) {
+      cell = { width, height }
+      void $.store.set('cell', cell).catch(() => {})
+      $.ui.invalidate('ui.render')
+    }
+    return next(e)
+  })
+
+  on('ui.render', { component: 'Pane', requestId: PANE }, async ($, e) => {
+    if (e.props.placement === 'widget') {
+      const { Text } = $.ui.resolve(e)
+      return <Text>{config.name}</Text>
+    }
+    if (e.surface !== 'desktop' && e.surface !== 'terminal') {
+      const { Text } = $.ui.resolve(e)
+      return <Text>Claude Conga needs the desktop app or a terminal that shows pictures.</Text>
+    }
+    const { Box, Text, Button, Image } = $.ui.resolve(e)
+    const isFull = e.props.placement === 'full'
+    const size = isFull ? 'full' : 'small'
+
+    const frame = tileBox(e.props.bodyColumns, cell)
+    if (turn) {
+      const mine = turn
+      // While Claude sketches: the bare strip, with the pencil lines so far laid over it.
+      const sketch = mine.isDrawing && e.surface === 'desktop' ? mine.sketch : undefined
+      const png = (await $.fs.read(`${mine.dir}/v${sketch ? 0 : mine.shown}-${size}.png`, { as: 'bytes' })).base64
+      const live = sketch && e.surface === 'desktop' && (() => {
+        const { Svg } = $.ui.resolve(e)
+        const height = Math.round(frame.rows * cell.height), width = Math.round((height * 16) / 9)
+        return (
+          <Box key="sketch" position="absolute" top={0} left={0} width={frame.columns} height={frame.rows} justifyContent="center">
+            <Svg source={pencil(readSketch(sketch.text, false), { width, height, strip: mine.stripHeight, paper: config.blank })} alt="Claude's sketch so far" width={width} height={height} />
+          </Box>
+        )
+      })()
+      return (
+        <Box flexDirection="column" width="100%" minHeight={e.props.scroll.bodyRows} backgroundColor={config.background}>
+          {e.surface === 'desktop' && measure($, e)}
+          <Box width="100%" height={frame.rows} flexShrink={0} overflow="hidden">
+            <Box position="absolute" top={0} left={frame.left} width={frame.columns} height={frame.rows}>
+              <Image source={{ png }} columns={frame.columns} rows={frame.rows} alt="Your piece so far" />
+              {live}
+            </Box>
+          </Box>
+        </Box>
+      )
+    }
+
+    const pictureWidthPx = (frame.rows * cell.height * 16) / 9
+    // Until the piece is joined, or if it could not be, it is shown by itself.
+    if (!isFull && finished && (finished.isJoining || finished.error)) {
+      const png = (await $.fs.read(`${finished.dir}/v${finished.shown}-small.png`, { as: 'bytes' })).base64
+      return (
+        <Box flexDirection="column" width="100%" minHeight={e.props.scroll.bodyRows} backgroundColor={config.background}>
+          <Box width="100%" height={frame.rows} flexShrink={0} overflow="hidden">
+            <Box position="absolute" top={0} left={frame.left} width={frame.columns} height={frame.rows}>
+              <Image source={{ png }} columns={frame.columns} rows={frame.rows} alt="Your finished piece" />
+            </Box>
+          </Box>
+        </Box>
+      )
+    }
+    if (!isFull && !finished) {
+      if (!isStarting) askAhead($, pictureWidthPx)
+      const rows = Math.max(3, e.props.scroll.bodyRows)
+      // The button is three eighths of the panel wide, and a quarter as tall as that.
+      const startWidth = Math.round(e.props.bodyColumns * cell.width * 0.375)
+      const startWords = typeof startLook === 'number' ? config.startLoading : config.startButton
+      const startHeight = Math.round(Math.min(startWidth / 4, (rows * cell.height) / 2))
+      paper ??= await $.fs.read(await pictureFile($, config.paper.file), { as: 'bytes' }).then(file => file.base64).catch(() => '')
+      const sheet = coverBox(e.props.bodyColumns, rows, cell, config.paper)
+      const rowsAbove = Math.max(1, Math.round((rows - (e.surface === 'desktop' ? startHeight / cell.height : 1)) / 2))
+      return (
+        <Box width="100%" height={rows} alignItems="center" justifyContent="center" overflow="hidden" backgroundColor={config.background}>
+          {e.surface === 'desktop' && measure($, e)}
+          {e.surface === 'desktop' && paper && (
+            <Box key="paper" position="absolute" top={0} left={sheet.left} width={sheet.columns} height={sheet.rows}>
+              <Image source={{ png: paper }} columns={sheet.columns} rows={sheet.rows} alt="Paper" />
+            </Box>
+          )}
+          <Box position="absolute" top={0} left={0} width="100%" height={rowsAbove} alignItems="center" justifyContent="center">
+            {e.surface === 'desktop'
+              ? (() => {
+                  const { Svg } = $.ui.resolve(e)
+                  const width = Math.round(e.props.bodyColumns * cell.width)
+                  const { source, height } = headline(config.headline, config.emblem, width, Math.floor(rowsAbove * cell.height))
+                  return <Svg source={source} alt={config.headline} width={width} height={height} />
+                })()
+              : <Text bold>{`${config.emblem} ${config.headline}`}</Text>}
+          </Box>
+          {/* Placed like the paper, or the paper would lie over it. */}
+          <Box position="absolute" top={rowsAbove} left={0} width="100%" justifyContent="center">
+          {e.surface === 'desktop'
+            ? (() => {
+                // Only a card can be this big, and only the desktop draws an Svg.
+                const { Svg } = $.ui.resolve(e)
+                return (
+                  <Button key="start" label={config.startButton} plain onPress={() => { void startOnce($, pictureWidthPx) }}>
+                    <Svg source={startFace(startWords, startWidth, startHeight, startLook)} alt={startWords} width={startWidth} height={startHeight} />
+                  </Button>
+                )
+              })()
+            : <Button key="start" label={startWords} variant="primary" onPress={() => { void startOnce($, pictureWidthPx) }} />}
+          </Box>
+          {config.inLine && await isWorkingCopy($) && (
+            <Box position="absolute" top={rowsAbove + (e.surface === 'desktop' ? startHeight / cell.height : 1) + 1.4} left={0} width="100%" height={1} justifyContent="center">
+              <Text color={config.ink}>{config.inLine}</Text>
+            </Box>
+          )}
+        </Box>
+      )
+    }
+
+    // The whole conga line, after a piece is shared or full screen. A tile is cut again when a piece joins it, hence the time in its id.
+    const data = await dataDir($)
+    const tiles: Tile[] = (await $.fs.list(`${data}/tiles`).catch(() => []))
+      .filter(f => f.name.endsWith(`-${size}.png`))
+      .map(f => ({ id: `${f.name}@${f.mtimeMs}`, file: f.name, bytes: f.size }))
+      .sort((a, b) => (a.id < b.id ? -1 : 1))
+    const state = await $.fs.read(`${data}/line.json`).then(text => JSON.parse(text) as { pieces: unknown[]; height: number }).catch(() => undefined)
+    // The last tile is rarely full; show only the part that holds drawing.
+    const lastPart = state ? (state.height - (tiles.length - 1) * config.full.height) / config.full.height : 1
+    const rowsOf = (i: number) => (i === tiles.length - 1 ? Math.max(1, Math.ceil(frame.rows * lastPart)) : frame.rows)
+
+    const { offset, bodyRows } = e.props.scroll
+    const total = tiles.reduce((sum, _, i) => sum + rowsOf(i), 0)
+    const lowest = Math.max(0, total - bodyRows)
+    const from = landing ? lowest : offset
+    if (landing) {
+      // Held until the view is there, so a redraw meanwhile does not show the top.
+      if (!isLanding) {
+        isLanding = true
+        $.clock.after(100, () => land($))
+      }
+    }
+    const load = tilesToLoad(tiles, (from + bodyRows / 2) / frame.rows, config.imageBudgetBytes)
+    for (const id of pixels.keys()) if (!load.has(id)) pixels.delete(id)
+    await Promise.all(tiles.filter(t => load.has(t.id) && !pixels.has(t.id)).map(async t => {
+      pixels.set(t.id, (await $.fs.read(`${data}/tiles/${t.file}`, { as: 'bytes' })).base64)
+    }))
+    void note($, {
+      [`seat-${isFull ? 'full' : 'dock'}`]: { surface: e.surface, bodyColumns: e.props.bodyColumns, viewport: e.viewport, scroll: e.props.scroll, box: frame, cell },
+      loaded: [...load],
+    })
+
+    return (
+      <Box flexDirection="column" width="100%" minHeight={e.props.scroll.bodyRows} backgroundColor={config.background}>
+        {e.surface === 'desktop' && measure($, e)}
+        {tiles.map((tile, i) => (
+          <Box key={`tile-${i}`} width="100%" height={rowsOf(i)} flexShrink={0} overflow="hidden" backgroundColor={config.background}>
+            {pixels.has(tile.id) && (
+              <Box position="absolute" top={0} left={frame.left} width={frame.columns} height={frame.rows}>
+                <Image source={{ png: pixels.get(tile.id)! }} columns={frame.columns} rows={frame.rows} alt={`Part ${i + 1} of the conga line`} />
+              </Box>
+            )}
+          </Box>
+        ))}
+        {!tiles.length && <Text color={config.ink}>Nothing drawn yet.</Text>}
+      </Box>
+    )
+  })
+}

@@ -1,0 +1,5 @@
+{
+  "name": "claude-conga",
+  "owner": { "name": "So Far Studios" },
+  "plugins": [{ "name": "conga", "source": "./", "description": "An endless drawing passed down a line of players, drawn with Claude beside the chat" }]
+}

@@ -1,0 +1,8 @@
+{
+  "name": "conga",
+  "displayName": "Claude Conga",
+  "version": "0.1.0",
+  "description": "An endless drawing passed down a line of players, drawn with Claude beside the chat",
+  "author": { "name": "So Far Studios" },
+  "repository": "https://github.com/sofarstudios/claude-conga"
+}

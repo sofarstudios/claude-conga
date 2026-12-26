@@ -1,0 +1,102 @@
+<!doctype html><!-- Inks a sketch. render.mjs fills in SKETCH, STYLE, HEX and PAPER; styles are at the end. -->
+<meta charset=utf8><body style="margin:0;overflow:hidden"><canvas id=c width=1920 height=1080 style="display:block"></canvas><script>
+const {SKETCH,STYLE,HEX,PAPER}=/*GIVEN*/null
+const W=1920,H=1080,TAU=Math.PI*2
+let seed=[...JSON.stringify(SKETCH)].reduce((h,ch)=>(h*31+ch.charCodeAt(0))%2147483646,7)+1;const R=()=>(seed=seed*16807%2147483647)/2147483647
+const tab=Array.from({length:4096},R),noise=t=>{const i=Math.floor(t),f=t-i,s=f*f*(3-2*f);return tab[i&4095]*(1-s)+tab[(i+1)&4095]*s}
+const lum=h=>{const v=[1,3,5].map(i=>parseInt(h.slice(i,i+2),16)/255);return .3*v[0]+.59*v[1]+.11*v[2]}
+// ---------- read the shorthand
+const el=document.createElementNS('http://www.w3.org/2000/svg','path')
+const sample=(d,step=5)=>{el.setAttribute('d',d);const n=el.getTotalLength(),k=Math.max(2,Math.ceil(n/step));return Array.from({length:k+1},(_,i)=>{const p=el.getPointAtLength(n*i/k);return[p.x,p.y]})}
+const oval=(x,y,a,b,r=0)=>{const n=Math.max(16,Math.ceil((a+b)*.7));return Array.from({length:n+1},(_,i)=>{const t=i/n*TAU,u=Math.cos(t)*a,v=Math.sin(t)*b;return[x+u*Math.cos(r)-v*Math.sin(r),y+u*Math.sin(r)+v*Math.cos(r)]})}
+const normals=p=>p.map((_,i)=>{const a=p[Math.max(0,i-1)],b=p[Math.min(p.length-1,i+1)],l=Math.hypot(b[0]-a[0],b[1]-a[1])||1;return[-(b[1]-a[1])/l,(b[0]-a[0])/l]})
+const items=[]
+for(const it of SKETCH){try{const col=it.colour,tex=it.texture
+  if(it.kind==='oval'){items.push({kind:'oval',col,tex,pts:oval(it.x,it.y,it.rx,it.ry,it.tilt)});continue}
+  if(it.kind==='dots'){for(const[x,y]of it.spots)items.push({kind:'oval',col,pts:oval(x,y,it.r,it.r)});continue}
+  if(it.kind==='shape'){const pts=sample(it.d);if(pts.length>3)items.push({kind:'shape',col,tex,pts});continue}
+  const mid=sample(it.d);if(mid.length<3)continue
+  if(it.kind==='line'){items.push({kind:'line',col,mid,width:it.width});continue}
+  const n=normals(mid),ws=mid.map((_,i)=>it.width+(it.end-it.width)*i/(mid.length-1)),L=mid.map((p,i)=>[p[0]+n[i][0]*ws[i]/2,p[1]+n[i][1]*ws[i]/2]),Q=mid.map((p,i)=>[p[0]-n[i][0]*ws[i]/2,p[1]-n[i][1]*ws[i]/2])
+  items.push({kind:'limb',col,tex,mid,n,ws,width:Math.max(it.width,it.end),L,Q,pts:[...L,...Q.slice().reverse()]})}catch{}}
+for(const o of items)if(o.pts){const xs=o.pts.map(p=>p[0]),ys=o.pts.map(p=>p[1]);o.b=[Math.min(...xs),Math.min(...ys),Math.max(...xs),Math.max(...ys)];o.cx=(o.b[0]+o.b[2])/2;o.cy=(o.b[1]+o.b[3])/2;o.rx=Math.max(1,(o.b[2]-o.b[0])/2);o.ry=Math.max(1,(o.b[3]-o.b[1])/2)}
+// how dark a round thing is at a point, lit from the upper left
+const shade=(o,x,y)=>{const u=(x-o.cx)/o.rx,v=(y-o.cy)/o.ry;return .62*u+.62*v}
+// ---------- tools
+const c=document.getElementById('c').getContext('2d')
+const trace=(g,p)=>{g.beginPath();p.forEach((q,i)=>i?g.lineTo(...q):g.moveTo(...q))}
+const fill=(g,p,f)=>{trace(g,p);g.closePath();g.fillStyle=f;g.fill()}
+const clipTo=(g,p,f)=>{g.save();trace(g,p);g.closePath();g.clip();f();g.restore()}
+/** One stroke of a nib: it swells and thins, and the hand shakes a little. */
+function nib(g,p,w,{shake=1.5,vary=.6,taper=.12,colour='#1b1a1c',heavy=0}={}){
+  const n=normals(p),k=R()*4000,m=p.length;g.strokeStyle=colour;g.lineCap='round'
+  let last
+  for(let i=0;i<m;i++){const s=(noise(k+i*.09)-.5)*2*shake+(noise(k+900+i*.35)-.5)*shake*.7,q=[p[i][0]+n[i][0]*s,p[i][1]+n[i][1]*s]
+    if(last){const t=i/m,e=taper?Math.min(1,t/taper,(1-t)/taper):1,side=heavy*Math.max(0,n[i][0]*-.6+n[i][1]*-.75);g.lineWidth=Math.max(.5,w*(1-vary+vary*1.5*noise(k+300+i*.05)+side)*(.25+.75*e));g.beginPath();g.moveTo(...last);g.lineTo(...q);g.stroke()}
+    last=q}}
+/** Pattern inside a shape or along a limb, as strokes and dots for each style to ink its own way. */
+function texture(o,stroke,dot){const J=()=>R()-.5
+  if(o.kind==='limb'){const m=o.mid.length,w=i=>o.ws[i],gap=Math.max(4,Math.round(o.width*.09))
+    const across=(i,s)=>{i=Math.min(m-1,Math.max(0,i));return[o.mid[i][0]+o.n[i][0]*w(i)/2*s,o.mid[i][1]+o.n[i][1]*w(i)/2*s]}
+    if(o.tex==='stripes')for(let i=2;i<m;i+=gap+2)stroke([1,.5,0,-.5,-1].map(s=>across(i+Math.round((1-s*s)*w(i)*.05),s)))
+    if(o.tex==='lattice')for(let i=0;i<m;i+=gap+3)for(const g of[1,-1])stroke([-1,-.5,0,.5,1].map(s=>across(i+Math.round((s+1)*gap),s*g)))
+    if(o.tex==='spots')for(let i=3;i<m;i+=gap+3)dot(...across(i,(i/(gap+3)|0)%2?.38:-.38),w(i)*.1+1.5)
+    if(o.tex==='scales')for(let i=2,k=0;i<m;i+=gap,k++)for(let s=-1+(k%2)*.33;s<1;s+=.66)stroke([0,.25,.5,.75,1].map(t=>across(i+Math.round(Math.sin(t*3.14)*gap*.8),s+t*.66)))
+    if(o.tex==='fur')for(let k=0;k<m*o.width/90;k++){const i=R()*(m-8)|0,s=J()*2.1;stroke([across(i,s),across(i+3,s*1.04),across(i+6,s*1.12)])}
+    return}
+  const X=o.cx,Y=o.cy,A=o.rx,B=o.ry,bulge=(a,t)=>[X+Math.sin(Math.max(-1.55,Math.min(1.55,a)))*A*1.02*Math.sqrt(Math.max(.05,1-t*t*.55)),Y+t*B*1.02]
+  const across=Math.max(3,Math.min(9,Math.round(Math.sqrt(A*B)/26))),cell=Math.max(20,Math.sqrt(A*B)/5)
+  if(o.tex==='lattice'||o.tex==='stripes')for(let i=-across*1.5;i<=across*1.5;i++)for(const s of o.tex==='lattice'?[1,-1]:[0]){const p=[];for(let t=-1;t<=1.001;t+=.04)p.push(bulge((i/across*1.5+s*t*.95),t));stroke(p)}
+  if(o.tex==='spots')for(let y=-B,k=0;y<B;y+=cell,k++)for(let x=-A+(k%2)*cell/2;x<A;x+=cell)dot(X+x+J()*cell*.4,Y+y+J()*cell*.4,cell*(.1+R()*.1))
+  if(o.tex==='scales')for(let y=-B,k=0;y<B;y+=cell*.55,k++)for(let x=-A-cell+(k%2)*cell/2;x<A;x+=cell)stroke([0,.2,.4,.6,.8,1].map(t=>[X+x+t*cell,Y+y+Math.sin(t*3.14)*cell*.5]))
+  if(o.tex==='fur')for(let k=0;k<A*B/130;k++){const t=R()*TAU,r=Math.sqrt(R()),x=X+Math.cos(t)*r*A,y=Y+Math.sin(t)*r*B,u=(x-X)/A*8+J()*5,v=12+R()*9;stroke([[x,y],[x+u*.5,y+v*.55],[x+u,y+v]])}}
+const spot=(g,x,y,r,f)=>{fill(g,oval(x,y,r*(1+R()*.3),r),f)}
+const soft=(x,y)=>{const i=x|0,j=y|0,f=x-i,g=y-j,a=(m,n)=>tab[(m*73+n*179)&4095];return(a(i,j)*(1-f)+a(i+1,j)*f)*(1-g)+(a(i,j+1)*(1-f)+a(i+1,j+1)*f)*g}
+function paper(g,base,amount,specks){g.globalCompositeOperation='multiply';const im=document.createElement('canvas');im.width=W;im.height=H;const x=im.getContext('2d'),d=x.createImageData(W,H)
+  for(let i=0;i<W*H;i++){const px=i%W,py=i/W|0,f=(soft(px/5,py/5)*.3+soft(px/38+90,py/38)*.35+tab[((px>>1)*131+(py>>1)*977+((px>>1)*(py>>1)%61)*17)&4095]*.4-.45)*amount,v=255-Math.round(Math.max(0,f*255)/5)*5-(R()<specks?60:0);d.data[i*4]=v;d.data[i*4+1]=v-1;d.data[i*4+2]=v-4;d.data[i*4+3]=255}
+  x.putImageData(d,0,0);g.drawImage(im,0,0);g.globalCompositeOperation='source-over'}
+// ---------- 0. plain colours, for measuring what crosses the fold and for showing Claude
+function flat(){c.fillStyle=PAPER;c.fillRect(0,0,W,H);for(const o of items)if(o.pts)fill(c,o.pts,HEX[o.col])}
+// ---------- 1. scratchy pen with loose washes
+function pen(){const INK='#1d1a1c';c.fillStyle=PAPER;c.fillRect(0,0,W,H)
+  const wash={...HEX,yellow:'#edb94a',tan:'#d9a06c',green:'#7d9a5a',red:'#cf5a45',brown:'#94643f',dark:'#3a3f4c',orange:'#e08a4a',purple:'#8f6fa6',blue:'#5b86b5'}
+  for(const o of items){
+    if(!o.pts){nib(c,o.mid,o.width*(o.col==='silver'?.45:.75),{shake:1.6,colour:o.col==='white'?'#fff8e8':INK});continue}
+    fill(c,o.pts,PAPER)
+    // the wash misses the line a little and pools at its edge
+    clipTo(c,o.pts.map(p=>[p[0]+1,p[1]+1]),()=>{c.save();c.translate(-6,-5);fill(c,o.pts,wash[o.col]+(o.col==='white'?'':'c8'));c.globalAlpha=.32;c.strokeStyle=wash[o.col];c.lineWidth=12;trace(c,o.pts);c.closePath();c.stroke();c.restore()})
+    if(o.tex)clipTo(c,o.pts,()=>texture(o,p=>nib(c,p,3,{shake:2.2,taper:o.tex==='fur'?.4:0,colour:INK+'c0'}),(x,y,r)=>spot(c,x,y,r,INK+'c0')))
+    const small=Math.min(o.rx,o.ry)<34
+    if(o.kind==='limb'){for(let i=2;i<o.mid.length-1;i+=small?3:2){const len=o.ws[i]*(.2+.4*noise(i*.23+o.width)),a=o.Q[i],n=o.n[i],down=n[1]*.7+n[0]*.5<0?1:-1,e=down>0?o.Q[i]:o.L[i];nib(c,sample(`M${e[0]} ${e[1]}l${n[0]*len*down+R()*6} ${n[1]*len*down+R()*8}`,4),2,{shake:.8,taper:.5})}}
+    else if(!small)clipTo(c,o.pts,()=>{const runs=(ang,gap,th,w)=>{const u=[Math.cos(ang),Math.sin(ang)],v=[-u[1],u[0]],L=Math.hypot(o.rx,o.ry);for(let k=-L;k<L;k+=gap){let run=[];const end=()=>{if(run.length>3)nib(c,run,w,{shake:1.3,taper:.35});run=[]};for(let t=-L;t<L;t+=6){const x=o.cx+u[0]*t+v[0]*k,y=o.cy+u[1]*t+v[1]*k;shade(o,x,y)+(noise(k*.7+t*.02+50)-.5)*.35>th?run.push([x,y]):end()}end()}};runs(-.85,9,.33,2.3);runs(-.25,10,.66,2)})
+    nib(c,o.pts,small?4:5.5,{shake:2.2,heavy:.7,taper:0,colour:INK});if(!small)nib(c,o.pts,1.8,{shake:4.5,taper:0,colour:INK})}
+  for(let i=0;i<70;i++){c.fillStyle=INK;c.beginPath();c.arc(R()*W,R()*H,R()*R()*3.4,0,TAU);c.fill()}
+  paper(c,0,.16,.002)}
+// ---------- 2. engraving: tone made only of lines that swell
+function engraving(){const INK='#1a1512';c.fillStyle=PAPER;c.fillRect(0,0,W,H)
+  const swell=(p,dark)=>{const k=R()*4000;c.strokeStyle=INK;c.lineCap='butt';for(let i=1;i<p.length;i++){const t=dark(p[i][0],p[i][1],i)+(noise(k+i*.2)-.5)*.06;if(t<.05)continue;c.lineWidth=Math.min(6.6,.7+6.2*t);c.beginPath();c.moveTo(...p[i-1]);c.lineTo(p[i][0]+.3,p[i][1]);c.stroke()}}
+  for(const o of items){
+    if(!o.pts){const ink=o.col==='white'?PAPER:INK;nib(c,o.mid,o.width*(o.col==='silver'?.4:.8),{shake:.3,vary:.5,taper:.4,colour:ink});continue}
+    fill(c,o.pts,PAPER);const base=Math.pow(1-lum(HEX[o.col]),1.35)*1.05,depth=o.col==='white'||Math.min(o.rx,o.ry)<34?.2:.42
+    if(o.kind==='limb'){for(let i=1;i<o.mid.length;i+=1){const p=[],n=o.n[i],h=o.ws[i]/2,tx=n[1],ty=-n[0];if(i%2&&o.width>30||o.width<=30){for(let s=-1;s<=1.01;s+=.1){const bow=(1-s*s)*h*.34;p.push([o.mid[i][0]+n[0]*h*s+tx*bow,o.mid[i][1]+n[1]*h*s+ty*bow])}const lit=n[0]*.6+n[1]*.75;swell(p,(x,y,j)=>{const s=-1+j*.1;return Math.max(0,base*.75+s*lit*.55+Math.abs(s)**4*.25-.08)})}}}
+    else clipTo(c,o.pts,()=>{const gap=8,round=Math.min(.55,o.ry/o.rx*.45);for(let y=o.b[1]-o.ry;y<o.b[3]+o.ry;y+=gap){const p=[];for(let x=o.b[0]-4;x<=o.b[2]+4;x+=5){const u=(x-o.cx)/o.rx;p.push([x,y+(1-u*u)*o.ry*round*((y-o.cy)/o.ry)])}swell(p,(x,y)=>Math.max(0,base+shade(o,x,y)*depth))}
+      if(base>.38||o.rx>100){const L=Math.hypot(o.rx,o.ry);for(let k=-L;k<L;k+=9){const p=[];for(let t=-L;t<L;t+=6)p.push([o.cx+.6*t-.8*k,o.cy+.8*t+.6*k]);swell(p,(x,y)=>Math.max(0,base*.7+shade(o,x,y)*.5-.3))}}})
+    if(o.tex)clipTo(c,o.pts,()=>texture(o,p=>{nib(c,p.map(q=>[q[0]+4,q[1]+3]),5,{shake:.2,colour:PAPER,taper:0});nib(c,p,4,{shake:.2,vary:.4,taper:o.tex==='fur'?.4:0,colour:INK})},(x,y,r)=>{spot(c,x+2,y+2,r+3,PAPER);spot(c,x,y,r,INK)}))
+    nib(c,o.pts,Math.min(o.rx,o.ry)<34?3.2:4.4,{shake:.35,vary:.4,heavy:.9,taper:0,colour:INK})}
+  paper(c,0,.17,.004)}
+// ---------- 3. two-ink print: dots, overlap, and a sheet that slipped
+function print(){const A='#ff5a3c',B='#12499b',ink={orange:[.8,0],purple:[.5,.45],blue:[0,.78],yellow:[.42,0],brown:[.85,.55],tan:[.55,.06],green:[.1,.62],dark:[.35,1],white:[0,0],red:[1,.12],pink:[.62,0],cream:[.14,0],silver:[0,.3]}
+  const make=()=>{const k=document.createElement('canvas');k.width=W;k.height=H;const g=k.getContext('2d',{willReadFrequently:true});g.fillStyle='#fff';g.fillRect(0,0,W,H);return g},pa=make(),pb=make(),line=make();line.clearRect(0,0,W,H)
+  const grey=t=>{const v=Math.round(255*(1-Math.max(0,Math.min(1,t))));return`rgb(${v},${v},${v})`}
+  for(const o of items){const[a,b]=ink[o.col]
+    if(!o.pts){if(o.col==='white'){for(const g of[pa,pb])nib(g,o.mid,o.width,{shake:.4,colour:'#fff'});line.globalCompositeOperation='destination-out';nib(line,o.mid,o.width,{shake:.4});line.globalCompositeOperation='source-over'}else nib(line,o.mid,o.width*.8,{shake:.6,colour:'#000'});continue}
+    line.globalCompositeOperation='destination-out';fill(line,o.pts,'#000');line.globalCompositeOperation='source-over'
+    for(const[g,t,s]of[[pa,a,.25],[pb,b,.42]]){const G=g.createLinearGradient(o.b[0],o.b[1],o.b[2],o.b[3]);G.addColorStop(0,grey(t-.12*(t>0)));G.addColorStop(.5,grey(t));G.addColorStop(1,grey(t+s*(o.col==='white'?.4:1)));fill(g,o.pts,G)}
+    if(o.tex)clipTo(line,o.pts,()=>texture(o,p=>nib(line,p,4.5,{shake:.8,colour:'#000',taper:0}),(x,y,r)=>spot(line,x,y,r,'#000')))
+    nib(line,o.pts,Math.min(o.rx,o.ry)<34?5:8,{shake:1,vary:.45,heavy:.5,taper:0,colour:'#000'})}
+  const plate=(src,ang,cell)=>{const k=document.createElement('canvas');k.width=W;k.height=H;const g=k.getContext('2d'),d=src.getImageData(0,0,W,H).data,u=Math.cos(ang),v=Math.sin(ang),L=1200;g.fillStyle='#000';for(let i=-L;i<L;i+=cell)for(let j=-L;j<L;j+=cell){const x=W/2+i*u-j*v,y=H/2+i*v+j*u;if(x<0||y<0||x>=W||y>=H)continue;const t=1-d[((y|0)*W+(x|0))*4]/255;if(t<.02)continue;g.beginPath();g.arc(x,y,cell*Math.sqrt(t/Math.PI)*(1+t*.28),0,TAU);g.fill()}return g}
+  const press=(g,col,dx,dy)=>{g.globalCompositeOperation='source-in';g.fillStyle=col;g.fillRect(0,0,W,H);g.globalCompositeOperation='destination-out';for(let i=0;i<26000;i++){g.globalAlpha=.25+R()*.6;const s=.6+R()*1.7;g.fillRect(R()*W,R()*H,s,s)}g.globalAlpha=1;c.drawImage(g.canvas,dx,dy)}
+  c.fillStyle=PAPER;c.fillRect(0,0,W,H);c.globalCompositeOperation='multiply'
+  const one=plate(pa,.26,10),two=plate(pb,1.31,10);two.drawImage(line.canvas,0,0);press(one,A,7,5);press(two,B,0,0);c.globalCompositeOperation='source-over';paper(c,0,.12,.001)}
+({flat,pen,engraving,print})[STYLE]()
+</script>

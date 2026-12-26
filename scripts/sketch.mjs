@@ -1,0 +1,66 @@
+// The shorthand Claude draws in: one thing to a line. Read by the panel, for the live sketch, and by the inking.
+//   limb COLOUR WIDTH[>WIDTH] [TEXTURE] PATH     shape COLOUR [TEXTURE] PATH     line COLOUR WIDTH PATH
+//   oval COLOUR X Y RX RY [TILT] [TEXTURE]       dots COLOUR RADIUS X Y X Y ...
+// Only known words, numbers and path letters get through, so nothing in a sketch can run.
+export const palette = {
+  yellow: '#e9b13a', orange: '#dd7a35', red: '#c8402f', pink: '#e4788a', purple: '#7d5a94', blue: '#3f6fa8', green: '#4c7a3c',
+  brown: '#7a4a26', tan: '#cf8f55', cream: '#f6e3a4', white: '#fbf6ea', silver: '#a9b3b8', dark: '#23252e',
+}
+export const textures = ['lattice', 'stripes', 'spots', 'scales', 'fur']
+
+const number = (word, low, high) => { const n = Number(word); return word !== undefined && word !== '' && Number.isFinite(n) ? Math.min(high, Math.max(low, n)) : undefined }
+
+function one(row) {
+  const words = row.trim().split(/\s+/), [kind, colour] = words
+  if (!palette[colour]) return
+  const texture = words.find(w => textures.includes(w)), rest = words.slice(2).filter(w => w !== texture)
+  if (kind === 'oval') {
+    const [x, y, rx, ry, tilt = 0] = rest.map(w => number(w, -4000, 4000))
+    return x === undefined || y === undefined || !(rx > 0) || !(ry > 0) ? undefined : { kind, colour, texture, x, y, rx, ry, tilt: tilt ?? 0 }
+  }
+  if (kind === 'dots') {
+    const [r, ...at] = rest.join(' ').split(/[\s,]+/).map(w => number(w, -4000, 4000))
+    const spots = []
+    for (let i = 0; i + 1 < at.length && spots.length < 200; i += 2) if (at[i] !== undefined && at[i + 1] !== undefined) spots.push([at[i], at[i + 1]])
+    return r > 0 && spots.length ? { kind, colour, r: Math.min(r, 80), spots } : undefined
+  }
+  const from = rest.findIndex(w => /^[Mm]/.test(w)), d = from < 0 ? '' : rest.slice(from).join(' ')
+  if (d.length > 4000 || !/^[Mm][\d\s.,+\-MmLlHhVvCcSsQqTtAaZz]*\d[\d\s.,+\-MmLlHhVvCcSsQqTtAaZz]*$/.test(d)) return
+  if (kind === 'shape') return { kind, colour, texture, d }
+  if (kind !== 'limb' && kind !== 'line') return
+  const [first, last] = (rest[0] ?? '').split('>'), width = number(first, 1, 500)
+  if (from < 1 || width === undefined) return
+  return { kind, colour, texture, d, width, end: number(last, 1, 500) ?? width }
+}
+
+/** Every line that can be read. While Claude is still writing, the unfinished last line is left out. */
+export function readSketch(text, isWhole = true) {
+  const rows = text.split('\n')
+  if (!isWhole) rows.pop()
+  return rows.map(one).filter(Boolean).slice(0, 400)
+}
+
+/** The live sketch, in pencil: see-through where nothing is drawn, faint where it meets the strip, its newest line drawing itself. */
+export function pencil(items, { width, height, strip, paper }) {
+  const grey = '#55565c'
+  const draw = it => {
+    const tint = palette[it.colour]
+    if (it.kind === 'line') return `<path d="${it.d}" stroke="${grey}" stroke-width="${Math.min(5, it.width)}"/>`
+    if (it.kind === 'limb') {
+      const w = Math.round((it.width + it.end) / 2)
+      return `<path d="${it.d}" stroke="${grey}" stroke-width="${w + 6}"/><path d="${it.d}" stroke="${paper}" stroke-width="${w}"/><path d="${it.d}" stroke="${tint}" stroke-opacity=".28" stroke-width="${w}"/>`
+    }
+    if (it.kind === 'dots') return it.spots.map(([x, y]) => `<circle cx="${x}" cy="${y}" r="${it.r}" fill="${tint}" fill-opacity=".45" stroke="${grey}" stroke-width="2.5"/>`).join('')
+    const face = f => it.kind === 'oval'
+      ? `<ellipse cx="${it.x}" cy="${it.y}" rx="${it.rx}" ry="${it.ry}" transform="rotate(${(it.tilt * 180) / Math.PI} ${it.x} ${it.y})" ${f}/>`
+      : `<path d="${it.d}" ${f}/>`
+    return face(`fill="${paper}"`) + face(`fill="${tint}" fill-opacity=".28" stroke="${grey}" stroke-width="4"`)
+  }
+  let body = ''
+  items.forEach((it, i) => { body += i === items.length - 1 ? `<g class="new">${draw(it)}</g>` : draw(it) })
+  return `<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}" viewBox="0 0 1920 1080" fill="none" stroke-linejoin="round">`
+    + `<style>.new{animation:a .3s ease-out}@keyframes a{from{opacity:0}}</style>`
+    + `<defs><linearGradient id="f" x2="0" y2="1"><stop offset="0" stop-color="#000"/><stop offset="1" stop-color="#fff"/></linearGradient>`
+    + `<mask id="m" maskUnits="userSpaceOnUse" x="0" y="0" width="1920" height="1080"><rect width="1920" height="${strip}" fill="url(#f)"/><rect y="${strip}" width="1920" height="1080" fill="#fff"/></mask></defs>`
+    + `<g mask="url(#m)">${body}</g></svg>`
+}
