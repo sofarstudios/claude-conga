@@ -1,5 +1,5 @@
 // Turns the start screen's words into outlines, so that nobody needs the font. Needs a Mac with Prompt installed.
-// After changing the words here and in config.mjs: swift scripts/lettering.swift > hooks/lettering.ts
+// After changing the words here and in config.ts: swift scripts/lettering.swift > hooks/lettering.ts
 import CoreText
 import Foundation
 

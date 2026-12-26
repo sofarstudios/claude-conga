@@ -2,15 +2,17 @@
 //   limb COLOUR WIDTH[>WIDTH] [TEXTURE] PATH     shape COLOUR [TEXTURE] PATH     line COLOUR WIDTH PATH
 //   oval COLOUR X Y RX RY [TILT] [TEXTURE]       dots COLOUR RADIUS X Y X Y ...
 // Only known words, numbers and path letters get through, so nothing in a sketch can run.
-export const palette = {
+export const palette: Record<string, string> = {
   yellow: '#e9b13a', orange: '#dd7a35', red: '#c8402f', pink: '#e4788a', purple: '#7d5a94', blue: '#3f6fa8', green: '#4c7a3c',
   brown: '#7a4a26', tan: '#cf8f55', cream: '#f6e3a4', white: '#fbf6ea', silver: '#a9b3b8', dark: '#23252e',
 }
 export const textures = ['lattice', 'stripes', 'spots', 'scales', 'fur']
 
-const number = (word, low, high) => { const n = Number(word); return word !== undefined && word !== '' && Number.isFinite(n) ? Math.min(high, Math.max(low, n)) : undefined }
+const number = (word: string | undefined, low: number, high: number) => { const n = Number(word); return word !== undefined && word !== '' && Number.isFinite(n) ? Math.min(high, Math.max(low, n)) : undefined }
 
-function one(row) {
+export type Item = { kind: string; colour: string; texture?: string; [k: string]: any }
+
+function one(row: string): Item | undefined {
   const words = row.trim().split(/\s+/), [kind, colour] = words
   if (!palette[colour]) return
   const texture = words.find(w => textures.includes(w)), rest = words.slice(2).filter(w => w !== texture)
@@ -34,24 +36,24 @@ function one(row) {
 }
 
 /** Every line that can be read. While Claude is still writing, the unfinished last line is left out. */
-export function readSketch(text, isWhole = true) {
+export function readSketch(text: string, isWhole = true): Item[] {
   const rows = text.split('\n')
   if (!isWhole) rows.pop()
-  return rows.map(one).filter(Boolean).slice(0, 400)
+  return rows.map(one).filter(it => it !== undefined).slice(0, 400)
 }
 
 /** The live sketch, in pencil: see-through where nothing is drawn, faint where it meets the strip, its newest line drawing itself. */
-export function pencil(items, { width, height, strip, paper }) {
+export function pencil(items: Item[], { width, height, strip, paper }: { width: number; height: number; strip: number; paper: string }) {
   const grey = '#55565c'
-  const draw = it => {
+  const draw = (it: Item): string => {
     const tint = palette[it.colour]
     if (it.kind === 'line') return `<path d="${it.d}" stroke="${grey}" stroke-width="${Math.min(5, it.width)}"/>`
     if (it.kind === 'limb') {
       const w = Math.round((it.width + it.end) / 2)
       return `<path d="${it.d}" stroke="${grey}" stroke-width="${w + 6}"/><path d="${it.d}" stroke="${paper}" stroke-width="${w}"/><path d="${it.d}" stroke="${tint}" stroke-opacity=".28" stroke-width="${w}"/>`
     }
-    if (it.kind === 'dots') return it.spots.map(([x, y]) => `<circle cx="${x}" cy="${y}" r="${it.r}" fill="${tint}" fill-opacity=".45" stroke="${grey}" stroke-width="2.5"/>`).join('')
-    const face = f => it.kind === 'oval'
+    if (it.kind === 'dots') return it.spots.map(([x, y]: number[]) => `<circle cx="${x}" cy="${y}" r="${it.r}" fill="${tint}" fill-opacity=".45" stroke="${grey}" stroke-width="2.5"/>`).join('')
+    const face = (f: string) => it.kind === 'oval'
       ? `<ellipse cx="${it.x}" cy="${it.y}" rx="${it.rx}" ry="${it.ry}" transform="rotate(${(it.tilt * 180) / Math.PI} ${it.x} ${it.y})" ${f}/>`
       : `<path d="${it.d}" ${f}/>`
     return face(`fill="${paper}"`) + face(`fill="${tint}" fill-opacity=".28" stroke="${grey}" stroke-width="4"`)

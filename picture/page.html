@@ -1,6 +1,9 @@
-<!doctype html><!-- Inks a sketch. render.mjs fills in SKETCH, STYLE, HEX and PAPER; styles are at the end. -->
+<!doctype html><!-- All the picture work, in a hidden Chrome with no network: inks a sketch, joins it to its strip, finds what crosses the fold,
+     and cuts the conga line into tiles. hooks/picture.ts fills in what is given and reads the answer out of the page. Styles, then jobs, are at the end. -->
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data:">
 <meta charset=utf8><body style="margin:0;overflow:hidden"><canvas id=c width=1920 height=1080 style="display:block"></canvas><script>
-const {SKETCH,STYLE,HEX,PAPER}=/*GIVEN*/null
+const GIVEN=/*GIVEN*/null
+const {SKETCH,STYLE,HEX,PAPER}=GIVEN
 const W=1920,H=1080,TAU=Math.PI*2
 let seed=[...JSON.stringify(SKETCH)].reduce((h,ch)=>(h*31+ch.charCodeAt(0))%2147483646,7)+1;const R=()=>(seed=seed*16807%2147483647)/2147483647
 const tab=Array.from({length:4096},R),noise=t=>{const i=Math.floor(t),f=t-i,s=f*f*(3-2*f);return tab[i&4095]*(1-s)+tab[(i+1)&4095]*s}
@@ -102,4 +105,127 @@ function print(){const A='#ff5a3c',B='#12499b',ink={orange:[.8,0],purple:[.5,.45
   c.fillStyle=PAPER;c.fillRect(0,0,W,H);c.globalCompositeOperation='multiply'
   const one=plate(pa,.26,10),two=plate(pb,1.31,10);two.drawImage(line.canvas,0,0);press(one,A,7,5);press(two,B,0,0);c.globalCompositeOperation='source-over';paper(c,0,.12,.001)}
 ({flat,pen,engraving,print})[STYLE]()
+</script>
+<script>
+// ---------- pictures as rows of red, green and blue
+const pixels=(g,w=W,h=H)=>{const d=g.getImageData(0,0,w,h).data,rgb=new Uint8Array(w*h*3);for(let i=0,o=0;i<d.length;i+=4){rgb[o++]=d[i];rgb[o++]=d[i+1];rgb[o++]=d[i+2]}return{w,h,rgb}}
+const sheet=(w=W,h=H)=>{const k=document.createElement('canvas');k.width=w;k.height=h;const g=k.getContext('2d',{willReadFrequently:true});g.fillStyle=PAPER;g.fillRect(0,0,w,h);return g}
+// Asked for before the page has loaded, so that Chrome waits for them.
+const given=Object.fromEntries(['above','strip','piece','lastTile','picture'].filter(k=>GIVEN[k]).map(k=>{const i=new Image();i.src='data:image/png;base64,'+GIVEN[k];return[k,i]}))
+const load=k=>{const i=given[k],g=sheet(i.naturalWidth,i.naturalHeight);g.drawImage(i,0,0);return pixels(g,i.naturalWidth,i.naturalHeight)}
+const crop=({w,rgb},y,h)=>({w,h,rgb:rgb.subarray(y*w*3,(y+h)*w*3)})
+// Area average, so thin lines survive the smaller size.
+function shrink(src,{width:w,height:h}){
+  const rgb=new Uint8Array(w*h*3),fx=src.w/w,fy=src.h/h
+  for(let y=0;y<h;y++)for(let x=0;x<w;x++){
+    const x0=Math.floor(x*fx),x1=Math.max(x0+1,Math.floor((x+1)*fx)),y0=Math.floor(y*fy),y1=Math.max(y0+1,Math.floor((y+1)*fy))
+    let r=0,g=0,b=0,n=0
+    for(let v=y0;v<y1;v++)for(let u=x0;u<x1;u++){const i=(v*src.w+u)*3;r+=src.rgb[i];g+=src.rgb[i+1];b+=src.rgb[i+2];n++}
+    const o=(y*w+x)*3;rgb[o]=r/n;rgb[o+1]=g/n;rgb[o+2]=b/n}
+  return{w,h,rgb}}
+// ---------- small PNG files: a canvas would write every colour, four times the size
+function palette(rgb,max){ // median cut
+  const seen=new Map()
+  for(let i=0;i<rgb.length;i+=3){const k=(rgb[i]<<16)|(rgb[i+1]<<8)|rgb[i+2];seen.set(k,(seen.get(k)??0)+1)}
+  const range=pts=>{let best=[0,0]
+    for(const s of[16,8,0]){let lo=255,hi=0;for(const[k]of pts){const v=(k>>s)&255;if(v<lo)lo=v;if(v>hi)hi=v}if(hi-lo>best[0])best=[hi-lo,s]}
+    return{pts,s:best[1],score:best[0]*Math.sqrt(pts.reduce((t,q)=>t+q[1],0))}}
+  const boxes=[range([...seen])]
+  while(boxes.length<max){
+    boxes.sort((a,b)=>b.score-a.score)
+    if(!boxes[0].score)break
+    const{pts,s}=boxes.shift();pts.sort((a,b)=>((a[0]>>s)&255)-((b[0]>>s)&255))
+    const half=pts.reduce((t,q)=>t+q[1],0)/2;let t=0,i=0
+    while(i<pts.length-1&&t<half)t+=pts[i++][1]
+    i=Math.max(1,i);boxes.push(range(pts.slice(0,i)),range(pts.slice(i)))}
+  // The box's commonest colour, not its mean: flat areas keep their exact colour.
+  return boxes.map(({pts})=>{const k=pts.reduce((a,b)=>b[1]>a[1]?b:a)[0];return[k>>16,(k>>8)&255,k&255]})}
+const crcs=new Uint32Array(256).map((_,n)=>{let v=n;for(let k=0;k<8;k++)v=v&1?0xedb88320^(v>>>1):v>>>1;return v>>>0})
+const crc=b=>{let v=~0;for(const x of b)v=crcs[(v^x)&255]^(v>>>8);return~v>>>0}
+const bytes=(...parts)=>{const o=new Uint8Array(parts.reduce((n,x)=>n+x.length,0));let i=0;for(const x of parts){o.set(x,i);i+=x.length}return o}
+const four=n=>[n>>>24,n>>>16&255,n>>>8&255,n&255],chunk=(type,data)=>{const body=bytes([...type].map(ch=>ch.charCodeAt(0)),data);return bytes(four(data.length),body,four(crc(body)))}
+const squeeze=async b=>new Uint8Array(await new Response(new Blob([b]).stream().pipeThrough(new CompressionStream('deflate'))).arrayBuffer())
+async function png({w,h,rgb},colours=128){
+  const pal=palette(rgb,colours),memo=new Map(),raw=new Uint8Array((w+1)*h)
+  for(let y=0;y<h;y++)for(let x=0;x<w;x++){
+    const i=(y*w+x)*3,k=(rgb[i]<<16)|(rgb[i+1]<<8)|rgb[i+2];let n=memo.get(k)
+    if(n===undefined){let d=Infinity;pal.forEach((q,j)=>{const e=(q[0]-rgb[i])**2+(q[1]-rgb[i+1])**2+(q[2]-rgb[i+2])**2;if(e<d){d=e;n=j}});memo.set(k,n)}
+    raw[y*(w+1)+1+x]=n}
+  const file=bytes([137,80,78,71,13,10,26,10],chunk('IHDR',[...four(w),...four(h),8,3,0,0,0]),chunk('PLTE',pal.flat()),chunk('IDAT',await squeeze(raw)),chunk('IEND',[]))
+  let s='';for(let i=0;i<file.length;i+=32768)s+=String.fromCharCode(...file.subarray(i,i+32768))
+  return{base64:btoa(s)}}
+const both=async(name,img,colours)=>({[`${name}-full.png`]:await png(img,colours),[`${name}-small.png`]:await png(shrink(img,GIVEN.small),colours)})
+// ---------- what crosses the fold, read off a sketch in flat colours, where the paper is known exactly
+const unhex=s=>[1,3,5].map(i=>parseInt(s.slice(i,i+2),16)),apart=(a,b)=>Math.max(...a.map((v,k)=>Math.abs(v-b[k]))),far=(a,b)=>apart(unhex(a),unhex(b))
+const nameOf=col=>Object.keys(HEX).reduce((a,b)=>far(HEX[b],col)<far(HEX[a],col)?b:a)
+/** One row of pixels as runs of colour: where each shape crosses it, to the pixel. */
+function runs(img,y){
+  const at=x=>[...img.rgb.subarray((y*img.w+x)*3,(y*img.w+x)*3+3)],hex=v=>'#'+v.map(n=>n.toString(16).padStart(2,'0')).join('')
+  const out=[];let from=0
+  for(let x=1;x<=img.w;x++)if(x===img.w||apart(at(x),at(x-1))>10){if(x-from>=4)out.push([from,x,hex(at((from+x)>>1))]);from=x}
+  // Join neighbours that only a soft edge kept apart.
+  return out.reduce((all,r)=>{const p=all.at(-1);if(p&&far(p[2],r[2])<=10)p[1]=r[1];else all.push(r);return all},[]).slice(0,60)}
+/** The parts narrow enough to be a limb, each with its lean: where the same colour sat `up` higher. */
+function limbs(img,y,up){
+  const parts=[]
+  for(const run of runs(img,y).filter(r=>far(r[2],PAPER)>5)){
+    const p=parts.at(-1)
+    // Runs that touch are one part, unless that makes something too wide to be one.
+    if(p&&run[0]-p.at(-1)[1]<=6&&run[1]-p[0][0]<=img.w*.16)p.push(run);else parts.push([run])}
+  const found=parts.map(p=>({from:p[0][0],to:p.at(-1)[1],colour:p.reduce((w,r)=>r[1]-r[0]>w[1]-w[0]?r:w)[2]}))
+    .filter(p=>p.to-p.from>=8).sort((a,b)=>(b.to-b.from)-(a.to-a.from)).slice(0,10).sort((a,b)=>a.from-b.from)
+  const above=up>0?runs(img,y-up):[]
+  for(const p of found){
+    const mid=(p.from+p.to)/2,was=above.filter(r=>far(r[2],p.colour)<=24&&Math.abs(Math.log2((r[1]-r[0])/(p.to-p.from)))<1).map(r=>(r[0]+r[1])/2).sort((a,b)=>Math.abs(a-mid)-Math.abs(b-mid))[0]
+    p.lean=was===undefined||Math.abs(mid-was)>up*1.2?null:+((mid-was)/up).toFixed(2)} // null: not clear
+  return found}
+/** Things that touch are one mass. */
+const masses=(img,y)=>{const out=[];for(const r of runs(img,y).filter(r=>far(r[2],PAPER)>5)){const m=out.at(-1);if(m&&r[0]-m.at(-1)[1]<=6)m.push(r);else out.push([r])}return out.map(m=>({from:m[0][0],to:m.at(-1)[1],runs:m}))}
+/** Limbs, and blocks: a body the edge cut through, too wide to be a limb, handed over by its two sides and what is inside it. */
+function handoffs(img){
+  const foot=masses(img,img.h-1),head=masses(img,0)
+  const blocks=foot.filter(m=>m.to-m.from>img.w*.12).map(m=>{
+    const size=new Map();for(const[a,b,col]of m.runs)size.set(col,(size.get(col)??0)+b-a)
+    const colour=[...size].sort((a,b)=>b[1]-a[1])[0][0]
+    // Its sides at the top of the strip, if it is the same body there.
+    const over=head.filter(t=>t.from<m.to&&t.to>m.from),up=over.length===1&&Math.max(Math.abs(over[0].from-m.from),Math.abs(over[0].to-m.to))<=img.h*2?over[0]:m
+    return{from:m.from,to:m.to,colour,top:[up.from,up.to],inside:m.runs.filter(q=>q[2]!==colour&&q[1]-q[0]>=8).map(([from,to,col])=>({from,to,colour:col}))}})
+  return[...blocks,...limbs(img,img.h-1,img.h>>1).filter(p=>!blocks.some(b=>p.from<b.to&&p.to>b.from))].sort((a,b)=>a.from-b.from)}
+/** A hand-off in words, its start given outright: where it enters at the top of the strip, where it leaves, and its width square to its path. */
+function inWords(p,tall){
+  const mid=Math.round((p.from+p.to)/2),name=nameOf(p.colour)
+  if(p.top)return`a ${name} BLOCK, ${p.to-p.from}px wide: left side M${p.top[0]} 0L${p.from} ${tall}, right side M${p.top[1]} 0L${p.to} ${tall}`
+    +(p.inside.length?`; inside it ${p.inside.map(q=>`${nameOf(q.colour)} from x ${q.from} to ${q.to}`).join(', ')}`:'')
+  if(p.lean===null)return`${name}, ${p.to-p.from}px across, passes through ${mid} ${tall}; take its direction from the strip`
+  return`${name}, ${Math.round((p.to-p.from)/Math.hypot(1,p.lean))}px wide, starts M${Math.round(mid-p.lean*tall)} 0L${mid} ${tall}`}
+// ---------- the jobs: each answers with the files to keep. By now the sketch is inked on the canvas.
+const jobs={
+  /** A new turn: the bottom of the piece above, as it looks and in flat colours, and a bare canvas that begins with it. */
+  async start({stripHeight:tall}){
+    const strip=crop(given.above?load('above'):pixels(c),H-tall,tall),bare=pixels(sheet())
+    flat();const plain=crop(pixels(c),H-tall,tall);bare.rgb.set(strip.rgb)
+    return{'strip.png':await png(strip),'strip-plain.png':await png(plain),...await both('v0',bare),'edges.txt':handoffs(plain).map((p,i)=>`${i+1}. ${inWords(p,tall)}`).join('\n')}},
+  /** A version: the inked sketch, faded in from the strip. */
+  async draw({name}){
+    const art=pixels(c),strip=load('strip')
+    if(art.rgb.every((v,i)=>v===art.rgb[i%3]))throw new Error('The page drew nothing.')
+    for(let y=0;y<strip.h;y++){const t=(y+.5)/strip.h,a=t*t*(3-2*t);for(let i=y*W*3;i<(y+1)*W*3;i++)art.rgb[i]=Math.round(strip.rgb[i]*(1-a)+art.rgb[i]*a)}
+    return both(name,art)},
+  /** A piece laid on the end of the line, `top` down from its start, over the strip it already fades out of. Only the tiles it touches are cut again. */
+  async join({top}){
+    const art=load('piece'),last=given.lastTile&&load('lastTile'),files={}
+    for(let t=Math.floor(top/H);t*H<top+H;t++){
+      const tile=pixels(sheet()),from=top-t*H // where in this tile the piece begins
+      if(from>0)tile.rgb.set(crop(last,0,from).rgb)
+      const first=Math.max(0,-from),rows=H-Math.abs(from)
+      tile.rgb.set(crop(art,first,rows).rgb,Math.max(0,from)*W*3)
+      // A tile can hold parts of two pieces, each with its own 128 colours: 256 keeps both exact.
+      Object.assign(files,await both(`tiles/${String(t+1).padStart(4,'0')}`,tile,256))}
+    return files},
+  /** For the check: the colours at some points of a picture. */
+  async look({points}){const p=load('picture');return{colours:points.map(([x,y])=>[...p.rgb.subarray((y*p.w+x)*3,(y*p.w+x)*3+3)])}},
+}
+onload=async()=>{
+  const answer=await jobs[GIVEN.job](GIVEN).then(files=>({ok:true,files}),error=>({ok:false,error:String(error?.message??error)}))
+  document.documentElement.innerHTML='<body></body>';document.body.textContent='CONGA'+JSON.stringify(answer)+'CONGA'}
 </script>

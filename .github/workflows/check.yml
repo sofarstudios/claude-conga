@@ -10,9 +10,10 @@ jobs:
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
-        with: { node-version: 22 }
-      - run: npm install -g @anthropic-ai/claude-code@2.1.358
+      - run: |
+          curl -fsSL https://claude.ai/install.sh | bash -s 2.1.358
+          echo "$HOME/.local/bin" >> "$GITHUB_PATH"
       - run: claude plugin validate .
       - run: claude plugin test .
-      - run: node scripts/smoke.mjs
+      # Two pieces with the real Chrome and no Claude. The folder makes this a working copy, which has the command.
+      - run: mkdir -p data/turns && claude -p "/conga-check" --plugin-dir . < /dev/null | tee said.txt && grep -q "All good" said.txt

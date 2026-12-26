@@ -1,10 +1,13 @@
 import { atom, read, update } from 'claude-code'
 import type { EngineInterface, Register } from 'claude-code'
-import { config } from '../config.mjs'
+import { config } from '../config'
 import { clubButton, clubLayout, clubScene } from './club'
 import { handNote, tileBox, tilesToLoad, type Cell, type Tile } from './layout'
-import { pencil, readSketch } from '../scripts/sketch.mjs'
-import { dataDir, draw, isWorkingCopy, pictureFile, runScript, type Attached } from './draw'
+import { pencil, readSketch } from './sketch'
+import { draw, type Attached } from './draw'
+import { clear, dataDir, isWorkingCopy } from './files'
+import { join, start, type Made } from './picture'
+import { check } from './check'
 
 const PANE = 'conga'
 /** Most sessions are for work, so the game keeps out of one until /conga is typed there. Kept with the conversation. */
@@ -54,7 +57,8 @@ type Turn = {
   shown: number
   /** Counts every attempt, failed ones too. */
   tries: number
-  html?: string
+  /** The shorthand of the version on show, for Claude to change. */
+  drawn?: string
   isDrawing?: boolean
   /** What Claude has sketched so far, while it draws; `lines` is how many could be read. */
   sketch?: { text: string; lines: number }
@@ -121,25 +125,25 @@ async function drawWaiting($: EngineInterface, stopped: AbortSignal | undefined)
   const sketchTimes: number[] = []
   $.ui.invalidate('ui.render')
   const drawn = await draw($, {
-    dir: mine.dir, version, stripHeight: mine.stripHeight, html: mine.html,
+    dir: mine.dir, version, stripHeight: mine.stripHeight, sketch: mine.drawn,
     prompt: batch.map(b => b.prompt).join('\nThen: '), images, signal: stop.signal,
     onText: text => {
-      if (!config.inkStyle || turn !== mine) return
+      if (turn !== mine) return
       const lines = readSketch(text, false).length
       if (lines === (mine.sketch?.lines ?? 0)) return
       mine.sketch = { text, lines }
       sketchTimes.push(lines)
       $.ui.invalidate('ui.render')
     },
-    onInk: () => { mine.isInking = !!config.inkStyle; $.ui.invalidate('ui.render') },
+    onInk: () => { mine.isInking = true; $.ui.invalidate('ui.render') },
   }).catch((error: unknown) => ({ ok: false as const, error: String((error as Error)?.message ?? error) }))
   mine.isDrawing = false
   mine.isInking = false
   if (turn !== mine) return 'The turn ended before this was drawn.'
   if (drawn.ok) {
-    mine.html = drawn.html
+    mine.drawn = drawn.sketch
     mine.shown = version
-    timings.push({ version, model: config.model, effort: config.effort, modelMs: drawn.modelMs, renderMs: drawn.renderMs, joinMatch: drawn.joinMatch, tokens: drawn.tokens, images: images.length, handoffs: drawn.handoffs, isCut: drawn.isCut, characters: drawn.html.length, sketchSteps: sketchTimes })
+    timings.push({ version, model: config.model, effort: config.effort, modelMs: drawn.modelMs, inkMs: drawn.inkMs, tokens: drawn.tokens, images: images.length, isCut: drawn.isCut, characters: drawn.sketch.length, sketchSteps: sketchTimes })
   }
   $.ui.invalidate('ui.render')
   await note($, { timings, lastError: drawn.ok ? null : drawn.error })
@@ -151,17 +155,17 @@ async function drawWaiting($: EngineInterface, stopped: AbortSignal | undefined)
 }
 const timings: Record<string, unknown>[] = []
 
-/** Draws the set in config.mjs at once, for Claude to look at and time. */
+/** Draws the set in config.ts at once, for Claude to look at and time. */
 async function bench($: EngineInterface) {
   const root = `${await dataDir($)}/bench/${await $.clock.now()}`
   const results = await Promise.all(config.bench.map(async (one: any) => {
     const dir = `${root}/${one.name}`, stripHeight = 103
     await $.fs.write(`${dir}/turn.json`, JSON.stringify({ ...one, stripHeight }))
-    const ready = await runScript($, ['prepare', await pictureFile($, config.inkStyle ? 'starter/first.txt' : one.from), `${stripHeight}`, dir])
+    const ready = await start($, undefined, stripHeight, dir)
     if (!ready.ok) return { ...one, ...ready }
     const drawn = await draw($, { dir, version: 1, stripHeight, prompt: one.prompt, images: [], model: one.model, measure: one.measure })
       .catch((error: unknown) => ({ ok: false as const, error: String(error) }))
-    return { ...one, ...drawn, html: undefined, characters: drawn.ok ? drawn.html.length : 0 }
+    return { ...one, ...drawn, sketch: undefined, characters: drawn.ok ? drawn.sketch.length : 0 }
   }))
   await $.fs.write(`${root}/results.json`, JSON.stringify(results, null, 1))
   $.ui.toast(`Claude Conga: ${results.filter((r: any) => r.ok).length} of ${results.length} timed drawings worked.`)
@@ -205,13 +209,12 @@ async function submit($: EngineInterface, mine: Turn) {
   const done = { dir: mine.dir, shown: mine.shown, isJoining: true, error: undefined as string | undefined }
   finished = done
   endTurn($)
-  const data = await dataDir($)
-  const adding = runScript($, ['add', `${mine.dir}/v${mine.shown}-full.png`, `${mine.stripHeight}`, data], 'line.mjs')
+  const adding = join($, mine.dir, mine.shown, mine.stripHeight)
   joining = adding
   const added = await adding
   done.isJoining = false
   if (!added.ok) {
-    done.error = String(added.error)
+    done.error = added.error
     $.ui.toast('Claude Conga could not add this piece: ' + added.error)
   }
   if (finished === done) landing = true
@@ -320,19 +323,25 @@ async function toggleDev($: EngineInterface, mine: Turn) {
   $.ui.invalidate('ui.render')
 }
 
-/** What the next turn carries on from: the newest piece, or the starter when there is none. */
+/** Clears away what a Chrome left behind when the app was closed in the middle of a picture. */
+async function sweep($: EngineInterface) {
+  const old = (await $.clock.now()) - 10 * 60_000, dir = `${await dataDir($)}/chrome`
+  for (const f of await $.fs.list(dir).catch(() => [])) if (parseInt(f.name) < old) await clear($, `${dir}/${f.name}`)
+}
+
+/** What the next turn carries on from: the newest piece, or nothing for the starter. */
 async function nextUp($: EngineInterface, pictureWidthPx: number) {
   await joining
   const pieces = (await $.fs.list(`${await dataDir($)}/pieces`).catch(() => [])).filter(f => /^\d+\.png$/.test(f.name)).sort((a, b) => (a.name < b.name ? -1 : 1))
   const newest = pieces.at(-1)
-  const from = newest ? `pieces/${newest.name}` : config.inkStyle ? 'starter/first.txt' : 'starter/first.png'
+  const from = newest && `pieces/${newest.name.replace(/\.png$/, '')}`
   // The strip is a set height on screen, so its share of the art depends on the pane.
   const stripHeight = Math.max(60, Math.min(240, Math.round((config.stripHeight * config.full.width) / pictureWidthPx)))
   return { from, stripHeight, key: `${from} ${newest?.mtimeMs} ${stripHeight}` }
 }
 
 /** A turn made ready while the start screen shows, so that the button need not wait for it. */
-let ahead: { key: string; dir: string; done: Promise<any> } | undefined
+let ahead: { key: string; dir: string; done: Promise<Made> } | undefined
 let aheadAsks = 0
 
 /** Waits until the start screen has settled: measuring the panel changes the strip's height. */
@@ -344,11 +353,11 @@ function askAhead($: EngineInterface, pictureWidthPx: number) {
 async function prepareAhead($: EngineInterface, pictureWidthPx: number) {
   const { from, stripHeight, key } = await nextUp($, pictureWidthPx)
   if (turn || finished || isStarting || ahead?.key === key) return
-  const dir = `${await dataDir($)}/ahead/${from.replace(/\W/g, '-')}-${stripHeight}`
+  const dir = `${await dataDir($)}/ahead/${from?.replace(/\W/g, '-') ?? 'starter'}-${stripHeight}`
   const mine = ahead = { key, dir, done: (async () => {
     await $.fs.write(`${dir}/turn.json`, JSON.stringify({ from, stripHeight }))
-    return runScript($, ['prepare', await pictureFile($, from), `${stripHeight}`, dir])
-  })().catch(() => ({ ok: false })) }
+    return start($, from, stripHeight, dir)
+  })().catch(error => ({ ok: false as const, error: String(error) })) }
   if (!(await mine.done).ok && ahead === mine) ahead = undefined
 }
 
@@ -357,8 +366,11 @@ async function takeAhead($: EngineInterface, key: string, dir: string) {
   const mine = ahead?.key === key ? ahead : undefined
   ahead = undefined
   if (!mine || !(await mine.done).ok) return false
-  const moved = await $.process.run(['/bin/sh', '-c', 'mkdir -p "$(dirname "$2")" && mv "$1" "$2"', 'take', mine.dir, dir]).catch(() => undefined)
-  return moved?.exitCode === 0
+  try {
+    for (const f of await $.fs.list(mine.dir)) await $.fs.rename(`${mine.dir}/${f.name}`, `${dir}/${f.name}`)
+    void clear($, mine.dir)
+    return true
+  } catch { return false }
 }
 
 /** Starts a turn from the newest piece, or from the starter when there is none. */
@@ -368,7 +380,7 @@ async function startTurn($: EngineInterface, pictureWidthPx: number) {
   const dir = `${await dataDir($)}/turns/${now}`
   if (!(await takeAhead($, key, dir))) {
     await $.fs.write(`${dir}/turn.json`, JSON.stringify({ from, stripHeight }))
-    const ready = await runScript($, ['prepare', await pictureFile($, from), `${stripHeight}`, dir])
+    const ready = await start($, from, stripHeight, dir)
     if (!ready.ok) return void $.ui.toast('Claude Conga could not start a turn: ' + ready.error)
   }
   const mine: Turn = { dir, stripHeight, endsAt: (await $.clock.now()) + config.turnMs, shown: 0, tries: 0, waiting: [], alarm: 0 }
@@ -395,7 +407,11 @@ export const register: Register = on => {
     if (kept?.width && kept?.height && !measured.width) cell = kept
     $.ui.invalidate('ui.render')
     await $.command.register({ name: 'conga', description: 'Play Claude Conga', immediate: true })
-    if (await isWorkingCopy($)) await $.command.register({ name: 'conga-bench', description: 'Time four Claude Conga drawings (uses your plan)' })
+    if (await isWorkingCopy($)) {
+      await $.command.register({ name: 'conga-bench', description: 'Time four Claude Conga drawings (uses your plan)' })
+      await $.command.register({ name: 'conga-check', description: 'Check that pictures are made and joined as they should be (no Claude)' })
+    }
+    void sweep($)
     // Proof that the mod loaded, and when: an app restart loads it a few seconds late.
     await note($, { loadedAt: new Date(await $.clock.now()).toString() })
     return next(e)
@@ -411,6 +427,8 @@ export const register: Register = on => {
     $.clock.after(0, () => bench($))
     return { text: `Timing ${config.bench.length} drawings. A note will show when they are done, in a minute or two.` }
   })
+
+  on('command.run', { command: 'conga-check' }, async $ => ({ text: await check($) }))
 
   // A drawing prompt enters the chat as usual, so the app shows no "blocked" warning.
   // The game then answers its chat turn itself, below, and no request goes to the chat's model.
