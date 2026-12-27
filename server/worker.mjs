@@ -6,10 +6,14 @@
 //
 //   POST   /turns                { player, stripHeight }  200 a turn, with the piece above as `from` (null at the start of a line)
 //                                                         202 { ahead }: ask again within 30 seconds to keep the place
+//                                                         With isHeld: true, a turn waits up to a minute for /start
+//   POST   /turns/:ticket/start                           the clock starts: { msLeft }
+//   DELETE /turns                { player }               leaves the queue
 //   POST   /turns/:ticket/keep                            Claude is drawing: hold the turn past its end
 //   POST   /turns/:ticket/piece  { sketch }               shares it
 //   DELETE /turns/:ticket                                 gives the turn back
 //   GET    /lines, /lines/:id                             pieces, height and who has the end
+//   POST   /rooms                                         a new room: { room: 'CONGA-5412' }
 //   GET    /lines/:id/sketches?after=0                    the shorthand itself, 50 pieces at a time
 import { DurableObject } from 'cloudflare:workers'
 import { config } from '../config'; import { readSketch } from '../hooks/sketch'; import { makeRules, Refused } from './rules.mjs'
@@ -21,6 +25,13 @@ const LARGEST = 20_000
 
 export default {
   async fetch(req, env) {
+    if (req.method === 'POST' && new URL(req.url).pathname === '/rooms') {
+      for (let i = 0; i < 20; i++) {
+        const room = `CONGA-${1000 + Math.floor(Math.random() * 9000)}`
+        if (await env.ROOMS.get(env.ROOMS.idFromName(room)).claim()) return Response.json({ room })
+      }
+      return Response.json({ error: 'No room number is free just now. Try again.' }, { status: 503 })
+    }
     const url = new URL(req.url), inRoom = url.pathname.match(/^\/rooms\/([^/]+)(\/.*)$/), name = inRoom ? inRoom[1].toUpperCase() : EVERYONE
     if (!/^[A-Z0-9-]{3,20}$/.test(name)) return Response.json({ error: 'A room name is 3 to 20 letters, numbers or dashes.' }, { status: 400 })
     if (inRoom) url.pathname = inRoom[2]
@@ -50,7 +61,7 @@ export class Room extends DurableObject {
     this.sql.exec('CREATE TABLE IF NOT EXISTS state (id INTEGER PRIMARY KEY, json TEXT)')
     this.saved = this.sql.exec('SELECT json FROM state').toArray()[0]?.json
     const speed = Number(env.SPEED) || 1, kind = ctx.id.equals(env.ROOMS.idFromName(EVERYONE)) ? 'everyone' : 'room' // SPEED: a fast clock, for a quick crowd
-    this.rules = makeRules({ turnMs: config.turnMs / speed, graceMs: 90_000 / speed, placeMs: 30_000 / speed, ...rulesFor[kind] }, Date.now, this.saved && JSON.parse(this.saved))
+    this.rules = makeRules({ turnMs: config.turnMs / speed, graceMs: 90_000 / speed, placeMs: 30_000 / speed, startMs: 60_000 / speed, slackMs: 10_000 / speed, ...rulesFor[kind] }, Date.now, this.saved && JSON.parse(this.saved))
   }
 
   async fetch(req) {
@@ -64,6 +75,13 @@ export class Room extends DurableObject {
     } finally { this.save() }
   }
 
+  /** Takes this room's number for someone new; false if it is anyone's already. */
+  claim() {
+    if (this.sql.exec('SELECT 1 FROM state').toArray().length) return false
+    this.save()
+    return true
+  }
+
   save() {
     const json = JSON.stringify(this.rules.save())
     if (json !== this.saved) this.sql.exec('INSERT OR REPLACE INTO state VALUES (1, ?)', json)
@@ -73,6 +91,8 @@ export class Room extends DurableObject {
   answer(method, url, said) {
     const { rules } = this, [, a, b, c] = url.pathname.split('/'), call = `${method} /${a}`
     if (call === 'POST /turns' && !b) return this.takeTurn(said)
+    if (call === 'DELETE /turns' && !b) { rules.quit(said.player); return [200, {}] }
+    if (call === 'POST /turns' && c === 'start') { const t = rules.start(b); return [200, { msLeft: t.endsAt - Date.now() - rules.slackMs }] }
     if (call === 'POST /turns' && c === 'keep') { const t = rules.keep(b); return [200, { msLeft: Math.max(t.endsAt, t.heldUntil) - Date.now() }] }
     if (call === 'POST /turns' && c === 'piece') return this.takePiece(b, said)
     if (call === 'DELETE /turns' && b) { rules.leave(b); return [200, {}] }
@@ -89,10 +109,10 @@ export class Room extends DurableObject {
     throw new Refused(404, 'Nothing here.')
   }
 
-  takeTurn({ player, stripHeight }) {
+  takeTurn({ player, stripHeight, isHeld }) {
     if (typeof player !== 'string' || !player || player.length > 60) throw new Refused(400, 'Who is asking?')
     if (!Number.isInteger(stripHeight) || stripHeight < 60 || stripHeight > 240) throw new Refused(400, 'The strip must be 60 to 240 high.')
-    const { turn, ahead } = this.rules.ask(player, stripHeight)
+    const { turn, ahead } = this.rules.ask(player, stripHeight, isHeld === true)
     if (!turn) return [202, { ahead }]
     const from = this.sql.exec('SELECT sketch FROM sketches WHERE line = ? AND n = ?', turn.line.id, turn.after).toArray()[0]?.sketch ?? null
     return [200, { ticket: turn.ticket, line: turn.line.id, after: turn.after, stripHeight, msLeft: turn.endsAt - Date.now(), from }]

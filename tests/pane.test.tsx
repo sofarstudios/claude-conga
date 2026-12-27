@@ -1,5 +1,5 @@
 import { config } from '../config'
-import { expect, test } from 'claude-code/testing'
+import { expect, mock, test } from 'claude-code/testing'
 import { readSketch } from '../hooks/sketch'
 
 const pane = (placement: 'dock' | 'full', bodyColumns: number) => ({
@@ -8,12 +8,12 @@ const pane = (placement: 'dock' | 'full', bodyColumns: number) => ({
 }) as const
 
 const three = [1, 2, 3].flatMap(i => [`000${i}-full.png`, `000${i}-small.png`])
-const files = (on: any, bytes: number, opened: any[], names = three, isInstalled = false, seen: { jobs: any[]; read: string[]; wrote: string[] }) => {
+const files = (on: any, bytes: number, opened: any[], names = three, isInstalled = false, seen: { jobs: any[]; read: string[]; wrote: string[]; server?: string }) => {
   on('fs.list', (_: any, e: any) => { if (isInstalled && e.path.endsWith('/data/turns')) throw new Error('no such folder'); return listed })
   const listed = ({ value: names.map(name => ({ name, kind: 'file', size: bytes, isLink: false, mtimeMs: 0 })) })
   on('fs.exists', (_: any, e: any) => ({ value: !e.path.endsWith('line.json') }))
   for (const change of ['fs.copy', 'fs.rename', 'fs.remove']) on(change, () => ({ value: undefined }))
-  on('fs.read', (_: any, e: any) => (seen.read.push(e.path), { value: e.path.endsWith('page.html') ? '/*GIVEN*/null' : e.as !== 'bytes' ? 'limb red 9 M0 0L9 9' : { base64: 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==' } }))
+  on('fs.read', (_: any, e: any) => (seen.read.push(e.path), { value: e.path.endsWith('server.txt') ? seen.server ?? '' : e.path.endsWith('page.html') ? '/*GIVEN*/null' : e.as !== 'bytes' ? 'limb red 9 M0 0L9 9' : { base64: 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==' } }))
   on('fs.write', (_: any, e: any) => {
     seen.wrote.push(e.path)
     if (e.path.endsWith('/page.html')) seen.jobs.push(JSON.parse(e.data ?? e.text ?? e.content))
@@ -113,12 +113,44 @@ test('an installed copy keeps the conga line in the plugin data folder, not in i
   expect(wrote.length > 0 && wrote.every(f => f.startsWith('/kept/conga/inked/'))).toBe(true)
 })
 
+test('with a server, a player waits in line, takes the turn when it comes, and shares only shapes', async ($, on) => {
+  const { jobs, timers } = world(on, [], [], false, 'http://conga.test'), calls: string[] = [], bodies: any[] = []
+  on('ui.close', () => ({ value: undefined }))
+  mock.store(on)
+  let ahead = 1
+  const pieces = [{ n: 1, stripHeight: 100 }]
+  on('http.fetch', (_: any, e: any) => {
+    const call = `${e.init?.method ?? 'GET'} ${e.url.replace('http://conga.test', '')}`, answer = (status: number, said: any) => ({ value: { status, ok: status < 300, headers: {}, text: JSON.stringify(said) } })
+    calls.push(call); bodies.push(e.init?.body && JSON.parse(e.init.body))
+    if (call.endsWith('/turns')) return ahead ? answer(202, { ahead }) : answer(200, { ticket: 't1', stripHeight: 100, msLeft: 60_000, from: 'limb red 9 M0 0L9 9' })
+    if (call.endsWith('/lines/1')) return answer(200, { pieces })
+    if (call.includes('/sketches')) return answer(200, { pieces: pieces.map(p => ({ ...p, sketch: 'limb red 9 M0 0L9 9' })) })
+    return answer(200, { msLeft: config.turnMs })
+  })
+  {
+    await $.command.run({ command: 'conga', args: '5412' } as any)
+    const ui = await $.ui.mount(pane('dock', 90)), bar = await $.ui.mount(band)
+    await ui.press({ key: 'start' }); await settle(); await bar.redraw()
+    expect(((await bar.find({ key: 'bar' }))!.props.props as any).label).toBe('CONGA-5412: 1 ahead of you')
+    ahead = 0
+    timers.filter(t => t.ms === config.askMs).at(-1)!.go(); await settle(); await bar.redraw()
+    await bar.press({ key: 'take' }); await settle()
+    expect(calls).toContain('POST /rooms/CONGA-5412/turns/t1/start')
+    await say($, 'a whale'); await bar.redraw()
+    await bar.press({ key: 'submit' }); await settle()
+    const sent = bodies[calls.indexOf('POST /rooms/CONGA-5412/turns/t1/piece')].sketch
+    expect(sent).toMatch(/limb red 40/)
+    expect(sent.includes('a plan')).toBe(false)
+    expect(jobs.at(-1)!.job).toBe('add')
+  }
+})
+
 const typed = (text: string, more = {}) => ({ text, wait: false, origin: { kind: 'composer' }, ...more }) as any
 const PAGE = '# a plan\nlimb red 40 M100 0L200 300\nshape blue spots M200 200L400 200L300 500Z\noval tan 300 300 80 60\n'
 
 /** Stands in for the disk, Claude and Chrome. */
-const world = (on: any, answers: { text?: string; error?: string }[], names?: string[], isInstalled = false) => {
-  const asked: any[] = [], opened: any[] = [], toClaude: string[] = [], timers: { ms: number; go: () => void }[] = [], seen = { jobs: [] as any[], read: [] as string[], wrote: [] as string[] }
+const world = (on: any, answers: { text?: string; error?: string }[], names?: string[], isInstalled = false, server?: string) => {
+  const asked: any[] = [], opened: any[] = [], toClaude: string[] = [], timers: { ms: number; go: () => void }[] = [], seen = { jobs: [] as any[], read: [] as string[], wrote: [] as string[], server }
   files(on, 20_000, opened, names, isInstalled, seen)
   on('clock.now', () => ({ value: 1000 }))
   on('clock.after', (_: any, e: any) => (e.ms === 0 ? { value: undefined } : new Promise(go => timers.push({ ms: e.ms, go: () => go({ value: undefined }) }))))

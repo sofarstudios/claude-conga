@@ -1,6 +1,6 @@
 // Whose turn it is. From the crowd's rules.mjs, and the same rules; this one can also be saved and picked up again,
 // because Cloudflare puts a quiet room to sleep and forgets what it held in memory.
-//   limits: { turnMs, graceMs, placeMs, maxLines }
+//   limits: { turnMs, graceMs, placeMs, startMs, slackMs, maxLines }
 export class Refused extends Error { constructor(status, message) { super(message); this.status = status } }
 
 /** Finished turns are remembered this long, so that a late share is told why it was refused. */
@@ -25,8 +25,11 @@ export function makeRules(limits, now, saved) {
     for (let i = queue.length - 1; i >= 0; i--) if (at - queue[i].seenAt > limits.placeMs) queue.splice(i, 1)
   }
 
-  /** A turn on a free end, or a place in the queue: { turn } or { ahead }. Asking again keeps the place. */
-  function ask(player, stripHeight) {
+  /**
+   * A turn on a free end, or a place in the queue: { turn } or { ahead }. Asking again keeps the place.
+   * With `isHeld` the turn waits for `start`, but not for long: they may have wandered off while they were in line.
+   */
+  function ask(player, stripHeight, isHeld = false) {
     sweep()
     if (lines.some(l => l.turn?.player === player)) throw new Refused(409, 'You already have a turn.')
     let place = queue.find(p => p.player === player)
@@ -39,7 +42,7 @@ export function makeRules(limits, now, saved) {
     if (!line && canOpen > 0) lines.push(line = { id: String(lines.length + 1), pieces: [], idleSince: now() })
     line ??= ends[0]
     queue.splice(ahead, 1)
-    const turn = line.turn = { ticket: crypto.randomUUID(), player, line, stripHeight, after: line.pieces.length, state: 'open', endsAt: now() + limits.turnMs, heldUntil: 0 }
+    const turn = line.turn = { ticket: crypto.randomUUID(), player, line, stripHeight, after: line.pieces.length, state: 'open', isHeld, endsAt: now() + (isHeld ? limits.startMs : limits.turnMs), heldUntil: 0 }
     turns.set(turn.ticket, turn)
     return { turn }
   }
@@ -51,6 +54,15 @@ export function makeRules(limits, now, saved) {
     if (turn.state !== 'open') throw new Refused(410, turn.state === 'shared' ? 'That turn was already shared.' : 'That turn is over.')
     return turn
   }
+
+  /** They pressed Start, so the clock runs. A little is added for the trip here, so that a piece shared at the last second counts. */
+  function start(ticket) {
+    const turn = find(ticket)
+    if (turn.isHeld) { turn.isHeld = false; turn.endsAt = now() + limits.turnMs + limits.slackMs }
+    return turn
+  }
+  /** Leaves the queue. */
+  function quit(player) { const i = queue.findIndex(p => p.player === player); if (i >= 0) queue.splice(i, 1) }
 
   /** Claude is drawing: a drawing asked for in time may finish a little late. */
   function keep(ticket) {
@@ -70,5 +82,5 @@ export function makeRules(limits, now, saved) {
   /** Everything but when each waiting person last asked, so that waiting alone changes nothing worth saving. */
   const save = () => ({ lines: lines.map(({ turn, ...line }) => line), queue: queue.map(p => p.player), turns: [...turns.values()].map(t => ({ ...t, line: t.line.id })) })
 
-  return { lines, queue, sweep, ask, find, keep, leave, share, save }
+  return { slackMs: limits.slackMs, lines, queue, sweep, ask, start, quit, find, keep, leave, share, save }
 }

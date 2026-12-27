@@ -8,6 +8,11 @@ export function dataDir($: EngineInterface): Promise<string> {
   return (home ??= findData($).then(data => `${data}/inked`))
 }
 
+let line: string | undefined
+/** Where the conga line on show is: the one drawn alone, or one of those shared with other people. */
+export async function lineDir($: EngineInterface): Promise<string> { return line ?? dataDir($) }
+export function setLine(dir: string) { line = dir }
+
 let working: Promise<boolean> | undefined
 
 /** A copy the game is being made in, with its own `data/turns`; an installed game has none. Only here do the maker's things show. */

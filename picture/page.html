@@ -199,6 +199,23 @@ function inWords(p,tall){
   if(p.lean===null)return`${name}, ${p.to-p.from}px across, passes through ${mid} ${tall}; take its direction from the strip`
   return`${name}, ${Math.round((p.to-p.from)/Math.hypot(1,p.lean))}px wide, starts M${Math.round(mid-p.lean*tall)} 0L${mid} ${tall}`}
 // ---------- the jobs: each answers with the files to keep. By now the sketch is inked on the canvas.
+/** The inked sketch, faded in from the strip. */
+function faded(strip){
+  const art=pixels(c)
+  if(art.rgb.every((v,i)=>v===art.rgb[i%3]))throw new Error('The page drew nothing.')
+  if(strip)for(let y=0;y<strip.h;y++){const t=(y+.5)/strip.h,a=t*t*(3-2*t);for(let i=y*W*3;i<(y+1)*W*3;i++)art.rgb[i]=Math.round(strip.rgb[i]*(1-a)+art.rgb[i]*a)}
+  return art}
+/** The tiles that a piece touches, cut again with it on them. */
+async function tiles(top,art){
+  const last=given.lastTile&&load('lastTile'),files={}
+  for(let t=Math.floor(top/H);t*H<top+H;t++){
+    const tile=pixels(sheet()),from=top-t*H // where in this tile the piece begins
+    if(from>0)tile.rgb.set(crop(last,0,from).rgb)
+    const first=Math.max(0,-from),rows=H-Math.abs(from)
+    tile.rgb.set(crop(art,first,rows).rgb,Math.max(0,from)*W*3)
+    // A tile can hold parts of two pieces, each with its own 128 colours: 256 keeps both exact.
+    Object.assign(files,await both(`tiles/${String(t+1).padStart(4,'0')}`,tile,256))}
+  return files}
 const jobs={
   /** A new turn: the bottom of the piece above, as it looks and in flat colours, and a bare canvas that begins with it. */
   async start({stripHeight:tall}){
@@ -206,22 +223,13 @@ const jobs={
     flat();const plain=crop(pixels(c),H-tall,tall);bare.rgb.set(strip.rgb)
     return{'strip.png':await png(strip),'strip-plain.png':await png(plain),...await both('v0',bare),'edges.txt':handoffs(plain).map((p,i)=>`${i+1}. ${inWords(p,tall)}`).join('\n')}},
   /** A version: the inked sketch, faded in from the strip. */
-  async draw({name}){
-    const art=pixels(c),strip=load('strip')
-    if(art.rgb.every((v,i)=>v===art.rgb[i%3]))throw new Error('The page drew nothing.')
-    for(let y=0;y<strip.h;y++){const t=(y+.5)/strip.h,a=t*t*(3-2*t);for(let i=y*W*3;i<(y+1)*W*3;i++)art.rgb[i]=Math.round(strip.rgb[i]*(1-a)+art.rgb[i]*a)}
-    return both(name,art)},
+  async draw({name}){return both(name,faded(load('strip')))},
   /** A piece laid on the end of the line, `top` down from its start, over the strip it already fades out of. Only the tiles it touches are cut again. */
-  async join({top}){
-    const art=load('piece'),last=given.lastTile&&load('lastTile'),files={}
-    for(let t=Math.floor(top/H);t*H<top+H;t++){
-      const tile=pixels(sheet()),from=top-t*H // where in this tile the piece begins
-      if(from>0)tile.rgb.set(crop(last,0,from).rgb)
-      const first=Math.max(0,-from),rows=H-Math.abs(from)
-      tile.rgb.set(crop(art,first,rows).rgb,Math.max(0,from)*W*3)
-      // A tile can hold parts of two pieces, each with its own 128 colours: 256 keeps both exact.
-      Object.assign(files,await both(`tiles/${String(t+1).padStart(4,'0')}`,tile,256))}
-    return files},
+  async join({top}){return tiles(top,load('piece'))},
+  /** Both at once, for a piece someone else drew: its strip is cut from the piece above, if that is here. */
+  async add({top,stripHeight:tall,name}){
+    const art=faded(given.above&&crop(load('above'),H-tall,tall))
+    return{[`${name}.png`]:await png(art),...await tiles(top,art)}},
   /** For the check: the colours at some points of a picture. */
   async look({points}){const p=load('picture');return{colours:points.map(([x,y])=>[...p.rgb.subarray((y*p.w+x)*3,(y*p.w+x)*3+3)])}},
 }

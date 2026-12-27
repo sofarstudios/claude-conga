@@ -5,8 +5,9 @@ import { clubButton, clubLayout, clubScene } from './club'
 import { handNote, tileBox, tilesToLoad, type Cell, type Tile } from './layout'
 import { pencil, readSketch } from './sketch'
 import { draw, type Attached } from './draw'
-import { clear, dataDir, isWorkingCopy } from './files'
-import { join, start, type Made } from './picture'
+import { clear, dataDir, isWorkingCopy, lineDir } from './files'
+import { join, start, startFrom, type Made } from './picture'
+import { call, enter, EVERYONE, player, room, roomFrom, server, share, sync } from './server'
 import { check } from './check'
 
 const PANE = 'conga'
@@ -73,10 +74,18 @@ type Turn = {
   /** Counts the alarms set, so only the latest one ends the turn. */
   alarm: number
   waiting: { prompt: string; images: Attached[] }[]
+  /** Held on the server, when playing with other people. */
+  ticket?: string
+  room?: string
   /** Stops the drawing under way. */
   stop?: AbortController
 }
 let turn: Turn | undefined
+/** In line on the server. With an offer it is this player's turn, once they press Start. */
+type Offer = { ticket: string; stripHeight: number; dir: string; startBy: number; ready: Promise<Made> }
+let waiting: { ahead?: number; stripHeight: number; offer?: Offer } | undefined
+/** What is kept of a turn on the server, so that it can be picked up again after the app was closed. */
+type Held = { ticket: string; room: string; at: string; dir?: string; stripHeight?: number; endsAt?: number; shown?: number; tries?: number; drawn?: string }
 /** The piece just submitted, on show until the next turn. */
 let finished: { dir: string; shown: number; isJoining: boolean; error?: string } | undefined
 /** Set when a piece was just shared: the view starts at the newest piece. */
@@ -119,6 +128,7 @@ async function drawWaiting($: EngineInterface, stopped: AbortSignal | undefined)
   stopped?.addEventListener('abort', () => stop.abort())
   const since = await $.clock.now()
   mine.isDrawing = true
+  if (mine.ticket) void call($, 'POST', `/turns/${mine.ticket}/keep`, undefined, mine.room) // it may end a little late
   void $.store.set('hasDrawn', true).catch(() => {}) // the first-time note has done its job
   mine.isInking = false
   mine.sketch = undefined
@@ -143,6 +153,7 @@ async function drawWaiting($: EngineInterface, stopped: AbortSignal | undefined)
   if (drawn.ok) {
     mine.drawn = drawn.sketch
     mine.shown = version
+    void keepHeld($, mine)
     timings.push({ version, model: config.model, effort: config.effort, modelMs: drawn.modelMs, inkMs: drawn.inkMs, tokens: drawn.tokens, images: images.length, isCut: drawn.isCut, characters: drawn.sketch.length, sketchSteps: sketchTimes })
   }
   $.ui.invalidate('ui.render')
@@ -153,6 +164,7 @@ async function drawWaiting($: EngineInterface, stopped: AbortSignal | undefined)
   if (mine.isTimeUp) $.clock.after(0, () => timeUp($, mine))
   return said
 }
+const aheadWords = (ahead?: number) => (ahead === undefined ? 'joining' : ahead ? `${ahead} ahead of you` : 'you are next')
 const timings: Record<string, unknown>[] = []
 
 /** Draws the set in config.ts at once, for Claude to look at and time. */
@@ -177,6 +189,99 @@ function endTurn($: EngineInterface) {
   $.ui.invalidate('ui.render')
 }
 
+/** Ends a turn with nothing to show for it. The next person need not wait for its time to run out. */
+function giveUp($: EngineInterface) {
+  if (turn?.ticket) letGo($, turn.ticket, turn.room)
+  endTurn($)
+}
+
+function letGo($: EngineInterface, ticket: string, where = room) {
+  void call($, 'DELETE', `/turns/${ticket}`, undefined, where)
+  void $.store.delete('held').catch(() => {})
+}
+
+async function keepHeld($: EngineInterface, { ticket, room, dir, stripHeight, endsAt, shown, tries, drawn }: Turn) {
+  if (ticket) await $.store.set('held', { ticket, room: room!, at: await server($), dir, stripHeight, endsAt, shown, tries, drawn } satisfies Held).catch(() => {})
+}
+
+/** A turn left open when the app was closed or the game reloaded: carried on if there is time, and given back if not. */
+async function pickUp($: EngineInterface) {
+  const held = await $.store.get('held').catch(() => undefined) as Held | undefined
+  if (!held || held.at !== await server($)) return false
+  const now = await $.clock.now()
+  if (held.room !== room || !held.dir || (held.endsAt ?? 0) < now + 5000) return void letGo($, held.ticket, held.room)
+  const mine: Turn = { ticket: held.ticket, room, dir: held.dir, stripHeight: held.stripHeight!, endsAt: held.endsAt!, shown: held.shown ?? 0, tries: held.tries ?? 0, drawn: held.drawn, waiting: [], alarm: 0 }
+  open($, mine, mine.endsAt - now)
+  return true
+}
+
+/** Asks the server for a turn: it is theirs at once if nobody is drawing, or they wait in line. */
+async function getInLine($: EngineInterface, pictureWidthPx: number) {
+  if (waiting) return
+  if (await pickUp($)) return
+  const mine = waiting = { stripHeight: stripFor(pictureWidthPx) } as NonNullable<typeof waiting>
+  const trouble = await askTurn($, mine)
+  if (trouble) { if (waiting === mine) waiting = undefined; return void $.ui.toast(`Claude Conga: ${trouble}`) }
+  // They pressed the button a moment ago, so they are here: no need to press again.
+  if (mine.offer) return takeTurn($, mine)
+  void sync($, () => waiting === mine && !mine.offer) // so that the line is ready to show after their turn
+}
+
+/** One question to the server, and the next one set. Gives back why it cannot go on. */
+async function askTurn($: EngineInterface, mine: NonNullable<typeof waiting>): Promise<string | undefined> {
+  const said = await call($, 'POST', '/turns', { player: await player($), stripHeight: mine.stripHeight, isHeld: true })
+  if (waiting !== mine) { // they left the line meanwhile
+    if (said.status === 200) letGo($, said.ticket)
+    return
+  }
+  if (said.status === 409) return 'you already have a turn in this line, perhaps in another window. It frees up within a few minutes.'
+  if (said.status !== 200 && said.status !== 202) return said.error ?? 'the conga line did not answer.'
+  if (said.status === 200) {
+    const now = await $.clock.now(), dir = `${await dataDir($)}/turns/${now}`
+    mine.offer = { ticket: said.ticket, stripHeight: said.stripHeight, dir, startBy: now + said.msLeft, ready: startFrom($, said.from, said.stripHeight, dir) }
+    await $.store.set('held', { ticket: said.ticket, room, at: await server($) } satisfies Held).catch(() => {})
+  } else {
+    mine.ahead = said.ahead
+    $.clock.after(config.askMs, () => void askAgain($, mine))
+  }
+  $.ui.invalidate('ui.render')
+}
+
+async function askAgain($: EngineInterface, mine: NonNullable<typeof waiting>) {
+  if (waiting !== mine) return
+  const trouble = await askTurn($, mine)
+  if (waiting !== mine) return
+  // A missed answer or two keeps the place; the server lets go of it after 30 seconds.
+  if (trouble) return void $.clock.after(config.askMs, () => void askAgain($, mine))
+  if (!mine.offer) return
+  $.ui.toast('Claude Conga: it is your turn. Press Start within a minute.')
+  $.clock.after(mine.offer.startBy - (await $.clock.now()), () => {
+    if (waiting !== mine) return
+    leaveLine($)
+    $.ui.toast('Claude Conga: your turn went to the next person in line.')
+  })
+}
+
+function leaveLine($: EngineInterface) {
+  const mine = waiting
+  waiting = undefined
+  if (mine?.offer) letGo($, mine.offer.ticket)
+  else if (mine) void player($).then(me => call($, 'DELETE', '/turns', { player: me }))
+  $.ui.invalidate('ui.render')
+}
+
+/** The clock starts here, once the strip is ready to look at. */
+async function takeTurn($: EngineInterface, mine: NonNullable<typeof waiting>) {
+  const { ticket, dir, stripHeight, ready } = mine.offer!, made = await ready
+  if (waiting !== mine) return
+  const said = made.ok ? await call($, 'POST', `/turns/${ticket}/start`) : { status: 0, error: made.error }
+  if (waiting !== mine) return
+  if (said.status !== 200) { leaveLine($); return void $.ui.toast('Claude Conga could not start a turn: ' + said.error) }
+  waiting = undefined
+  open($, { ticket, room, dir, stripHeight, endsAt: (await $.clock.now()) + said.msLeft, shown: 0, tries: 0, waiting: [], alarm: 0 }, said.msLeft)
+  await keepHeld($, turn!)
+}
+
 let isStarting = false
 /** How the start button looks: pressed for a blink, then loading with this many dots. */
 let startLook: 'rest' | 'pressed' | number = 'rest'
@@ -194,7 +299,7 @@ async function startOnce($: EngineInterface, pictureWidthPx: number) {
     $.clock.after(350, next)
   }
   $.clock.after(150, next)
-  await startTurn($, pictureWidthPx).catch((error: unknown) => $.ui.toast('Claude Conga could not start a turn: ' + String(error)))
+  await (waiting?.offer ? takeTurn($, waiting) : await server($) ? getInLine($, pictureWidthPx) : startTurn($, pictureWidthPx)).catch((error: unknown) => $.ui.toast('Claude Conga could not start a turn: ' + String(error)))
   isStarting = false
   startLook = 'rest'
   $.ui.invalidate('ui.render')
@@ -209,18 +314,27 @@ async function submit($: EngineInterface, mine: Turn) {
   const done = { dir: mine.dir, shown: mine.shown, isJoining: true, error: undefined as string | undefined }
   finished = done
   endTurn($)
-  const adding = join($, mine.dir, mine.shown, mine.stripHeight)
+  const adding = mine.ticket ? shareOut($, mine) : join($, mine.dir, mine.shown, mine.stripHeight)
   joining = adding
   const added = await adding
   done.isJoining = false
   if (!added.ok) {
     done.error = added.error
-    $.ui.toast('Claude Conga could not add this piece: ' + added.error)
+    $.ui.toast(mine.ticket ? `Claude Conga: ${added.error}` : 'Claude Conga could not add this piece: ' + added.error)
   }
   if (finished === done) landing = true
   if (added.ok) $.clock.after(0, () => nameSession($))
   await note($, { lastSubmit: added })
   $.ui.invalidate('ui.render')
+}
+
+/** Sends the piece, then brings the line up to date with it and everyone else's. */
+async function shareOut($: EngineInterface, mine: Turn): Promise<Made> {
+  const since = await $.clock.now(), said = await share($, mine.ticket!, mine.drawn ?? '', mine.room!)
+  void $.store.delete('held').catch(() => {})
+  if (said.status !== 200) return { ok: false, error: said.error ?? 'it was not accepted.' }
+  const trouble = await sync($)
+  return trouble ? { ok: false, error: 'your piece was shared, but the line could not be shown. ' + trouble } : { ok: true, ms: (await $.clock.now()) - since }
 }
 
 /** Opens the pane, bringing the side panel back if the person had closed it. */
@@ -291,7 +405,7 @@ async function timeUp($: EngineInterface, mine: Turn) {
     $.ui.toast('Claude Conga: time is up. Your latest version was shared.')
     return submit($, mine)
   }
-  endTurn($)
+  giveUp($)
   $.ui.toast('Claude Conga: time is up with nothing drawn, so this turn is a pass.')
 }
 
@@ -329,14 +443,16 @@ async function sweep($: EngineInterface) {
   for (const f of await $.fs.list(dir).catch(() => [])) if (parseInt(f.name) < old) await clear($, `${dir}/${f.name}`)
 }
 
+/** The strip is a set height on screen, so its share of the art depends on the pane. */
+const stripFor = (pictureWidthPx: number) => Math.max(60, Math.min(240, Math.round((config.stripHeight * config.full.width) / pictureWidthPx)))
+
 /** What the next turn carries on from: the newest piece, or nothing for the starter. */
 async function nextUp($: EngineInterface, pictureWidthPx: number) {
   await joining
-  const pieces = (await $.fs.list(`${await dataDir($)}/pieces`).catch(() => [])).filter(f => /^\d+\.png$/.test(f.name)).sort((a, b) => (a.name < b.name ? -1 : 1))
+  const pieces = (await $.fs.list(`${await lineDir($)}/pieces`).catch(() => [])).filter(f => /^\d+\.png$/.test(f.name)).sort((a, b) => (a.name < b.name ? -1 : 1))
   const newest = pieces.at(-1)
   const from = newest && `pieces/${newest.name.replace(/\.png$/, '')}`
-  // The strip is a set height on screen, so its share of the art depends on the pane.
-  const stripHeight = Math.max(60, Math.min(240, Math.round((config.stripHeight * config.full.width) / pictureWidthPx)))
+  const stripHeight = stripFor(pictureWidthPx)
   return { from, stripHeight, key: `${from} ${newest?.mtimeMs} ${stripHeight}` }
 }
 
@@ -383,13 +499,17 @@ async function startTurn($: EngineInterface, pictureWidthPx: number) {
     const ready = await start($, from, stripHeight, dir)
     if (!ready.ok) return void $.ui.toast('Claude Conga could not start a turn: ' + ready.error)
   }
-  const mine: Turn = { dir, stripHeight, endsAt: (await $.clock.now()) + config.turnMs, shown: 0, tries: 0, waiting: [], alarm: 0 }
+  open($, { dir, stripHeight, endsAt: (await $.clock.now()) + config.turnMs, shown: 0, tries: 0, waiting: [], alarm: 0 }, config.turnMs)
+}
+
+/** Puts a turn that is ready in front of the player. */
+function open($: EngineInterface, mine: Turn, ms: number) {
   turn?.stop?.abort()
   turn = mine
   finished = undefined
   $.clock.after(100, () => { void $.ui.scroll({ to: 'start', in: PANE }).catch(() => {}) }) // the pane may still be at the conga line's end
   $.clock.after(200, () => suggest($))
-  setAlarm($, mine, config.turnMs)
+  setAlarm($, mine, ms)
   $.ui.invalidate('ui.render')
 }
 
@@ -407,6 +527,7 @@ export const register: Register = on => {
     if (kept?.width && kept?.height && !measured.width) cell = kept
     $.ui.invalidate('ui.render')
     await $.command.register({ name: 'conga', description: 'Play Claude Conga', immediate: true })
+    if (await server($)) await enter($, room)
     if (await isWorkingCopy($)) {
       await $.command.register({ name: 'conga-bench', description: 'Time four Claude Conga drawings (uses your plan)' })
       await $.command.register({ name: 'conga-check', description: 'Check that pictures are made and joined as they should be (no Claude)' })
@@ -417,8 +538,23 @@ export const register: Register = on => {
     return next(e)
   })
 
-  on('command.run', { command: 'conga' }, async $ => {
-    const trouble = await openGame($)
+  on('command.run', { command: 'conga' }, async ($, e) => {
+    const words = e.args?.trim() ?? ''
+    let said: string | undefined
+    if (await server($)) {
+      let to = words ? roomFrom(words) : waiting || turn ? room : EVERYONE
+      if (/^new$/i.test(words)) {
+        const made = await call($, 'POST', '/rooms', undefined, '')
+        if (!made.room) return { text: made.error ?? 'No new line could be made.' }
+        to = made.room
+        said = `This is ${to}. Friends join it with /conga ${to!.replace('CONGA-', '')}`
+      }
+      if (!to) return { text: 'Use /conga for the line everyone is in, /conga 5412 for a line with a number, or /conga new for a line of your own.' }
+      if (to !== room && turn) return { text: `Finish or cancel your turn in ${room} first.` }
+      if (to !== room) leaveLine($)
+      await enter($, to)
+    }
+    const trouble = await openGame($) ?? said
     // Nothing to say when it worked: the pane is there to see.
     return trouble ? { text: trouble } : {}
   })
@@ -483,6 +619,14 @@ export const register: Register = on => {
     if (!mine && !(await read($, isPlaying))) return next(e)
     const isMaker = await isWorkingCopy($)
     const { Box, Button, Client } = $.ui.resolve(e)
+    const inLine = waiting
+    if (!mine && inLine) return (
+      <Box flexDirection="row" gap={2} alignItems="center">
+        <Client key="bar" module="./bar.tsx" flexGrow={1} height={1} props={{ endsAt: inLine.offer?.startBy ?? null, pausedMs: null, lastCallMs: config.lastCallMs, isDrawing: false, label: inLine.offer ? config.gameBar.yours : `${room}: ${aheadWords(inLine.ahead)}` }} />
+        {inLine.offer && <Button key="take" label={config.startReady} variant="primary" onPress={() => { void $.ui.open({ id: PANE, title: config.name, backgroundColor: config.background }); void startOnce($, 0) }} />}
+        <Button key="leave" label={inLine.offer ? config.gameBar.pass : config.gameBar.leave} onPress={() => leaveLine($)} />
+      </Box>
+    )
     // Once the game is open in a session the bar never leaves: between turns it offers the next one.
     if (!mine) return (
       <Box flexDirection="row" gap={2} alignItems="center">
@@ -499,13 +643,13 @@ export const register: Register = on => {
           isDrawing: !!mine.isDrawing && !mine.isDev && !mine.isAskingToCancel,
           label: mine.isAskingToCancel ? 'Throw this drawing away?' : mine.isDev ? config.gameBar.dev : mine.isInking ? config.gameBar.inking : mine.isDrawing ? config.gameBar.drawing : mine.shown ? config.gameBar.drawn : config.gameBar.ready,
         }} />
-        {isMaker && !mine.isAskingToCancel && <Button key="dev" label={mine.isDev ? 'Back to game' : 'Dev'} onPress={() => toggleDev($, mine)} />}
+        {isMaker && !mine.ticket && !mine.isAskingToCancel && <Button key="dev" label={mine.isDev ? 'Back to game' : 'Dev'} onPress={() => toggleDev($, mine)} />}
         {!mine.isAskingToCancel && mine.shown > 0 && <Button key="submit" label="Share" variant="primary" onPress={() => { void submit($, mine) }} />}
         {mine.isAskingToCancel && <Button key="keep" label="Keep drawing" onPress={() => { mine.isAskingToCancel = false; $.ui.invalidate('ui.render') }} />}
         {mine.isAskingToCancel
-          ? <Button key="discard" label="Throw away" onPress={() => endTurn($)} />
+          ? <Button key="discard" label="Throw away" onPress={() => giveUp($)} />
           : <Button key="cancel" label="Cancel turn" onPress={() => {
-              if (!mine.tries) return endTurn($)
+              if (!mine.tries) return giveUp($)
               mine.isAskingToCancel = true
               $.ui.invalidate('ui.render')
             }} />}
@@ -610,15 +754,18 @@ export const register: Register = on => {
         </Box>
       )
     }
-    if (!isFull && !finished) {
-      if (!isStarting) askAhead($, pictureWidthPx)
+    if ((!isFull || waiting) && !finished) {
+      const isShared = !!(await server($))
+      if (!isStarting && !isShared) askAhead($, pictureWidthPx)
       const rows = Math.max(3, e.props.scroll.bodyRows)
-      const words = typeof startLook === 'number' ? config.startLoading : config.startButton
-      const press = () => { void startOnce($, pictureWidthPx) }
+      const words = typeof startLook === 'number' ? config.startLoading : waiting?.offer ? config.startReady : waiting ? config.startWaiting : config.startButton
+      const under = !isShared ? '' : waiting?.offer ? `${room}: ${config.gameBar.yours.toLowerCase()}` : waiting ? `${room}: ${aheadWords(waiting.ahead)}` : room
+      const press = () => { if (!waiting || waiting.offer) void startOnce($, pictureWidthPx) }
       if (e.surface !== 'desktop') return (
         <Box width="100%" height={rows} flexDirection="column" gap={1} alignItems="center" justifyContent="center">
           <Text bold>{`${config.emblem} ${config.headline}`}</Text>
           <Button key="start" label={words} variant="primary" onPress={press} />
+          {under && <Text>{under}</Text>}
         </Box>
       )
       const { Svg } = $.ui.resolve(e)
@@ -633,13 +780,13 @@ export const register: Register = on => {
             <Svg source={club.scene} alt={config.headline} width={width} height={height} />
           </Box>
           <Box position="absolute" top={place.above} left={0} width="100%" justifyContent="center">
-            <Button key="start" label={config.startButton} plain onPress={press}>
+            <Button key="start" label={words === config.startLoading ? config.startButton : words} plain onPress={press}>
               <Svg source={clubButton(words, place.button.width, place.button.height, startLook)} alt={words} width={place.button.width} height={place.button.height} />
             </Button>
           </Box>
-          {config.inLine && await isWorkingCopy($) && (
+          {under && (
             <Box position="absolute" top={place.above + place.button.height / cell.height + 0.6} left={0} width="100%" height={1} justifyContent="center">
-              <Text color={config.startScreen.ink}>{config.inLine}</Text>
+              <Text color={config.startScreen.ink}>{under}</Text>
             </Box>
           )}
         </Box>
@@ -647,7 +794,7 @@ export const register: Register = on => {
     }
 
     // The whole conga line, after a piece is shared or full screen. A tile is cut again when a piece joins it, hence the time in its id.
-    const data = await dataDir($)
+    const data = await lineDir($)
     const tiles: Tile[] = (await $.fs.list(`${data}/tiles`).catch(() => []))
       .filter(f => f.name.endsWith(`-${size}.png`))
       .map(f => ({ id: `${f.name}@${f.mtimeMs}`, file: f.name, bytes: f.size }))

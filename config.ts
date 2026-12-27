@@ -14,10 +14,17 @@ export const config = {
   startButton: 'Get In Line',
   /** What it says, with moving dots, while the turn is made ready: about two seconds. */
   startLoading: 'Loading',
-  /** Under the button. MADE UP, to see how it looks, so only a working copy shows it. Players get the real count once there is one. */
-  inLine: '27 ahead of you',
+  /** The button while others are ahead, and when it is this player's turn. */
+  startWaiting: 'In Line',
+  startReady: 'Start',
+  /** Where the server is, such as https://conga.example.workers.dev. Empty: there is none, and the game is played alone. */
+  server: '',
+  /** While in line, this often the game asks whose turn it is. The server gives a place away after 30 seconds without a word. */
+  askMs: 5000,
+  /** Coming to a line that is further ahead than this, a player gets only its newest pieces: each takes a few seconds to ink. */
+  piecesToFetch: 12,
   /** What the game bar says, by state. */
-  gameBar: { idle: '🪩 Claude Conga', start: 'Start', ready: 'Ready for you to start drawing', drawing: 'Claude is drawing', drawn: 'Keep going or share it.', inking: 'Inking', dev: 'Dev mode' },
+  gameBar: { idle: '🪩 Claude Conga', start: 'Start', ready: 'Ready for you to start drawing', drawing: 'Claude is drawing', drawn: 'Keep going or share it.', inking: 'Inking', yours: 'It is your turn', leave: 'Leave line', pass: 'Pass', dev: 'Dev mode' },
   full: { width: 1920, height: 1080 },
   small: { width: 800, height: 450 },
   /** The pane's own background, the same as an undrawn canvas. */

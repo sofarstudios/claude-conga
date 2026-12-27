@@ -1,7 +1,7 @@
 // Pictures. Everything is worked out inside picture/page.html, in a hidden Chrome that is started for one job and gone after it.
 import type { EngineInterface } from 'claude-code'
 import { config } from '../config'
-import { clear, dataDir } from './files'
+import { clear, dataDir, lineDir } from './files'
 import { palette, readSketch } from './sketch'
 
 export type Made = { ok: true; ms: number } | { ok: false; error: string }
@@ -71,10 +71,15 @@ async function bytes($: EngineInterface, file: string) {
   return (await $.fs.read(file, { as: 'bytes' })).base64
 }
 
+/** The same as `start`, from the sketch of the piece above, inked here; null for the starter. */
+export function startFrom($: EngineInterface, sketch: string | null, stripHeight: number, dir: string) {
+  return make($, dir, async () => inChrome($, { job: 'start', stripHeight }, sketch ?? await $.fs.read(`${$.plugin.root}/starter/first.txt`)))
+}
+
 /** Makes a turn's folder ready: the strip, what crosses it, and the bare canvas. `from` is `pieces/0001`, or nothing for the starter. */
 export function start($: EngineInterface, from: string | undefined, stripHeight: number, dir: string) {
   return make($, dir, async () => {
-    const above = from && `${await dataDir($)}/${from}`
+    const above = from && `${await lineDir($)}/${from}`
     return inChrome($, { job: 'start', stripHeight, above: above && await bytes($, `${above}.png`) }, await $.fs.read(above ? `${above}.txt` : `${$.plugin.root}/starter/first.txt`))
   })
 }
@@ -86,7 +91,7 @@ export function ink($: EngineInterface, sketch: string, dir: string, version: nu
 
 /** Joins a finished version to the conga line: one tall picture kept as even 16:9 tiles, so they stack without gaps at any size. */
 export async function join($: EngineInterface, dir: string, version: number, stripHeight: number): Promise<Made> {
-  const data = await dataDir($), H = config.full.height, book = `${data}/line.json`, name = (n: number) => String(n).padStart(4, '0')
+  const data = await lineDir($), H = config.full.height, book = `${data}/line.json`, name = (n: number) => String(n).padStart(4, '0')
   let line: { pieces: { top: number; stripHeight: number }[]; height: number } = { pieces: [], height: 0 }
   const joined = await make($, data, async () => {
     if (await $.fs.exists(book)) line = JSON.parse(await $.fs.read(book))
@@ -105,4 +110,26 @@ export async function join($: EngineInterface, dir: string, version: number, str
   } catch (error) {
     return { ok: false, error: String((error as Error)?.message ?? error).slice(0, 240) }
   }
+}
+
+/** What is known of a line: its pieces here, how tall they are together, and how many came before the first of them. */
+export type Book = { pieces: { top: number; stripHeight: number }[]; height: number; before?: number }
+export async function bookOf($: EngineInterface, dir: string): Promise<Book> {
+  return await $.fs.exists(`${dir}/line.json`) ? JSON.parse(await $.fs.read(`${dir}/line.json`)) : { pieces: [], height: 0 }
+}
+
+/** Inks someone's piece and joins it to the line in `dir`, in one go. */
+export function add($: EngineInterface, dir: string, sketch: string, stripHeight: number): Promise<Made> {
+  return make($, dir, async () => {
+    const book = await bookOf($, dir), H = config.full.height, name = (n: number) => String(n).padStart(4, '0'), n = book.pieces.length
+    const top = n ? book.height - stripHeight : 0
+    const files = await inChrome($, {
+      job: 'add', top, stripHeight, name: `pieces/${name(n + 1)}`,
+      above: n ? await bytes($, `${dir}/pieces/${name(n)}.png`) : undefined,
+      lastTile: top % H ? await bytes($, `${dir}/tiles/${name(Math.floor(top / H) + 1)}-full.png`) : undefined,
+    }, sketch)
+    // The book goes last, so that a piece cut short is simply made again.
+    for (const [file, data] of Object.entries(files)) await $.fs.write(`${dir}/${file}`, data)
+    return { [`pieces/${name(n + 1)}.txt`]: sketch, 'line.json': JSON.stringify({ ...book, pieces: [...book.pieces, { top, stripHeight }], height: top + H }) }
+  })
 }
