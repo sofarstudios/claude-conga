@@ -10,11 +10,11 @@ export const EVERYONE = 'CONGA-0'
 export let room = EVERYONE
 
 let address: Promise<string> | undefined
-/** Where the server is; empty when there is none, and then the game is played alone. A working copy can name its own in `data/server.txt`. */
+/** Where the server is; empty when there is none, and then the game is played alone. A working copy can name its own in `data/server.txt`, or say `none`. */
 export function server($: EngineInterface): Promise<string> {
   return (address ??= (async () => {
     const own = await isWorkingCopy($) ? await $.fs.read(`${$.plugin.root}/data/server.txt`).catch(() => '') : ''
-    return (/^https?:\/\/\S+/.exec(own)?.[0] ?? config.server).replace(/\/$/, '')
+    return (own.trim() ? /^https?:\/\/\S+/.exec(own)?.[0] ?? '' : config.server).replace(/\/$/, '')
   })())
 }
 

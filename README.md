@@ -2,7 +2,7 @@
 
 An endless drawing passed down a line of players, inside Claude Code. You see only the bottom strip of the drawing above, say what comes next, and Claude draws it. Then you share it, and the next player sees only the bottom of yours.
 
-This is an early version. Everything stays on your own computer: there is no server yet, so you play both sides.
+This is an early version. You play with other people through a small server. It gets the shapes of the drawings you share and a random player number, never your prompts, chat or images.
 
 ## Install
 
@@ -20,7 +20,7 @@ claude plugin install conga --marketplace sofarstudios/claude-conga
 
 ## Play
 
-Type `/conga` and press Get In Line. Describe what comes next in the chat box. Keep changing it, or press Share. You have three minutes, and the clock keeps running while Claude draws. A drawing under way when time runs out is finished and shared. Each drawing uses your own Claude plan.
+Type `/conga` and press Get In Line. One person draws at a time; when it is your turn, press Start within a minute. `/conga new` makes a line of your own, and friends join it by its number, as in `/conga 5412`. Describe what comes next in the chat box. Keep changing it, or press Share. You have three minutes, and the clock keeps running while Claude draws. A drawing under way when time runs out is finished and shared. Each drawing uses your own Claude plan.
 
 To say something to Claude during a turn, start with "Claude".
 
@@ -31,6 +31,7 @@ To say something to Claude during a turn, start with "Claude".
 | `config.ts` | Every setting, and the drawing instructions |
 | `hooks/` | The panel, the bar above the prompt, and the call to Claude |
 | `picture/` | The page that inks a sketch and joins it to the conga line, inside a hidden Chrome |
+| `server/` | The server: whose turn it is, and the drawings so far. Runs on Cloudflare |
 | `starter/` | The sketch the first piece carries on from |
 
 Claude draws in a shorthand of simple shapes and lines, which you watch appear as a pencil sketch. Then the game inks it: a hidden Chrome with no network, gone again after a few seconds, turns the sketch into the finished picture. No AI is used for that step.
@@ -41,6 +42,8 @@ Claude draws in a shorthand of simple shapes and lines, which you watch appear a
 claude plugin validate .
 claude plugin test .
 ```
+
+In `server/`, `npm install` then `npm run dev` runs a server on this computer; a working copy uses it when `data/server.txt` holds its address, and plays alone when that says `none`.
 
 `claude --plugin-dir .` runs the game from this folder. A working copy with a `data/turns` folder keeps its conga line in `data/`; an installed game keeps it in the plugin's data folder, so updates do not lose it. In a working copy with no conga line yet, `/conga-check` plays two pieces with the real Chrome and no Claude. To start a new line, move `line.json`, `pieces` and `tiles` out of the `inked` folder.
 

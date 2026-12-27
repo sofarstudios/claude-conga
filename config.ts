@@ -17,8 +17,8 @@ export const config = {
   /** The button while others are ahead, and when it is this player's turn. */
   startWaiting: 'In Line',
   startReady: 'Start',
-  /** Where the server is, such as https://conga.example.workers.dev. Empty: there is none, and the game is played alone. */
-  server: '',
+  /** Where the server is. Empty: there is none, and the game is played alone. */
+  server: 'https://conga.conga-server.workers.dev',
   /** While in line, this often the game asks whose turn it is. The server gives a place away after 30 seconds without a word. */
   askMs: 5000,
   /** Coming to a line that is further ahead than this, a player gets only its newest pieces: each takes a few seconds to ink. */

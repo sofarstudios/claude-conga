@@ -13,7 +13,7 @@ const files = (on: any, bytes: number, opened: any[], names = three, isInstalled
   const listed = ({ value: names.map(name => ({ name, kind: 'file', size: bytes, isLink: false, mtimeMs: 0 })) })
   on('fs.exists', (_: any, e: any) => ({ value: !e.path.endsWith('line.json') }))
   for (const change of ['fs.copy', 'fs.rename', 'fs.remove']) on(change, () => ({ value: undefined }))
-  on('fs.read', (_: any, e: any) => (seen.read.push(e.path), { value: e.path.endsWith('server.txt') ? seen.server ?? '' : e.path.endsWith('page.html') ? '/*GIVEN*/null' : e.as !== 'bytes' ? 'limb red 9 M0 0L9 9' : { base64: 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==' } }))
+  on('fs.read', (_: any, e: any) => (seen.read.push(e.path), { value: e.path.endsWith('server.txt') ? seen.server ?? 'none' : e.path.endsWith('page.html') ? '/*GIVEN*/null' : e.as !== 'bytes' ? 'limb red 9 M0 0L9 9' : { base64: 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==' } }))
   on('fs.write', (_: any, e: any) => {
     seen.wrote.push(e.path)
     if (e.path.endsWith('/page.html')) seen.jobs.push(JSON.parse(e.data ?? e.text ?? e.content))
@@ -108,6 +108,8 @@ test('only shapes get through the shorthand', () => {
 test('an installed copy keeps the conga line in the plugin data folder, not in its own', async ($, on) => {
   const { wrote } = world(on, [], [], true)
   on('process.hookEnv', () => ({ value: { CLAUDE_PLUGIN_DATA: '/kept/conga' } }))
+  mock.store(on)
+  on('http.fetch', () => ({ value: { status: 200, ok: true, headers: {}, text: '{"ticket":"t1","stripHeight":100,"msLeft":60000,"from":null}' } }))
   const ui = await $.ui.mount(pane('dock', 90))
   await ui.press({ key: 'start' })
   expect(wrote.length > 0 && wrote.every(f => f.startsWith('/kept/conga/inked/'))).toBe(true)
