@@ -44,6 +44,18 @@ claude plugin test .
 
 `claude --plugin-dir .` runs the game from this folder. A working copy with a `data/turns` folder keeps its conga line in `data/`; an installed game keeps it in the plugin's data folder, so updates do not lose it. In a working copy with no conga line yet, `/conga-check` plays two pieces with the real Chrome and no Claude. To start a new line, move `line.json`, `pieces` and `tiles` out of the `inked` folder.
 
+## Bring a crowd
+
+`crowd/` tests playing together. It needs Node 22.13 or newer, which players do not.
+
+```
+node crowd/play.mjs
+```
+
+Each person is played by Claude: they arrive, wait, look at the strip, ask for something in their own way, and share, change their mind, vanish or misbehave. A page shows the lines growing, with Back, Pause and Next to step through the pieces. At the end it checks that no piece was lost, no end was held twice, and nothing a player typed was kept. This uses your Claude plan: about two short questions and one or two drawings for each piece, eight pieces unless you say otherwise.
+
+`node crowd/play.mjs --quick` does the same in under a minute, without Claude or Chrome, so every drawing is much the same creature. The crowd plays on a stand-in server made for the run; `--at <address>` sends it to a real one. The other choices are at the top of `crowd/play.mjs`. A log and report of each run are kept in `~/.cache/conga-crowd`.
+
 ## Rights
 
 © 2026 So Far Studios. All rights reserved. You may install and play the game; please do not copy, change or republish it.
