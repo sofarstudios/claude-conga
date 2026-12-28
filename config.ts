@@ -92,6 +92,9 @@ export const config = {
   drawingMs: 1000,
   /** How long a shared drawing takes to slide to its place at the end of the line. */
   slideMs: 700,
+  /** Before it moves, everything it needs is put in place under the screen as it was, which goes after `coverMs`: the app takes a moment to unpack new pictures. */
+  slideWaitMs: 350,
+  coverMs: 200,
   /** Coming to a line that is further ahead than this, a player gets only its newest pieces: each takes a few seconds to ink. */
   piecesToFetch: 12,
   /** What the game bar says, by state, always with the ball in front. */

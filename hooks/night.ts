@@ -52,10 +52,14 @@ export function layerSvg(source: string, to: Place, from: Place | undefined, wid
   return `<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}" viewBox="0 0 ${width} ${height}"><style>.go{${moved(to)}}${move}</style><g class="go">${source.replace('<svg ', `<svg width="${w}" height="${h}" `)}</g></svg>`
 }
 
-/** The room out of focus, behind the blurred drawing above; it goes when that does. One blur over another with a soft edge between has no seam, so nothing is ever joined up. */
-export function blurSvg(source: string, width: number, height: number, way: 'still' | 'out', ms = 0) {
-  const move = way === 'still' ? '' : `<style>.o{animation:o ${Math.round(ms)}ms linear forwards}@keyframes o{to{opacity:0}}</style>`
-  return `<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}" viewBox="0 0 ${width} ${height}">${move}<g class="o">${source.replace('<svg ', `<svg width="${width}" height="${height}" `)}</g></svg>`
+/** The room out of focus, behind the blurred drawing above; it goes when that does, see `clearing`. One blur over another with a soft edge between has no seam, so nothing is ever joined up. */
+export function blurSvg(source: string, width: number, height: number) {
+  return `<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}" viewBox="0 0 ${width} ${height}">${source.replace('<svg ', `<svg width="${width}" height="${height}" `)}</svg>`
+}
+
+/** The room out of focus with the blurred drawing over it, as one picture that dissolves `waitMs` after it is shown. Were each to go by itself, the dark room would show through the drawing halfway. */
+export function clearing(room: string, haze: string, at: { x: number; y: number }, width: number, height: number, ms: number, waitMs: number) {
+  return `<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}" viewBox="0 0 ${width} ${height}"><style>.o{animation:o ${ms}ms ease-in-out ${waitMs}ms forwards}@keyframes o{to{opacity:0}}</style><g class="o">${room}${haze.replace('<svg ', `<svg x="${n(at.x)}" y="${n(at.y)}" `)}</g></svg>`
 }
 
 /** A picture that dissolves into view where it is, or out of it. */

@@ -6,7 +6,7 @@ import { clubButton, clubField, clubHead, clubPlace, clubTag, clubWords, NAME_FI
 import { handNote, hazeRows, hazeSvg, tileBox, tilesToLoad, type Cell, type Tile } from './layout'
 import { pencil, readSketch, type Item } from './sketch'
 import { isPlayingMusic, isSoundOn, isTrackOn, pressSound, pressTrack, startMusic, stopMusic, TRACKS, warmMusic } from './music'
-import { blurSvg, fading, layerSvg, nightLayout, padButton, soundButton, type Layer, type Step } from './night'
+import { blurSvg, clearing, fading, layerSvg, nightLayout, padButton, soundButton, type Layer, type Step } from './night'
 import { style, styles, type Style } from './style'
 import { draw, type Attached } from './draw'
 import { clear, dataDir, isWorkingCopy, lineDir } from './files'
@@ -134,6 +134,8 @@ let landing = false
 let isLanding = false
 /** While the player's own drawing slides from the top of the panel, where they made it, to its place at the line's end. */
 let isSliding = false
+/** The screen as it was stays over the slide until that is ready under it. */
+let isCovered = false
 /** What the panel drew last was the whole line, and whether its end was in view. */
 let isLineShown = false
 let isAtEnd = false
@@ -149,11 +151,11 @@ async function hazeOf($: EngineInterface, e: any, { dir, stripHeight }: { dir: s
 }
 /** After the line, where the panel was full of something else, what is out of focus dissolves into view as one: it would come in bits. The page itself is there at once. */
 const comes = (source: string, isAfterLine = false) => (isAfterLine ? fading(source, 'in') : source)
-function hazed($: EngineInterface, e: any, { webp, whole, shown }: Haze, top: number, frame: { rows: number; columns: number; left: number }, cell: Cell, clearMs = 0, isAfterLine = false) {
+function hazed($: EngineInterface, e: any, { webp, whole, shown }: Haze, top: number, frame: { rows: number; columns: number; left: number }, cell: Cell, isAfterLine = false) {
   const { Box, Svg } = $.ui.resolve(e), height = Math.round(whole * cell.height), width = Math.round((frame.rows * cell.height * 16) / 9)
   return (
     <Box key="haze" position="absolute" top={top} left={frame.left} width={frame.columns} height={whole} justifyContent="center">
-      <Svg source={comes(hazeSvg(webp, width, height, shown * cell.height, clearMs), isAfterLine)} alt="The drawing above, too blurred to make out" width={width} height={height} />
+      <Svg source={comes(hazeSvg(webp, width, height, shown * cell.height), isAfterLine)} alt="The drawing above, too blurred to make out" width={width} height={height} />
     </Box>
   )
 }
@@ -207,9 +209,17 @@ async function nightLayers($: EngineInterface, e: any, step: Step, names: Layer[
   })
 }
 /** The room out of focus, as far down as the drawing above is shown. */
-async function roomBlur($: EngineInterface, e: any, rows: number, cell: Cell, way: 'still' | 'out', top = 0, ms?: number, isAfterLine = false) {
+async function roomBlur($: EngineInterface, e: any, rows: number, cell: Cell, isAfterLine = false) {
   const { Box, Svg } = $.ui.resolve(e), { blur } = await readArt($), width = Math.round(e.props.bodyColumns * cell.width), height = Math.round(e.props.scroll.bodyRows * cell.height)
-  return blur && <Box key="room-blur" position="absolute" top={top} left={0} width="100%" height={rows} overflow="hidden"><Svg source={comes(blurSvg(blur, width, height, way, ms), isAfterLine)} alt=" " width={width} height={height} /></Box>
+  return blur && <Box key="room-blur" position="absolute" top={0} left={0} width="100%" height={rows} overflow="hidden"><Svg source={comes(blurSvg(blur, width, height), isAfterLine)} alt=" " width={width} height={height} /></Box>
+}
+
+/** What was over the page of a turn, just as `roomBlur` and `hazed` showed it, dissolving as the drawing slides: the line itself is under it. */
+async function clears($: EngineInterface, e: any, { webp, whole, shown }: Haze, frame: { rows: number; columns: number; left: number }, cell: Cell) {
+  const { Box, Svg } = $.ui.resolve(e), { blur } = await readArt($), width = Math.round(e.props.bodyColumns * cell.width), height = Math.round(e.props.scroll.bodyRows * cell.height)
+  const tall = Math.round(whole * cell.height), wide = Math.round((frame.rows * cell.height * 16) / 9), at = { x: frame.left * cell.width + (frame.columns * cell.width - wide) / 2, y: (shown - whole) * cell.height }
+  const source = clearing(blur ? blurSvg(blur, width, height) : '', hazeSvg(webp, wide, tall, shown * cell.height), at, width, height, config.slideMs, config.slideWaitMs)
+  return <Box key="clears" position="absolute" top={-shown} left={0} width="100%" height={shown} overflow="hidden"><Svg source={source} alt=" " width={width} height={height} /></Box>
 }
 
 /** The sound button in the disco room's lower corner, with the DJ's deck behind it. Over a drawing there is nothing. */
@@ -753,7 +763,7 @@ async function send($: EngineInterface, mine: Turn, done: NonNullable<typeof fin
     done.error = added.notShown // their drawing stays up in place of the line
     tell($, config.notShown)
   }
-  if (finished === done) { landing = true; isSliding = added.ok && !added.notShown }
+  if (finished === done) { landing = true; isSliding = isCovered = added.ok && !added.notShown }
   if (added.ok && finished === done) await update($, isAtLine, () => true)
   if (added.ok) $.clock.after(0, () => nameSession($))
   await note($, { lastSubmit: added })
@@ -1366,7 +1376,7 @@ export const register: Register = on => {
     if (turn) {
       const mine = turn, above = await hazeOf($, e, mine, frame), look = mine.look ?? style
       leaveNight()
-      const blur = above && await roomBlur($, e, above.shown, cell, 'still', 0, 0, mine.isAfterLine)
+      const blur = above && await roomBlur($, e, above.shown, cell, mine.isAfterLine)
       // While Claude sketches: the bare strip, with the pencil lines so far laid over it.
       const sketch = mine.isDrawing && e.surface === 'desktop' ? mine.sketch : undefined
       const png = (await $.fs.read(`${mine.dir}/v${sketch ? 0 : mine.shown}-${size}.png`, { as: 'bytes' })).base64
@@ -1394,7 +1404,7 @@ export const register: Register = on => {
         <Box flexDirection="column" width="100%" height={Math.max(e.props.scroll.bodyRows, (above?.shown ?? 0) + frame.rows)} overflow="hidden" backgroundColor={blur ? config.startScreen.background : look.ground}>
           {e.surface === 'desktop' && measure($, e)}
           {blur}
-          {above && <Box key="above" width="100%" height={above.shown} flexShrink={0} overflow="hidden">{hazed($, e, above, above.shown - above.whole, frame, cell, 0, mine.isAfterLine)}</Box>}
+          {above && <Box key="above" width="100%" height={above.shown} flexShrink={0} overflow="hidden">{hazed($, e, above, above.shown - above.whole, frame, cell, mine.isAfterLine)}</Box>}
           <Box key="page" width="100%" height={frame.rows} flexShrink={0} overflow="hidden" backgroundColor={look.ground}>
             <Box position="absolute" top={0} left={frame.left} width={frame.columns} height={frame.rows}>
               <Image source={{ png }} columns={frame.columns} rows={frame.rows} alt="Your piece so far" />
@@ -1416,8 +1426,8 @@ export const register: Register = on => {
       return (
         <Box flexDirection="column" width="100%" height={Math.max(e.props.scroll.bodyRows, (above?.shown ?? 0) + frame.rows)} overflow="hidden" backgroundColor={style.ground}>
           {e.surface === 'desktop' && measure($, e)}
-          {above && await roomBlur($, e, above.shown, cell, 'still', 0, 0, finished.isAfterLine)}
-          {above && <Box key="above" width="100%" height={above.shown} flexShrink={0} overflow="hidden">{hazed($, e, above, above.shown - above.whole, frame, cell, 0, finished.isAfterLine)}</Box>}
+          {above && await roomBlur($, e, above.shown, cell, finished.isAfterLine)}
+          {above && <Box key="above" width="100%" height={above.shown} flexShrink={0} overflow="hidden">{hazed($, e, above, above.shown - above.whole, frame, cell, finished.isAfterLine)}</Box>}
           <Box key="page" width="100%" height={frame.rows} flexShrink={0} overflow="hidden">
             <Box position="absolute" top={0} left={frame.left} width={frame.columns} height={frame.rows}>
               <Image source={{ png }} columns={frame.columns} rows={frame.rows} alt="Your finished piece" />
@@ -1575,9 +1585,11 @@ export const register: Register = on => {
       // Held until the view is there, so a redraw meanwhile does not show the top.
       if (!isLanding) {
         isLanding = true
-        $.clock.after(slide ? config.slideMs + 600 : 100, () => land($)) // the slide says itself when it is over; this is should it not
+        if (slide) $.clock.after(config.coverMs, () => { isCovered = false; $.ui.invalidate('ui.render') })
+        $.clock.after(slide ? config.slideWaitMs + config.slideMs + 600 : 100, () => land($)) // the slide says itself when it is over; this is should it not
       }
     }
+    const kept = slide && isCovered && finished ? { ...finished, png: (await $.fs.read(`${finished.dir}/v${finished.shown}-small.png`, { as: 'bytes' })).base64 } : undefined
     const load = tilesToLoad(tiles, (from + bodyRows / 2) / frame.rows, config.imageBudgetBytes / (slide ? 2 : 1) - (under?.ink?.length ?? 0) * 0.75)
     for (const id of pixels.keys()) if (!load.has(id)) pixels.delete(id)
     await Promise.all(tiles.filter(t => load.has(t.id) && !pixels.has(t.id)).map(async t => {
@@ -1604,7 +1616,7 @@ export const register: Register = on => {
         {under && pencilled($, e, under, frame, cell)}
         {!!slide && (
           <Box key="cover" position="absolute" top={0} left={0} width="100%" height={bodyRows} overflow="hidden" flexDirection="column" backgroundColor={style.ground}>
-            <Client key="slide" module="./slide.tsx" props={{ from: above?.shown ?? 0, rows: slide, ms: config.slideMs }} />
+            <Client key="slide" module="./slide.tsx" props={{ from: above?.shown ?? 0, rows: slide, ms: config.slideMs, waitMs: config.slideWaitMs }} />
             <Box width="100%" height={drawn - newest} flexShrink={0}>
               {tiles.map((tile, i) => pixels.has(tile.id) && (
                 <Box key={`slide-${i}`} position="absolute" top={i * frame.rows - newest} left={0} width="100%" height={rowsOf(i)} overflow="hidden">
@@ -1613,8 +1625,17 @@ export const register: Register = on => {
                   </Box>
                 </Box>
               ))}
-              {above && await roomBlur($, e, above.shown, cell, 'out', -above.shown, config.slideMs)}
-              {above && hazed($, e, above, -above.whole, frame, cell, config.slideMs)}
+              {above && await clears($, e, above, frame, cell)}
+            </Box>
+          </Box>
+        )}
+        {/* The same elements as on the screen before, so the app keeps them as they are instead of making them anew. */}
+        {kept && above && await roomBlur($, e, above.shown, cell, kept.isAfterLine)}
+        {kept && above && <Box key="above" position="absolute" top={0} left={0} width="100%" height={above.shown} flexShrink={0} overflow="hidden">{hazed($, e, above, above.shown - above.whole, frame, cell, kept.isAfterLine)}</Box>}
+        {kept && (
+          <Box key="page" position="absolute" top={above?.shown ?? 0} left={0} width="100%" height={frame.rows} flexShrink={0} overflow="hidden">
+            <Box position="absolute" top={0} left={frame.left} width={frame.columns} height={frame.rows}>
+              <Image source={{ png: kept.png }} columns={frame.columns} rows={frame.rows} alt="Your finished piece" />
             </Box>
           </Box>
         )}
