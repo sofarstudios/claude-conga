@@ -63,6 +63,9 @@ export const config = {
   askMs: 5000,
   /** During a turn, this often the game says the player is still there. After 30 seconds of silence the next person may have the place. */
   hereMs: 10_000,
+  /** During a turn, this often a window notes on this computer that it is still open. After `goneMs` without a note another window may pick its turn up. */
+  heldMs: 4000,
+  goneMs: 15_000,
   /** While the line is on screen, this often the game looks for new pieces; six times less often once nothing has come for a while. */
   watchMs: 10_000,
   /** The same while someone is drawing, and how often the drawer's game sends what Claude has drawn so far. */

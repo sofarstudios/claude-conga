@@ -118,7 +118,7 @@ let turn: Turn | undefined
 type Offer = { isFirst: boolean; ticket: string; stripHeight: number; dir: string; startBy: number; ready: Promise<Made> }
 let waiting: { ahead?: number; by?: string; stripHeight: number; offer?: Offer } | undefined
 /** What is kept of a turn on the server, so that it can be picked up again after the app was closed. */
-type Held = { ticket: string; room: string; at: string; dir?: string; stripHeight?: number; endsAt?: number; shown?: number; tries?: number; drawn?: string; isFirst?: boolean }
+type Held = { seenAt?: number; ticket: string; room: string; at: string; dir?: string; stripHeight?: number; endsAt?: number; shown?: number; tries?: number; drawn?: string; isFirst?: boolean }
 /** The piece just submitted, on show until the next turn. */
 let finished: { dir: string; stripHeight: number; shown: number; isJoining: boolean; error?: string } | undefined
 /** Set when a piece was just shared: the view starts at the newest piece. */
@@ -341,30 +341,65 @@ function giveUp($: EngineInterface) {
 
 function letGo($: EngineInterface, ticket: string, where = room) {
   void call($, 'DELETE', `/turns/${ticket}`, undefined, where)
-  void $.store.delete('held').catch(() => {})
+  dropHeld($)
+}
+
+/** The store is shared by every window, so each keeps its turn under a key of its own. The transcript's path stays the same when the game is reloaded or the session is opened again. */
+let heldKey: Promise<string> | undefined
+function myHeldKey($: EngineInterface) {
+  return (heldKey ??= $.session.info().then(i => i.transcriptPath, () => '').then(path => `held:${path || Math.random()}`))
+}
+let holding: Held | undefined
+/** Keeps the turn, and says every few seconds that this window is still there, so that no other takes the turn for one left behind. */
+async function hold($: EngineInterface, held: Held) {
+  holding = held
+  const key = await myHeldKey($), seenAt = await $.clock.now()
+  if (holding !== held) return
+  await $.store.set(key, { ...held, seenAt }).catch(() => {})
+  $.clock.after(config.heldMs, () => { if (holding === held) void hold($, held) })
+}
+function dropHeld($: EngineInterface) {
+  holding = undefined
+  void myHeldKey($).then(key => $.store.delete(key)).catch(() => {})
 }
 
 async function keepHeld($: EngineInterface, { ticket, room, dir, stripHeight, endsAt, shown, tries, drawn, isFirst }: Turn) {
-  if (ticket) await $.store.set('held', { ticket, room: room!, at: await filedAs($), dir, stripHeight, endsAt, shown, tries, drawn, isFirst } satisfies Held).catch(() => {})
+  if (ticket) await hold($, { ticket, room: room!, at: await filedAs($), dir, stripHeight, endsAt, shown, tries, drawn, isFirst })
 }
 
-/** A turn left open when the app was closed or the game reloaded: carried on if there is time, and given back if not. */
+/** Turns left open when the app was closed or the game reloaded: the first there is time for is carried on, and the others are given back. Those of windows still open are left alone. */
 async function pickUp($: EngineInterface) {
-  const held = await $.store.get('held').catch(() => undefined) as Held | undefined
-  if (!held || held.at !== await filedAs($)) return false
+  const mine = await myHeldKey($), keys = (await $.store.keys().catch(() => [])).filter(key => key === 'held' || key.startsWith('held:')) // `held` is from before windows were told apart
+  for (const key of keys) {
+    const held = await $.store.get(key).catch(() => undefined) as Held | undefined
+    if (!held || held.at !== await filedAs($)) continue
+    if (key !== mine && (await $.clock.now()) - (held.seenAt ?? -Infinity) < config.goneMs) continue
+    await $.store.delete(key).catch(() => {}) // it is this window's to settle now
+    if (await carryOn($, held)) return true
+  }
+  return false
+}
+async function carryOn($: EngineInterface, held: Held) {
   const now = await $.clock.now()
   // After a restart the game is in everyone's line again; a line asked for by number is what they want now.
-  if ((held.room !== room && room !== EVERYONE) || !held.dir || (held.endsAt ?? 0) < now + 5000) return void letGo($, held.ticket, held.room)
+  if ((held.room !== room && room !== EVERYONE) || !held.dir || (held.endsAt ?? 0) < now + 5000) {
+    void call($, 'DELETE', `/turns/${held.ticket}`, undefined, held.room)
+    return false
+  }
   const said = await call($, 'POST', `/turns/${held.ticket}/here`, undefined, held.room)
-  if (said.status === 0) { tell($, said.error!); return true } // the turn may still be there: nothing is thrown away
+  if (said.status === 0) { // the turn may still be there: nothing is thrown away
+    await $.store.set(await myHeldKey($), held).catch(() => {})
+    tell($, said.error!)
+    return true
+  }
   if (said.status !== 200) {
-    await $.store.delete('held').catch(() => {})
     tell($, 'Your last turn went to the next person.')
     return false
   }
   if (held.room !== room) await enter($, held.room)
   const mine: Turn = { ticket: held.ticket, room, dir: held.dir, stripHeight: held.stripHeight!, endsAt: held.endsAt!, shown: held.shown ?? 0, tries: held.tries ?? 0, drawn: held.drawn, isFirst: held.isFirst, waiting: [], alarm: 0 }
   open($, mine, mine.endsAt - now)
+  await keepHeld($, mine)
   return true
 }
 
@@ -407,7 +442,7 @@ async function askTurn($: EngineInterface, mine: NonNullable<typeof waiting>): P
   if (said.status === 200) {
     const now = await $.clock.now(), dir = `${await dataDir($)}/turns/${now}`
     mine.offer = { isFirst: !said.from, ticket: said.ticket, stripHeight: said.stripHeight, dir, startBy: now + said.msLeft, ready: startFrom($, said.from, said.stripHeight, dir) }
-    await $.store.set('held', { ticket: said.ticket, room, at: await filedAs($) } satisfies Held).catch(() => {})
+    await hold($, { ticket: said.ticket, room, at: await filedAs($) })
   } else {
     mine.ahead = said.ahead
     mine.by = said.by || undefined
@@ -441,7 +476,7 @@ function checkIn($: EngineInterface, mine: Turn) {
     if (turn !== mine) return
     // Near the end the turn may be over there and not here: then sharing settles it.
     if (said.status === 410 && !mine.isTimeUp && (await $.clock.now()) < mine.endsAt) {
-      void $.store.delete('held').catch(() => {})
+      dropHeld($)
       endTurn($)
       return tell($, 'We lost touch, so your turn went to the next person.')
     }
@@ -588,7 +623,7 @@ function getReady($: EngineInterface, mine: Turn) {
 /** Sends the piece, then brings the line up to date with it and everyone else's. */
 async function shareOut($: EngineInterface, mine: Turn): Promise<Made> {
   const since = await $.clock.now(), ready = mine.ready, said = await share($, mine.ticket!, mine.drawn ?? '', mine.room!)
-  void $.store.delete('held').catch(() => {})
+  dropHeld($)
   if (said.status !== 200) return { ok: false, error: said.error ?? 'it was not accepted.' }
   const early = ready?.version === mine.shown ? await ready.piece : undefined
   const trouble = early && await joinReady($, early) ? undefined : await sync($)
