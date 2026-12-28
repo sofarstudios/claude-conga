@@ -803,12 +803,13 @@ function setAlarm($: EngineInterface, mine: Turn, ms: number) {
 
 async function timeUp($: EngineInterface, mine: Turn) {
   if (turn !== mine || mine.isDev) return
-  if (mine.shown) {
+  if (mine.shown && !mine.isAskingToCancel) {
     tell($, 'Time is up. Your drawing was shared.')
     return submit($, mine)
   }
+  const wasDrawn = mine.shown > 0 // they had asked to throw it away, and not yet said they would keep it
   giveUp($)
-  tell($, 'Time is up, so this turn is a pass.')
+  tell($, wasDrawn ? 'Time is up. Your drawing was not shared.' : 'Time is up, so this turn is a pass.')
 }
 
 async function holdClock($: EngineInterface, mine: Turn) {
