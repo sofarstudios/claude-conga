@@ -862,6 +862,17 @@ function open($: EngineInterface, mine: Turn, ms: number) {
   $.ui.invalidate('ui.render')
 }
 
+/** Leaves whatever is going on, and then takes the game off this computer. */
+async function uninstall($: EngineInterface) {
+  if (turn) giveUp($)
+  if (waiting) leaveLine($)
+  await $.ui.close({ id: PANE }).catch(() => {}) // so that nothing writes while it goes
+  await update($, isPlaying, () => false, { lasts: 'transcript' })
+  finished = undefined
+  await enter($, EVERYONE)
+  return { text: await uninstallGame($) }
+}
+
 export const register: Register = on => {
   let cell: Cell = config.fallbackCell
   const measured: { width?: number; height?: number } = {}
@@ -881,7 +892,6 @@ export const register: Register = on => {
     if (await read($, isPlaying)) await playedVersion($).catch(() => {})
     $.ui.invalidate('ui.render')
     await $.command.register({ name: 'conga', description: 'Play Claude Conga', argumentHint: config.command.hint, immediate: true })
-    await $.command.register({ name: 'conga-uninstall', description: 'Remove Claude Conga and everything it keeps on this computer' })
     if (await server($)) await enter($, room)
     if (await isWorkingCopy($)) {
       await $.command.register({ name: 'conga-bench', description: 'Time four Claude Conga drawings (uses your plan)' })
@@ -891,16 +901,6 @@ export const register: Register = on => {
     // Proof that the mod loaded, and when: an app restart loads it a few seconds late.
     await note($, { loadedAt: new Date(await $.clock.now()).toString() })
     return next(e)
-  })
-
-  on('command.run', { command: 'conga-uninstall' }, async $ => {
-    if (turn) giveUp($)
-    if (waiting) leaveLine($)
-    await $.ui.close({ id: PANE }).catch(() => {}) // so that nothing writes while it goes
-    await update($, isPlaying, () => false, { lasts: 'transcript' })
-    finished = undefined
-    await enter($, EVERYONE)
-    return { text: await uninstallGame($) }
   })
 
   // Rows under the app's own as /conga is typed: whole commands for its name, then the word alone after it.
@@ -916,6 +916,7 @@ export const register: Register = on => {
     if (isGone) return { text: 'Claude Conga is uninstalled. Start a new session, and install it again to play.' }
     void playedVersion($).catch(() => {})
     const words = e.args?.trim().toLowerCase() ?? ''
+    if (/^uninstall\b/.test(words)) return words === 'uninstall yes' ? uninstall($) : { text: config.command.uninstall }
     let said: string | undefined
     if (await server($)) {
       const isNew = words === 'new'
