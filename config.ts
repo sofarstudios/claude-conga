@@ -24,7 +24,7 @@ export const config = {
   /** Coming to a line that is further ahead than this, a player gets only its newest pieces: each takes a few seconds to ink. */
   piecesToFetch: 12,
   /** What the game bar says, by state. */
-  gameBar: { idle: '🪩 Claude Conga', start: 'Start', starting: 'Getting your turn ready', ready: 'Ready for you to start drawing', drawing: 'Claude is drawing', drawn: 'Keep going or share it.', inking: 'Inking', yours: 'It is your turn', leave: 'Leave line', pass: 'Pass', dev: 'Dev mode' },
+  gameBar: { idle: '🪩 Claude Conga', start: 'Start', starting: 'Loading', ready: 'Ready for you to start drawing', drawing: 'Claude is drawing', drawn: 'Keep going or share it.', inking: 'Inking', yours: 'It is your turn', leave: 'Leave line', pass: 'Pass', dev: 'Dev mode' },
   full: { width: 1920, height: 1080 },
   small: { width: 800, height: 450 },
   /** The pane's own background, the same as an undrawn canvas. */

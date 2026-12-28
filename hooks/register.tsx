@@ -310,11 +310,14 @@ async function takeTurn($: EngineInterface, mine: NonNullable<typeof waiting>) {
 let isStarting = false
 /** How the start button looks: pressed for a blink, then loading. */
 let startLook: 'rest' | 'pressed' | 'loading' = 'rest'
+/** The words on the button that was pressed: they stay until it says Loading. */
+let pressedWords: string = config.startButton
 let scrollCount = 0
 /** A press that is waited for gets a spinner from the app, so Start is not; a second press meanwhile does nothing. */
 async function startOnce($: EngineInterface, pictureWidthPx: number) {
   if (isStarting) return
   isStarting = true
+  pressedWords = waiting?.offer ? config.startReady : config.startButton
   startLook = 'pressed'
   $.ui.invalidate('ui.render')
   $.clock.after(150, () => {
@@ -406,14 +409,23 @@ async function isAtStart($: EngineInterface, surface: string) {
 /** The game bar's button: Start opens the panel on the start screen, and there it is Get In Line. */
 async function pressStart($: EngineInterface, surface: string) {
   if (isStarting) return
-  const isHere = await isAtStart($, surface), before = startWidth
-  const trouble = await openGame($) // even when it is open: the side panel around it may be hidden
-  if (!trouble && isHere) {
-    const width = before ?? startWidth
-    if (width === undefined) wantsStart = true
-    else void startOnce($, width)
+  if (!(await isAtStart($, surface))) {
+    const trouble = await openGame($)
+    if (trouble) $.ui.toast(trouble)
+    return
   }
-  if (trouble) $.ui.toast(trouble)
+  // The panel is on screen, so it is left alone: opening it again would make it flash.
+  if (startWidth === undefined) { wantsStart = true; $.ui.invalidate('ui.render') }
+  else void startOnce($, startWidth)
+  // Hidden a moment before the press, the panel had not been missed yet: then it is brought back.
+  if (surface === 'desktop') $.clock.after(1700, () => { if (!isUp) void show($) })
+}
+
+/** The bar's Start, when this player's turn has come. */
+function pressTake($: EngineInterface, surface: string) {
+  if (surface !== 'desktop') void $.ui.open({ id: PANE, title: config.name, backgroundColor: config.background })
+  else if (!isUp) void show($)
+  void startOnce($, 0) // the server has already said how high the strip is
 }
 
 let isNamed = !config.sessionTitle
@@ -699,10 +711,11 @@ export const register: Register = on => {
     const isMaker = await isWorkingCopy($)
     const { Box, Button, Client } = $.ui.resolve(e)
     const inLine = waiting
-    if (!mine && inLine) return (
+    // A turn that comes at once is taken for them, so while it starts there is nothing to press.
+    if (!mine && inLine && !isStarting) return (
       <Box flexDirection="row" gap={2} alignItems="center">
         <Client key="bar" module="./bar.tsx" flexGrow={1} height={1} props={{ endsAt: inLine.offer?.startBy ?? null, pausedMs: null, lastCallMs: config.lastCallMs, isDrawing: false, label: inLine.offer ? config.gameBar.yours : `${room}: ${aheadWords(inLine.ahead)}` }} />
-        {inLine.offer && <Button key="take" label={config.startReady} variant="primary" onPress={() => { void $.ui.open({ id: PANE, title: config.name, backgroundColor: config.background }); void startOnce($, 0) }} />}
+        {inLine.offer && <Button key="take" label={config.startReady} variant="primary" onPress={() => pressTake($, e.surface)} />}
         <Button key="leave" label={inLine.offer ? config.gameBar.pass : config.gameBar.leave} onPress={() => leaveLine($)} />
       </Box>
     )
@@ -857,8 +870,8 @@ export const register: Register = on => {
       }
       if (!isStarting && !isShared) askAhead($, pictureWidthPx)
       const rows = Math.max(3, e.props.scroll.bodyRows)
-      const words = startLook === 'loading' ? config.startLoading : waiting?.offer ? config.startReady : waiting ? config.startWaiting : config.startButton
-      const under = !isShared ? '' : waiting?.offer ? `${room}: ${config.gameBar.yours.toLowerCase()}` : waiting ? `${room}: ${aheadWords(waiting.ahead)}` : room
+      const words = startLook === 'loading' ? config.startLoading : isStarting ? pressedWords : waiting?.offer ? config.startReady : waiting ? config.startWaiting : config.startButton
+      const under = isStarting || !waiting ? '' : waiting.offer ? config.gameBar.yours : aheadWords(waiting.ahead)
       const press = () => { if (!waiting || waiting.offer) void startOnce($, pictureWidthPx) }
       if (e.surface !== 'desktop') return (
         <Box width="100%" height={rows} flexDirection="column" gap={1} alignItems="center" justifyContent="center">

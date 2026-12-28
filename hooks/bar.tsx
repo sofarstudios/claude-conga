@@ -9,7 +9,7 @@ const Bar: ClientModule<{ endsAt: number | null; pausedMs: number | null; lastCa
     surface.every(400, () => surface.setState(Date.now()))
   }
   // No dots, then one, two, three, over and over: the only sign of progress there is.
-  const dots = isDrawing ? ' ' + '.'.repeat(Math.floor(Date.now() / 400) % 4) : ''
+  const dots = isDrawing ? '.'.repeat(Math.floor(Date.now() / 400) % 4) : ''
   // Between turns there is nothing to count.
   if (endsAt === null) return <Box height={1}><Text bold color="inactive" wrap="truncate">{label + dots}</Text></Box>
   const left = Math.max(0, Math.ceil((pausedMs ?? endsAt - Date.now()) / 1000))

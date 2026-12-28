@@ -112,7 +112,10 @@ test('a session that woke up uses the turn made ready before, and Start on the s
   await ui.post({ isStill: false }, { in: 'pulse' })
   await bar.press({ key: 'open' }); await settle(); await bar.redraw(); await ui.redraw()
   expect(await bar.find({ key: 'cancel' })).toBeDefined()
-  expect([jobs.length, opened.length, ready]).toEqual([0, 2, ''])
+  expect([jobs.length, opened.length, ready]).toEqual([0, 1, '']) // the panel on screen is not opened again: that makes it flash
+  timers.filter(t => t.ms === 1600).at(-1)!.go(); await settle()
+  timers.filter(t => t.ms === 1700).at(-1)!.go(); await settle()
+  expect(opened.length).toBe(2) // it was hidden just before the press, so it is brought back
 })
 
 test('when time runs out the latest version is submitted, or the turn is a pass', async ($, on) => {
@@ -146,11 +149,13 @@ test('with a server, a player waits in line, takes the turn when it comes, and s
   const { jobs, timers } = world(on, [], [], false, false, 'http://conga.test'), calls: string[] = [], bodies: any[] = []
   on('ui.close', () => ({ value: undefined }))
   mock.store(on)
-  let ahead = 1
+  let ahead = 1, letStart = () => {}
+  const starting = new Promise<void>(go => { letStart = go })
   const pieces = [{ n: 1, stripHeight: 100 }]
-  on('http.fetch', (_: any, e: any) => {
+  on('http.fetch', async (_: any, e: any) => {
     const call = `${e.init?.method ?? 'GET'} ${e.url.replace('http://conga.test', '')}`, answer = (status: number, said: any) => ({ value: { status, ok: status < 300, headers: {}, text: JSON.stringify(said) } })
     calls.push(call); bodies.push(e.init?.body && JSON.parse(e.init.body))
+    if (call.endsWith('/start')) await starting
     if (call.endsWith('/turns')) return ahead ? answer(202, { ahead }) : answer(200, { ticket: 't1', stripHeight: 100, msLeft: 60_000, from: 'limb red 9 M0 0L9 9' })
     if (call.endsWith('/lines/1')) return answer(200, { pieces })
     if (call.includes('/sketches')) return answer(200, { pieces: pieces.map(p => ({ ...p, sketch: 'limb red 9 M0 0L9 9' })) })
@@ -163,7 +168,9 @@ test('with a server, a player waits in line, takes the turn when it comes, and s
     expect(((await bar.find({ key: 'bar' }))!.props.props as any).label).toBe('CONGA-5412: 1 ahead of you')
     ahead = 0
     timers.filter(t => t.ms === config.askMs).at(-1)!.go(); await settle(); await bar.redraw()
-    await bar.press({ key: 'take' }); await settle()
+    await bar.press({ key: 'take' }); await settle(); await bar.redraw()
+    expect([await bar.find({ key: 'take' }), await bar.find({ key: 'leave' })]).toEqual([undefined, undefined]) // nothing to press while it starts
+    letStart(); await settle()
     expect(calls).toContain('POST /rooms/CONGA-5412/turns/t1/start')
     timers.filter(t => t.ms === config.hereMs).at(-1)!.go(); await settle()
     expect(calls.at(-1)).toBe('POST /rooms/CONGA-5412/turns/t1/here')
