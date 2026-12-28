@@ -1442,6 +1442,7 @@ export const register: Register = on => {
         const { field, head, who: at } = place, text = isNameless ? inField : playerName, isWaiting = isStarting || (!!waiting && !waiting.offer)
         const says = isWaiting ? config.startLoading : waiting?.offer ? config.startReady : config.startButton, isOff = isNameless && isNaming
         const shown = (source: string) => from !== undefined && isNameless && (!isTyping || typedName === dealt.name) ? fading(source, 'in') : source // whoever types already has seen enough of that
+        // Grey, ready or loading, it is one and the same button, or it would jump as it changes: a press that has nothing to do does nothing.
         const button = <Svg source={shown(clubButton(says, field.width, field.height, isOff ? 'off' : isWaiting ? 'loading' : 'rest', config.startScreen.button, place.pen))} alt={says} width={field.width} height={field.height} />
         return (
           <Box key="who" position="absolute" top={up(at.top)} left={0} width="100%" flexDirection="column">
@@ -1458,7 +1459,7 @@ export const register: Register = on => {
                 )}
               </Box>
             ))}
-            {line('line', field.height + at.gap, isOff || isWaiting ? <Box key="start-off">{button}</Box> : <Button key="start" label={says} plain onPress={pressNow}>{button}</Button>)}
+            {line('line', field.height + at.gap, <Button key="start" label={says} plain onPress={pressNow}>{button}</Button>)}
             {under && line('under', 24 * place.u, <Text color={config.startScreen.ink}>{under}</Text>)}
             {pill && line('tag', pill.height, <Svg source={pill.source} alt={`Line ${tag}`} width={pill.width} height={pill.height} />)}
           </Box>
