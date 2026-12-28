@@ -32,6 +32,22 @@ items.forEach((o,i)=>{box(o);o.seed=(first+i*7919)%2147483646+1})
 let shown=items
 /** How far a fold reaches into the canvas, at its top and at its bottom. */
 let FOLD=110
+// ---------- where a limb runs into a body of its own colour the two are one: no line is drawn across the join
+const within=(p,x,y)=>{let hit=false;for(let i=0,j=p.length-1;i<p.length;j=i++){const[a,b]=p[i],[d,e]=p[j];if(b>y!==e>y&&x<(d-a)*(y-b)/(e-b)+a)hit=!hit}return hit}
+function findJoins(){
+  items.forEach((o,k)=>{o.gaps=[]})
+  items.forEach((limb,k)=>{if(limb.kind==='limb')items.forEach((body,m)=>{
+    if(m===k||!body.pts||body.col!==limb.col||limb.b[0]>body.b[2]||limb.b[2]<body.b[0]||limb.b[1]>body.b[3]||limb.b[3]<body.b[1])return
+    const n=limb.mid.length
+    for(const at of[i=>i,i=>n-1-i]){ // each end of the limb: how far in does it go?
+      let i=0;while(i<n&&within(body.pts,...limb.mid[at(i)]))i++
+      if(!i||i===n)continue
+      const q=limb.mid[at(i)],w=limb.ws[at(i)],end=limb.mid[at(0)],deep=Math.hypot(q[0]-end[0],q[1]-end[1])
+      if(m>k)body.gaps.push([...q,w*.5+4]) // the body lies over the limb: its line is open where the limb comes in
+      else if(deep<w*1.3)limb.gaps.push([...end,Math.hypot(deep,w/2)]) // the limb lies over the body: its root is not drawn
+    }})})}
+findJoins()
+const openAt=(o,f)=>{c.save();for(const[x,y,r]of o.gaps){c.beginPath();c.rect(0,0,W,H);c.arc(x,y,r,0,TAU);c.clip('evenodd')}f();c.restore()}
 // how dark a round thing is at a point, lit from the upper left. One that runs off the bottom has no underside here, so only its right is dark
 const shade=(o,x,y)=>{const u=(x-o.cx)/o.rx,v=(y-o.cy)/o.ry;return o.b[3]>=H-2?.95*u:.62*u+.62*v}
 // 0 at the folds, 1 away from them: hatching stays out of a fold, where the next piece would hatch it again
@@ -78,12 +94,15 @@ function pen(){const INK='#1d1a1c';c.fillStyle=PAPER;c.fillRect(0,0,W,H)
     if(!o.pts){nib(c,o.mid,o.width*(o.col==='silver'?.45:.75),{shake:1.6,colour:o.col==='white'?'#fff8e8':o.width>=12?wash[o.col]:INK});continue}
     fill(c,o.pts,PAPER)
     // the wash misses the line a little and pools at its edge
-    clipTo(c,o.pts.map(p=>[p[0]+1,p[1]+1]),()=>{c.save();c.translate(-6,-5);fill(c,o.pts,wash[o.col]+(o.col==='white'?'':'c8'));c.globalAlpha=.32;c.strokeStyle=wash[o.col];c.lineWidth=12;trace(c,o.pts);c.closePath();c.stroke();c.restore()})
+    const paint=wash[o.col]+(o.col==='white'?'':'c8')
+    clipTo(c,o.pts.map(p=>[p[0]+1,p[1]+1]),()=>openAt(o,()=>{c.translate(-6,-5);fill(c,o.pts,paint);c.globalAlpha=.32;c.strokeStyle=wash[o.col];c.lineWidth=12;trace(c,o.pts);c.closePath();c.stroke()}))
+    // at a join it runs right up to the edge, so that no pale seam shows
+    if(o.gaps.length)clipTo(c,o.pts,()=>{c.beginPath();for(const[x,y,r]of o.gaps){c.moveTo(x+r,y);c.arc(x,y,r,0,TAU)}c.fillStyle=paint;c.fill()})
     if(o.tex)clipTo(c,o.pts,()=>texture(o,p=>nib(c,p,3,{shake:2.2,taper:o.tex==='fur'?.4:0,colour:INK+'c0'}),(x,y,r)=>spot(c,x,y,r,INK+'c0')))
     const small=Math.min(o.rx,o.ry)<34
     if(o.kind==='limb'){for(let i=2;i<o.mid.length-1;i+=small?3:2){const len=o.ws[i]*(.2+.4*noise(i*.23+o.width)),n=o.n[i],down=n[1]*.7+n[0]*.5<0?1:-1,e=down>0?o.Q[i]:o.L[i];if(calm(e[1])>R())nib(c,sample(`M${e[0]} ${e[1]}l${n[0]*len*down+R()*6} ${n[1]*len*down+R()*8}`,4),2,{shake:.8,taper:.5})}}
     else if(!small)clipTo(c,o.pts,()=>{const runs=(ang,gap,th,w)=>{const u=[Math.cos(ang),Math.sin(ang)],v=[-u[1],u[0]],L=Math.hypot(o.rx,o.ry);for(let k=-L;k<L;k+=gap){let run=[];const end=()=>{if(run.length>3)nib(c,run,w,{shake:1.3,taper:.35});run=[]};for(let t=-L;t<L;t+=6){const x=o.cx+u[0]*t+v[0]*k,y=o.cy+u[1]*t+v[1]*k;shade(o,x,y)+(noise(k*.7+t*.02+50)-.5)*.35>th+(1-calm(y))*1.2?run.push([x,y]):end()}end()}};runs(-.85,9,.33,2.3);runs(-.25,10,.66,2)})
-    nib(c,o.pts,small?4:5.5,{shake:2.2,heavy:.7,taper:0,colour:INK});if(!small)nib(c,o.pts,1.8,{shake:4.5,taper:0,colour:INK})}
+    openAt(o,()=>{nib(c,o.pts,small?4:5.5,{shake:2.2,heavy:.7,taper:0,colour:INK});if(!small)nib(c,o.pts,1.8,{shake:4.5,taper:0,colour:INK})})}
   seed=first
   for(let i=0;i<70;i++){c.fillStyle=INK;c.beginPath();c.arc(R()*W,R()*H,R()*R()*3.4,0,TAU);c.fill()}
   paper(c,0,.16,.002)}
@@ -97,7 +116,7 @@ function engraving(){const INK='#1a1512';c.fillStyle=PAPER;c.fillRect(0,0,W,H)
     else clipTo(c,o.pts,()=>{const gap=8,round=Math.min(.55,o.ry/o.rx*.45);for(let y=o.b[1]-o.ry;y<o.b[3]+o.ry;y+=gap){const p=[];for(let x=o.b[0]-4;x<=o.b[2]+4;x+=5){const u=(x-o.cx)/o.rx;p.push([x,y+(1-u*u)*o.ry*round*((y-o.cy)/o.ry)])}swell(p,(x,y)=>Math.max(0,base+shade(o,x,y)*depth))}
       if(base>.38||o.rx>100){const L=Math.hypot(o.rx,o.ry);for(let k=-L;k<L;k+=9){const p=[];for(let t=-L;t<L;t+=6)p.push([o.cx+.6*t-.8*k,o.cy+.8*t+.6*k]);swell(p,(x,y)=>Math.max(0,base*.7+shade(o,x,y)*.5-.3))}}})
     if(o.tex)clipTo(c,o.pts,()=>texture(o,p=>{nib(c,p.map(q=>[q[0]+4,q[1]+3]),5,{shake:.2,colour:PAPER,taper:0});nib(c,p,4,{shake:.2,vary:.4,taper:o.tex==='fur'?.4:0,colour:INK})},(x,y,r)=>{spot(c,x+2,y+2,r+3,PAPER);spot(c,x,y,r,INK)}))
-    nib(c,o.pts,Math.min(o.rx,o.ry)<34?3.2:4.4,{shake:.35,vary:.4,heavy:.9,taper:0,colour:INK})}
+    openAt(o,()=>nib(c,o.pts,Math.min(o.rx,o.ry)<34?3.2:4.4,{shake:.35,vary:.4,heavy:.9,taper:0,colour:INK}))}
   paper(c,0,.17,.004)}
 // ---------- 3. two-ink print: dots, overlap, and a sheet that slipped
 function print(){const A='#ff5a3c',B='#12499b',ink={orange:[.8,0],purple:[.5,.45],blue:[0,.78],yellow:[.42,0],brown:[.85,.55],tan:[.55,.06],green:[.1,.62],dark:[.35,1],white:[0,0],red:[1,.12],pink:[.62,0],cream:[.14,0],silver:[0,.3]}
@@ -204,7 +223,7 @@ function handoffs(img){
 function inWords(p,tall){
   const mid=Math.round((p.from+p.to)/2),name=nameOf(p.colour)
   if(p.top)return`a ${name} BLOCK, ${p.to-p.from}px wide: left side M${p.top[0]} 0L${p.from} ${tall}, right side M${p.top[1]} 0L${p.to} ${tall}`
-    +'; close it by y=500'+(p.inside.length?`; inside it ${p.inside.map(q=>`${nameOf(q.colour)} from x ${q.from} to ${q.to}`).join(', ')}`:'')
+    +'; it turns into the main thing, its sides pinching or swinging out by y=400'+(p.inside.length?`; inside it ${p.inside.map(q=>`${nameOf(q.colour)} from x ${q.from} to ${q.to}`).join(', ')}`:'')
   if(p.lean===null)return`${name}, ${p.to-p.from}px across, passes through ${mid} ${tall}; take its direction from the strip`
   return`${name}, ${Math.round((p.to-p.from)/Math.hypot(1,p.lean))}px wide, starts M${Math.round(mid-p.lean*tall)} 0L${mid} ${tall}`}
 /** The tiles that a piece touches, cut again with it on them. */
