@@ -7,12 +7,12 @@ import { handNote, hazeRows, hazeSvg, tileBox, tilesToLoad, type Cell, type Tile
 import { pencil, readSketch, type Item } from './sketch'
 import { isPlayingMusic, isSoundOn, isTrackOn, pressSound, pressTrack, startMusic, stopMusic, TRACKS, warmMusic } from './music'
 import { blurSvg, fading, layerSvg, nightLayout, padButton, soundButton, type Layer, type Step } from './night'
-import { lookOf, setStyle, style, type Style } from './style'
+import { style, styles, type Style } from './style'
 import { draw, type Attached } from './draw'
 import { clear, dataDir, isWorkingCopy, lineDir } from './files'
 import { ink, inkLive, join, start, startFrom, type Made, type Ready } from './picture'
 import { dealName } from './names'
-import { call, dropName, enter, EVERYONE, filedAs, joinReady, keepName, numberOf, playerName, readName, readyPiece, room, roomFrom, server, share, showLive, sync, tidyName, type Live } from './server'
+import { call, dropName, enter, EVERYONE, filedAs, joinReady, keepName, lookHere, numberOf, playerName, readName, readyPiece, restyle, room, roomFrom, server, share, showLive, sync, tidyName, type Live, wear } from './server'
 import { check } from './check'
 import { checkComputer, checkVersion, endUpdateNews, isGone, missing, noticeUpdate, outdated, playedVersion, uninstallGame, updatedTo, updateGame } from './version'
 
@@ -545,8 +545,8 @@ async function askTurn($: EngineInterface, mine: NonNullable<typeof waiting>): P
   if (said.status !== 200 && said.status !== 202) return said.error ?? 'the conga line did not answer.'
   if (said.status === 200) {
     const now = await $.clock.now(), dir = `${await dataDir($)}/turns/${now}`
-    const look = lookOf(said.style)
-    if (look) setStyle(look)
+    const look = lookHere(said.style)
+    await wear($, look)
     mine.offer = { look, isFirst: !said.from, ticket: said.ticket, stripHeight: said.stripHeight, dir, startBy: now + said.msLeft, ready: startFrom($, said.from, said.stripHeight, dir) }
     await hold($, { ticket: said.ticket, room, at: await filedAs($) })
   } else {
@@ -633,6 +633,19 @@ async function takeTurn($: EngineInterface, mine: NonNullable<typeof waiting>) {
 }
 
 /** Says in the chat how friends can come: a row with the command, then one with the link, which is copied too. A row's id holds all it needs, so it can be drawn again after a reload. */
+/** /conga style: the whole line is shown in another look, by everyone in it. A page under way keeps its own until it is shared. */
+async function changeStyle($: EngineInterface, said: string) {
+  const { how, main, done } = config.command.style, word = said.trim().replace(/\s+/g, '-').replace(/^blacklight$/, 'black-light')
+  if (room === EVERYONE) return main
+  const to = Object.values(styles).find(look => look.word === word)
+  if (!to) return how
+  const trouble = await restyle($, to)
+  if (trouble) return trouble
+  void sync($, () => true, () => $.ui.invalidate('ui.render')).then(() => { if (isAtEnd) landing = true; $.ui.invalidate('ui.render') })
+  $.ui.invalidate('ui.render')
+  return done.replace('{number}', numberOf(room)).replace('{name}', to.name)
+}
+
 async function invite($: EngineInterface, surface: string, to: string) {
   const link = linkTo(await server($), to)
   const { isCopied } = await $.ui.copy({ text: link, surface } as any).catch(() => ({ isCopied: false }))
@@ -1086,10 +1099,11 @@ export const register: Register = on => {
   // Rows under the app's own as /conga is typed: whole commands for its name, then the word alone after it.
   on('prompt.autocomplete', async ($, e, next) => {
     const { suggestions } = await next(e), before = e.text.slice(0, e.start), token = e.token.toLowerCase()
-    const isName = !before && token.length > 2 && '/conga'.startsWith(token)
-    if (isGone || !(isName || /^\/conga\s+$/i.test(before)) || !(await server($))) return { suggestions }
-    const rows = Object.entries(config.command.words).filter(([word]) => isName || (word.startsWith(token) && word !== token))
-    return { suggestions: [...suggestions, ...rows.map(([word, description]) => ({ text: isName ? `/conga ${word}` : word, description }))] }
+    const isName = !before && token.length > 2 && '/conga'.startsWith(token), isLook = /^\/conga\s+style\s+$/i.test(before)
+    if (isGone || !(isName || isLook || /^\/conga\s+$/i.test(before)) || !(await server($))) return { suggestions }
+    const looks = room === EVERYONE ? [] : Object.values(styles).map(look => [isLook ? look.word : `style ${look.word}`, config.command.style.row.replace('{name}', look.name)])
+    const rows = [...(isLook ? [] : Object.entries(config.command.words)), ...looks].filter(([word]) => isName || (word!.startsWith(token) && word !== token))
+    return { suggestions: [...suggestions, ...rows.map(([word, description]) => ({ text: isName ? `/conga ${word}` : word!, description: description! }))] }
   })
 
   on('command.run', { command: 'conga' }, async ($, e) => {
@@ -1098,6 +1112,7 @@ export const register: Register = on => {
     const words = e.args?.trim().toLowerCase() ?? ''
     if (words === 'uninstall' || words === 'uninstall yes') return uninstall($) // at once: typing the word is the answer
     let said: string | undefined
+    if (/^style\b/.test(words) && await server($)) return { text: await changeStyle($, words.slice(5)) }
     if (await server($)) {
       const isNew = words === 'new'
       let to = !words ? room : words === 'main' ? EVERYONE : roomFrom(words)
@@ -1197,6 +1212,7 @@ export const register: Register = on => {
     const { Box, Button, Client } = $.ui.resolve(e)
     const inLine = waiting, here = mine ? mine.room : (await server($)) ? room : undefined
     const inviting = here && here !== EVERYONE && <Button key="invite" label={config.invite} onPress={() => { void invite($, e.surface, here) }} />
+    const styling = inviting && <Button key="style" label={config.styleButton} onPress={() => { tell($, config.command.style.how) }} />
     const isOpen = await isPanelUp($, e.surface)
     // Share is the one that stands out, once there is something to share.
     const opening = !isOpen && <Button key="open" label={config.gameBar.start} variant={mine?.shown ? undefined : 'primary'} onPress={() => { void pressOpen($) }} />
@@ -1206,6 +1222,7 @@ export const register: Register = on => {
         <Client key="bar" module="./bar.tsx" flexGrow={1} height={1} props={{ ball: config.gameBar.ball, endsAt: inLine.offer?.startBy ?? null, pausedMs: null, call: config.startCall, isDrawing: false, label: inLine.offer ? yourTurn() : news || (inLine.isElsewhere ? config.elsewhere : `${drawing(inLine.by)}. ${aheadWords(inLine.ahead)}`) }} />
         {opening}
         {inviting}
+        {styling}
         <Button key="leave" label={inLine.offer ? config.gameBar.pass : config.gameBar.leave} onPress={() => leaveLine($)} />
       </Box>
     )
@@ -1227,6 +1244,7 @@ export const register: Register = on => {
       <Box flexDirection="row" gap={2} alignItems="center">
         <Client key="bar" module="./bar.tsx" flexGrow={1} height={1} props={{ ball: config.gameBar.ball, endsAt: null, pausedMs: null, call: config.startCall, isDrawing: isStarting || (isSomeone && !isAsked && !isInvited && !isNext), label: isUpdating ? config.startUpdating : isStarting ? config.gameBar.starting : news ? news : isNewer ? config.needsUpdate : isNext ? (live?.isTaken ? `${drawing(live.by)}. ${config.nextWhile}` : config.nextBar) : updatedTo ? config.gameBar.updated.replace('{version}', updatedTo) : isAsked ? config.nameSeen : isInvited ? config.playBar : isSomeone ? drawing(live?.by) : config.gameBar.idle }} />
         {!isStarting && inviting}
+        {!isStarting && styling}
         {!isStarting && isNewer ? <Button key="open" label={config.startUpdate} variant="primary" onPress={() => { void pressUpdate($, e.surface) }} />
           : !isStarting && isOpen && finished ? <Button key="next" label={config.startButton} variant="primary" onPress={() => { void pressNext($) }} />
           : opening}
@@ -1245,6 +1263,7 @@ export const register: Register = on => {
         {isMaker && !mine.ticket && !mine.isAskingToCancel && <Button key="dev" label={mine.isDev ? 'Back to game' : 'Dev'} onPress={() => toggleDev($, mine)} />}
         {opening}
         {!mine.isAskingToCancel && inviting}
+        {!mine.isAskingToCancel && styling}
         {!mine.isAskingToCancel && mine.shown > 0 && <Button key="submit" label="Share" variant="primary" onPress={() => { void submit($, mine) }} />}
         {mine.isAskingToCancel && <Button key="keep" label="Keep drawing" onPress={() => { mine.isAskingToCancel = false; $.ui.invalidate('ui.render') }} />}
         {mine.isAskingToCancel

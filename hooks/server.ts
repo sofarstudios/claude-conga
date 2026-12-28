@@ -6,7 +6,7 @@ import { clear, dataDir, isWorkingCopy, lineDir, setLine } from './files'
 import { add, addReady, bookOf, prepare, type Ready } from './picture'
 import { readSketch } from './sketch'
 import { forgetSound } from './music'
-import { lookOf, setStyle, styleOf, type Style } from './style'
+import { lookOf, setStyle, style, styleOf, styles, type Style } from './style'
 
 /** The line everyone is in until they go to another. */
 export const EVERYONE = 'CONGA-0'
@@ -30,10 +30,14 @@ export async function filedAs($: EngineInterface) {
 /** Goes to a line. Each keeps its pictures apart from the others, and from what was drawn alone. */
 export async function enter($: EngineInterface, name: string) {
   room = name
-  const at = await filedAs($), look = styleOf(name)
-  if (!at) return
+  if (await filedAs($)) await wear($, styleOf(name))
+}
+
+/** Shows the line they are in with this look, from the folder that is kept in it. */
+export async function wear($: EngineInterface, look: Style) {
+  const at = await filedAs($), data = await dataDir($)
   setStyle(look)
-  setLine(`${await dataDir($)}/rooms/${at.replace(/^\w+:\/\//, '').replace(/[^\w.-]/g, '-')}/${name}${look.folder}`)
+  setLine(`${data}/rooms/${at.replace(/^\w+:\/\//, '').replace(/[^\w.-]/g, '-')}/${room}${look.folder}`)
 }
 
 /** What players see of a line's name: only ever its number. */
@@ -121,6 +125,17 @@ export async function showLive($: EngineInterface, ticket: string, sketch: strin
 /** What someone else is drawing now: `isTaken` as soon as they have the turn, the sketch once Claude draws, `isDone` when Claude has stopped. */
 export type Live = { isTaken: boolean; by?: string; sketch?: string; isDone?: boolean; stripHeight?: number }
 
+/** The look of the line they are in, by what the server says of it. The main line has its own, whatever anyone says. */
+export const lookHere = (said: unknown): Style => (room !== EVERYONE && lookOf(said)) || styleOf(room)
+
+/** Changes the look of a private line, for everyone in it. Gives back what went wrong, if anything did. */
+export async function restyle($: EngineInterface, to: Style): Promise<string | undefined> {
+  const where = room, name = Object.entries(styles).find(([, look]) => look === to)![0]
+  const { status, error } = await call($, 'POST', '/style', { style: name }, where)
+  if (status !== 200) return (status !== 404 && error) || config.command.style.no
+  if (room === where) await wear($, to)
+}
+
 let syncing: Promise<string | undefined> = Promise.resolve(undefined)
 /** Brings this computer's copy of the line up to date, inking each new piece here. Gives back what went wrong, if anything did. `onPiece` hears of each new piece once it can be shown. */
 export function sync($: EngineInterface, isWanted = () => true, onPiece = () => {}, onLive = (_: Live) => {}): Promise<string | undefined> {
@@ -129,7 +144,7 @@ export function sync($: EngineInterface, isWanted = () => true, onPiece = () => 
 
 /** Prepares this player's own piece while they still look at it, on a line that is up to date. Nothing when it cannot be done early. */
 export async function readyPiece($: EngineInterface, sketch: string, stripHeight: number, inked: string, isWanted: () => boolean, look?: Style): Promise<Ready | undefined> {
-  if (await sync($) || !isWanted() || !sketch) return
+  if (await sync($) || !isWanted() || !sketch || (look && look !== style)) return // the line's look was changed meanwhile: then it is inked anew
   return prepare($, await lineDir($), onlyShapes(sketch), stripHeight, inked, look).catch(() => undefined)
 }
 
@@ -141,11 +156,12 @@ export function joinReady($: EngineInterface, ready: Ready): Promise<boolean> {
 }
 
 async function fetchNew($: EngineInterface, isWanted: () => boolean, onPiece: () => void, onLive: (live: Live) => void) {
-  const dir = await lineDir($), where = room, line = await call($, 'GET', '/lines/1', undefined, where)
+  const where = room, line = await call($, 'GET', '/lines/1', undefined, where)
   if (line.status === 404) return // nobody has drawn here yet
   if (line.status !== 200) return line.error ?? 'The line could not be read.'
-  const now = lookOf(line.style)
-  if (now && room === where) setStyle(now) // whoever has the turn may have changed it
+  if (room !== where) return // they went to another line meanwhile
+  await wear($, lookHere(line.style)) // someone may have changed it
+  const dir = await lineDir($)
   const total = line.pieces.length as number
   let book = await bookOf($, dir), held = (book.before ?? 0) + book.pieces.length
   // Too far behind, or another line altogether: only the newest pieces are worth the wait.
@@ -161,7 +177,7 @@ async function fetchNew($: EngineInterface, isWanted: () => boolean, onPiece: ()
     if (status !== 200 || !pieces.length) return error ?? 'The line could not be read.'
     for (const piece of pieces) {
       if (!isWanted()) return
-      const made = await add($, dir, piece.sketch, piece.stripHeight, lookOf(piece.style))
+      const made = await add($, dir, piece.sketch, piece.stripHeight)
       if (!made.ok) return made.error
       held++
       onPiece()

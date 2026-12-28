@@ -4,9 +4,17 @@ export const config = {
   name: 'Claude Conga',
   /** /conga: the hint after it, the words suggested as it is typed, and what it says to a word it does not know. */
   command: {
-    hint: '[main, new or room number]',
+    hint: '[main, new, style or room number]',
     words: { main: 'Go to the main line', new: 'Start your own line' },
     help: 'Use /conga main for the main line, /conga new for a line of your own, or /conga 5412 for a line with a number.',
+    /** The look of a line, which only a private one can change. */
+    style: {
+      how: 'Type /conga style black-light or /conga style classic',
+      row: 'Show this line in {name}',
+      main: 'The main line is always Classic. Start your own with /conga new to change its style.',
+      done: 'Line {number} is now in {name}.',
+      no: 'The style could not be changed.',
+    },
   },
   /** The session's name in the sidebar once a first piece is shared; empty leaves the name alone. */
   sessionTitle: '🪩 Claude Conga',
@@ -47,6 +55,8 @@ export const config = {
   /** The button for those waiting in line. */
   /** The game bar's button in any line but everyone's, and the two rows it puts in the chat. The link opens the website, which passes the number on. */
   invite: 'Invite Friends',
+  /** Next to it, also in private lines only: it says how to change the line's look. */
+  styleButton: 'Style',
   invited: { tell: 'Tell your friends to type `/conga {number}` in Claude Code.', link: "Don't have Claude Conga? Share [this link]({link})." },
   inviteCopied: 'Link copied',
   /** To Get In Line while Claude is in the middle of an answer in the same chat. */
@@ -130,7 +140,7 @@ export const config = {
   /** Claude is stopped after this long and what it has written so far is drawn. With the photograph, about a minute in all. */
   drawMs: 55_000,
   /** Which look each room has, by its name in hooks/style.ts. Claude draws in the same shorthand for all of them. */
-  styles: { rooms: { 'CONGA-0': 'blackLight' }, others: 'classic' as const },
+  styles: { rooms: { 'CONGA-0': 'classic' }, others: 'classic' as const },
   /** The length asked for. Sonnet writes about 170 characters a second. */
   sketchCharacters: 3200,
   /** Also tell Claude, in numbers, where each shape crosses the strip. */

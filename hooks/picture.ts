@@ -162,9 +162,9 @@ export async function addReady($: EngineInterface, dir: string, ready: Ready) {
 }
 
 /** Inks someone's piece and joins it to the line in `dir`, in one go. */
-export function add($: EngineInterface, dir: string, sketch: string, stripHeight: number, look?: Style): Promise<Made> {
+export function add($: EngineInterface, dir: string, sketch: string, stripHeight: number): Promise<Made> {
   return make($, dir, async () => {
-    await addReady($, dir, await prepare($, dir, sketch, stripHeight, undefined, look))
+    await addReady($, dir, await prepare($, dir, sketch, stripHeight))
     return {}
   })
 }

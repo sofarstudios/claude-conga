@@ -1,9 +1,10 @@
-// The looks a room can have. A line is kept once for each look it has been seen in (see `folder`), inked anew from the same sketches.
+// The looks a line can have. The line decides for every drawing in it, whatever it was made in; the main line is always in the one of the settings. A line is kept once for each look it has been seen in (see `folder`), inked anew from the same sketches.
 import { config } from '../config'
 
 export type Style = {
-  /** What players see it called. */
+  /** What players see it called, and what they type after /conga style. */
   name: string
+  word: string
   /** How picture/page.html inks it. */
   ink: 'blacklight' | 'pen' | 'engraving' | 'print'
   /** What it is drawn on: the bare canvas, and the pane round it. */
@@ -17,8 +18,8 @@ export type Style = {
 }
 
 export const styles = {
-  blackLight: { name: 'Black Light', ink: 'blacklight', ground: '#0e0820', note: '#ffffff', pencil: { line: '#cdbfff', fill: 0.4 }, folder: '-black-light-3' },
-  classic: { name: 'Classic', ink: 'pen', ground: '#f1e9d8', note: '#55565c', pencil: { line: '#55565c', fill: 0.28 }, folder: '' },
+  blackLight: { name: 'Black Light', word: 'black-light', ink: 'blacklight', ground: '#0e0820', note: '#ffffff', pencil: { line: '#cdbfff', fill: 0.4 }, folder: '-black-light-3' },
+  classic: { name: 'Classic', word: 'classic', ink: 'pen', ground: '#f1e9d8', note: '#55565c', pencil: { line: '#55565c', fill: 0.28 }, folder: '' },
 } satisfies Record<string, Style>
 
 /** The look of the line on show. */
