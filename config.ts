@@ -93,6 +93,9 @@ export const config = {
   /** The first button of all, and what the bar says while it is there. */
   playButton: 'Play',
   playBar: 'Press Play to join the party',
+  /** What the bar says over the whole line, after a drawing is shared: with nobody drawing, and after "Jazzy Capybara is drawing." */
+  nextBar: 'Press Get In Line to draw again',
+  nextWhile: 'Press Get In Line to go next',
   /** The house band. It is off until the player turns it on; Sound On plays the tracks in `first`, until they choose others. A sound file holds `rounds` times four bars (some computers take no more than 1 MB, which is 3); it is made `aheadMs` before it starts, and the one before goes `crossMs` after that. */
   music: { bpm: 122, first: ['Beat', 'Congas'], gain: 0.5, rounds: 3, aheadMs: 250, crossMs: 120, on: 'Sound Off', off: 'Sound On', pads: ['#ff4fc3', '#fff04a', '#ff8a1f', '#22b4ff', '#39ff88', '#b06bff'] },
   /** How blurred the drawing above is during a turn, in the picture's own pixels: more hides more. */

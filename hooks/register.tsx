@@ -1,6 +1,6 @@
 import { atom, read, update } from 'claude-code'
 import type { EngineInterface, Register } from 'claude-code'
-import type { Playing } from '../types'
+import type { AtLine, Playing } from '../types'
 import { config } from '../config'
 import { clubButton, clubField, clubHead, clubTag, clubWords, NAME_FIT } from './club'
 import { handNote, hazeRows, hazeSvg, tileBox, tilesToLoad, type Cell, type Tile } from './layout'
@@ -19,6 +19,8 @@ import { checkComputer, checkVersion, endUpdateNews, isGone, missing, noticeUpda
 const PANE = 'conga'
 /** Most sessions are for work, so the game keeps out of one until /conga is typed there. Kept with the conversation. */
 const isPlaying = atom({ plugin: 'conga', key: 'isPlaying' } as const, false as Playing)
+/** They shared a drawing and are looking at the line. The app loads the game anew whenever its files change, and that must not throw them out. */
+const isAtLine = atom({ plugin: 'conga', key: 'isAtLine' } as const, false as AtLine)
 // The rulers: a blank of known pixels in a known count of cells, the rest measured.
 const RULER = { columns: 250, widthPx: 1200, rows: 200, heightPx: 2400 }
 const blank = (wide: number, high: number) =>
@@ -557,6 +559,7 @@ async function askTurn($: EngineInterface, mine: NonNullable<typeof waiting>): P
     mine.by = said.by || undefined
     if (finished) { // asked for from the finished drawing: now there is something to wait for, so the start screen shows it
       finished = undefined
+      void update($, isAtLine, () => false)
       $.clock.after(100, () => { void $.ui.scroll({ to: 'start', in: PANE }).catch(() => {}) })
     }
     $.clock.after(config.askMs, () => void askAgain($, mine))
@@ -733,6 +736,7 @@ async function send($: EngineInterface, mine: Turn, done: NonNullable<typeof fin
     tell($, config.notShown)
   }
   if (finished === done) { landing = true; isSliding = added.ok && !added.notShown }
+  if (added.ok && finished === done) await update($, isAtLine, () => true)
   if (added.ok) $.clock.after(0, () => nameSession($))
   await note($, { lastSubmit: added })
   $.ui.invalidate('ui.render')
@@ -771,6 +775,7 @@ async function show($: EngineInterface) {
 /** What /conga does, and the game bar's Start: the panel opens on the turn under way, or on the start screen. */
 async function openGame($: EngineInterface) {
   if (!finished?.unsent) finished = undefined // a drawing not shared yet stays
+  await update($, isAtLine, () => false)
   startWidth = undefined
   if (!turn && !waiting) await Promise.all([checkComputer($), checkVersion($)]).catch(() => {})
   const opened = await show($)
@@ -1023,6 +1028,7 @@ function open($: EngineInterface, mine: Turn, ms: number) {
   turn?.stop?.abort()
   turn = mine
   finished = undefined
+  void update($, isAtLine, () => false)
   $.clock.after(100, () => { void $.ui.scroll({ to: 'start', in: PANE }).catch(() => {}) }) // the pane may still be at the conga line's end
   $.clock.after(200, () => suggest($))
   setAlarm($, mine, ms)
@@ -1063,6 +1069,10 @@ export const register: Register = on => {
     if (kept?.width && kept?.height && !measured.width) cell = kept
     await noticeUpdate($).catch(() => {})
     if (await read($, isPlaying)) await playedVersion($).catch(() => {})
+    if (!turn && !waiting && !finished && await read($, isAtLine)) { // the line is on show again, at its end
+      finished = { dir: '', stripHeight: 0, shown: 0, isJoining: false }
+      landing = true
+    }
     $.ui.invalidate('ui.render')
     await $.command.register({ name: 'conga', description: 'Play Claude Conga', argumentHint: config.command.hint, immediate: true })
     if (await server($)) await enter($, room)
@@ -1214,10 +1224,11 @@ export const register: Register = on => {
     if (!mine && !isStarting && !isOpen) $.clock.after(0, () => { void askVersion($) })
     const isUpdating = isStarting && pressedWords === config.startUpdate, isNewer = outdated && (!isOpen || finished), isSomeone = !isStarting && !news && !isNewer && !updatedTo && !!live?.isTaken
     const isOnStart = !mine && isOpen && !finished && !outdated && !missing, isAsked = isOnStart && (hasPlayed || e.surface !== 'desktop') && !(await readName($)) // the name field is there
+    const isNext = isOpen && !!finished // the line is on show, and Get In Line is in the bar
     const isInvited = isOnStart && !isAsked && !isStarting && e.surface === 'desktop' // only Play is
     if (!mine) return (
       <Box flexDirection="row" gap={2} alignItems="center">
-        <Client key="bar" module="./bar.tsx" flexGrow={1} height={1} props={{ ball: config.gameBar.ball, endsAt: null, pausedMs: null, call: config.startCall, isDrawing: isStarting || (isSomeone && !isAsked && !isInvited), label: isUpdating ? config.startUpdating : isStarting ? config.gameBar.starting : news ? news : isNewer ? config.needsUpdate : updatedTo ? config.gameBar.updated.replace('{version}', updatedTo) : isAsked ? config.nameSeen : isInvited ? config.playBar : isSomeone ? drawing(live?.by) : config.gameBar.idle }} />
+        <Client key="bar" module="./bar.tsx" flexGrow={1} height={1} props={{ ball: config.gameBar.ball, endsAt: null, pausedMs: null, call: config.startCall, isDrawing: isStarting || (isSomeone && !isAsked && !isInvited && !isNext), label: isUpdating ? config.startUpdating : isStarting ? config.gameBar.starting : news ? news : isNewer ? config.needsUpdate : isNext ? (live?.isTaken ? `${drawing(live.by)}. ${config.nextWhile}` : config.nextBar) : updatedTo ? config.gameBar.updated.replace('{version}', updatedTo) : isAsked ? config.nameSeen : isInvited ? config.playBar : isSomeone ? drawing(live?.by) : config.gameBar.idle }} />
         {!isStarting && inviting}
         {!isStarting && isNewer ? <Button key="open" label={config.startUpdate} variant="primary" onPress={() => { void pressUpdate($, e.surface) }} />
           : !isStarting && isOpen && finished ? <Button key="next" label={config.startButton} variant="primary" onPress={() => { void pressNext($) }} />
