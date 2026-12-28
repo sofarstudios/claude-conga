@@ -20,7 +20,9 @@ To remove it with everything it keeps on your computer, type `/conga uninstall`;
 
 ## Play
 
-Type `/conga`, keep the name you are dealt or type your own, and press Get In Line. Other players see the name while you draw. One person draws at a time; when it is your turn, press Start within a minute. While you wait you can press Start your own line, where you are first and the page is blank; `/conga new` makes one too. There, Invite Friends gives you a link to send; friends can also type its number, as in `/conga 5412`, and `/conga main` goes back to the main line. Describe what comes next in the chat box. Keep changing it, or press Share. You have three minutes, and the clock keeps running while Claude draws. A drawing under way when time runs out is finished and shared. Each drawing uses your own Claude plan.
+Type `/conga` and press Play. Keep the name you are dealt or type your own, and press Get In Line. Other players see the name while you draw. One person draws at a time; when it is your turn, press Start within a minute. Or press Start Your Own Line, where you are first and the page is blank; `/conga new` makes one too. There, Invite Friends gives you a link to send; friends can also type its number, as in `/conga 5412`, and `/conga main` goes back to the main line. Describe what comes next in the chat box. Keep changing it, or press Share. You have three minutes, and the clock keeps running while Claude draws. A drawing under way when time runs out is finished and shared. In the main line the Style button changes the look from your drawing on; the ones before it stay as they are.
+
+The music starts with Play and stops when the panel closes. The speaker button opens six pads, one for each part of the band, and Sound Off. It is made on your computer and played by Claude Code. What you choose is kept. Each drawing uses your own Claude plan.
 
 To say something to Claude during a turn, start with "Claude".
 
@@ -57,7 +59,7 @@ Three things to try when it is your turn:
 | `config.ts` | Every setting, and the drawing instructions |
 | `hooks/` | The panel, the bar above the prompt, and the call to Claude |
 | `picture/` | The page that inks a sketch and joins it to the conga line, inside a hidden Chrome |
-| `starter/` | The start screen's picture, and the sketch the first piece carries on from |
+| `starter/` | The start screen's pictures, and the sketch the first piece carries on from |
 
 Claude draws in a shorthand of simple shapes and lines, which you watch appear as a pencil sketch. Then the game inks it: a hidden Chrome with no network, gone again after a few seconds, turns the sketch into the finished picture. No AI is used for that step.
 

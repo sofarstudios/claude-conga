@@ -1,48 +1,7 @@
-// The start screen: the website's disco room, as one picture, with bands over it that move and then the button. They are made by the maker's tools, not here.
-import type { Cell } from './layout'
+// What is written and pressed on the start screen: the name field, the headline and the buttons. The room behind them is in night.ts.
 import { LETTERING, LETTERS, NAME_LETTERS } from './lettering'
 
-/** The picture's own measures: the middle that must show, where the ball ends, where the name ends when there is no room to spare, and the button. */
-const ROOM = { width: 1190, height: 2200, middle: { width: 810, height: 660 }, ballEnd: 318, nameEnd: 468, button: { width: 294, height: 66 } }
-/** The name's two words, starter/name-1.svg and name-2.svg, one over the other: the letters' place in each, the gap between, and how thick the white line round them is. */
-const NAME = { width: 640, height: 140, top: 14, tall: 110, gap: 20, pen: 2 }
-
 const n = (v: number) => String(Math.round(v * 10) / 10)
-
-/** The moving bands, starter/room-<n>.svg: each is as big as the picture and draws only its own part of it. */
-export const BANDS = 7
-
-/** Fits the picture to a pane, in cells: the ball and the name whole if they can be, and the picture always to every edge. */
-export function clubLayout(bodyColumns: number, bodyRows: number, cell: Cell, hasHead = true): ReturnType<typeof layOut> {
-  const made = layOut(bodyColumns, bodyRows, cell, hasHead)
-  // A pane too short for the headline goes without, as the game's name comes first.
-  return hasHead && made.name.width < made.button.width ? clubLayout(bodyColumns, bodyRows, cell, false) : made
-}
-function layOut(bodyColumns: number, bodyRows: number, cell: Cell, hasHead: boolean) {
-  const width = bodyColumns * cell.width, height = bodyRows * cell.height
-  const k = Math.max(Math.min(width / ROOM.middle.width, height / ROOM.middle.height), width / ROOM.width, height / ROOM.height)
-  // Under the ball, top to bottom: the name, the headline, the field, the button, and room for the number under it.
-  const ball = ROOM.ballEnd * k, tall = ROOM.button.height * k, gap = cell.height, head = hasHead ? 55 * k : 0
-  const field = tall * FIELD_TALL + (hasHead ? head + 8 * k : 0), pair = field + gap + tall, block = NAME.tall * 2 + NAME.gap
-  // The least there is under the ball, under the name and under the button. The name is as big as they leave room for; the number's room goes first.
-  const air = { ball: 36 * k, name: 16 * k, button: gap + 34 * k }, rest = height - ball - pair - air.ball - air.name
-  const z = Math.max(0, Math.min(k, Math.max((rest - air.button) / block, Math.min(0.6 * k, (rest - 10 * k) / block))))
-  // Whatever is left over is shared out between the three. The button is in the same place with or without a field.
-  const free = Math.max(0, rest - air.button - block * z), letters = ball + air.ball + free * 0.3
-  const button = letters + block * z + air.name + free * 0.32 + field + gap
-  const columns = Math.ceil((ROOM.width * k) / cell.width)
-  return {
-    picture: { columns, rows: Math.ceil((ROOM.height * k) / cell.height), left: Math.round((bodyColumns - columns) / 2) },
-    button: { width: Math.round(ROOM.button.width * k), height: Math.round(tall) },
-    pen: Math.max(1, Math.round(NAME.pen * z * 10) / 10), // the button and the field are drawn with the name's own pen
-    above: Math.round((button / cell.height) * 10) / 10,
-    over: Math.round(((button - gap - tall) / cell.height) * 10) / 10, // how many are ahead, above it
-    field: { width: Math.round(NAME.width * k), height: Math.round(tall * FIELD_TALL), top: Math.round(((button - gap - tall * FIELD_TALL) / cell.height) * 10) / 10 },
-    head: { width: Math.round(Math.min(760 * k, width * 0.96)), height: Math.round(head), top: Math.round(((button - gap - field) / cell.height) * 10) / 10 }, // over the field
-    name: { width: Math.round(NAME.width * z), height: Math.round(NAME.height * z), tops: [0, NAME.tall + NAME.gap].map(y => Math.round(((letters + (y - NAME.top) * z) / cell.height) * 10) / 10) },
-    nameEnd: Math.ceil(((letters + block * z + 12 * k) / cell.height) * 10) / 10, // with a little air under it
-  }
-}
 
 /** A box ruled by hand, `w` by `h` with room for the pen round it. `turn` gives another go of the same hand. */
 function ruled(w: number, h: number, shake: number, turn: number) {
@@ -72,7 +31,7 @@ const TALL = 0.27, WIDE = 0.84
 const FIELD_TALL = 2
 /** Each letter's width, and the room there is for a name in the field, in the same units. All fields are of one shape, so this holds at any size. `other` is a letter in another script, set in the player's own font. */
 const HIGH = LETTERING['Get In Line']!.high
-export const NAME_FIT = { widths: Object.fromEntries(Object.entries(NAME_LETTERS).map(([k, [w]]) => [k, w])), other: HIGH * 1.4, room: (ROOM.button.width * WIDE * HIGH) / (ROOM.button.height * TALL) * 1.12 }
+export const NAME_FIT = { widths: Object.fromEntries(Object.entries(NAME_LETTERS).map(([k, [w]]) => [k, w])), other: HIGH * 1.4, room: (294 * WIDE * HIGH) / (66 * TALL) * 1.12 }
 /** As much of a name as the field holds. */
 export function fitName(text: string) {
   const all = [...text], wide = (t: string) => {
@@ -100,7 +59,7 @@ function lettered(text: string, isName = false) {
 type Look = { pen: number; fill: string; edge: string; ink: string; isLoading?: boolean; opacity?: number }
 
 /** A long shape with fully round ends, drawn by hand in the same way. */
-function rounded(w: number, h: number, shake: number, turn: number) {
+export function rounded(w: number, h: number, shake: number, turn: number) {
   const m = 5, r = h / 2 - m, flat = w - 2 * m - 2 * r, bend = Math.PI * r, all = 2 * (flat + bend), steps = Math.round(all / 6)
   return `M${Array.from({ length: steps }, (_, i) => {
     const at = (all * i) / steps, left = m + r, right = w - m - r, on = at % (flat + bend), isBack = at >= flat + bend

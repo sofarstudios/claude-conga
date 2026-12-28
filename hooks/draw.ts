@@ -3,9 +3,10 @@ import type { EngineInterface } from 'claude-code'
 import { config } from '../config'
 import { ink } from './picture'
 import { readSketch } from './sketch'
+import type { Style } from './style'
 
 export type Attached = { mediaType: string; base64: string }
-export type Job = { dir: string; version: number; stripHeight: number; prompt: string; sketch?: string; images: Attached[]; signal?: AbortSignal; onText?: (text: string) => void; onInk?: (sketch: string) => void; model?: string; measure?: boolean; /** The first of its line: nothing above to carry on from. */ isFirst?: boolean }
+export type Job = { dir: string; version: number; stripHeight: number; prompt: string; sketch?: string; images: Attached[]; signal?: AbortSignal; onText?: (text: string) => void; onInk?: (sketch: string) => void; look?: () => Style; model?: string; measure?: boolean; /** The first of its line: nothing above to carry on from. */ isFirst?: boolean }
 export type Drawn =
   | { ok: true; sketch: string; modelMs: number; inkMs: number; tokens: number; isCut: boolean }
   | { ok: false; error: string; isCancelled?: boolean }
@@ -62,7 +63,7 @@ export async function draw($: EngineInterface, job: Job): Promise<Drawn> {
   job.onText?.(drawn.sketch + '\n')
   job.onInk?.(drawn.sketch)
   await $.fs.write(`${job.dir}/v${job.version}.txt`, drawn.sketch)
-  const inked = await ink($, drawn.sketch, job.dir, job.version, job.isFirst)
+  const inked = await ink($, drawn.sketch, job.dir, job.version, job.isFirst, job.look?.())
   if (job.signal?.aborted) return { ok: false, error: 'Cancelled.', isCancelled: true }
   if (!inked.ok) return inked
   return { ok: true, sketch: drawn.sketch, isCut: isLate, modelMs, inkMs: inked.ms, tokens: reply.usage?.output_tokens ?? 0 }

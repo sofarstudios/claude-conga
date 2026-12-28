@@ -39,9 +39,9 @@ export function hazeRows(pageRows: number, bodyRows: number, stripHeight: number
   return { whole, shown: shown < 3 ? 0 : shown }
 }
 
-/** The blurred drawing above as the panel shows it. Once shared, `clearMs` long, it goes, and the drawing itself is under it. */
-export const hazeSvg = (webp: string, width: number, height: number, clearMs = 0) =>
-  `<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}" viewBox="0 0 ${width} ${height}">${clearMs ? `<style>image{animation:c ${clearMs}ms ease-in-out forwards}@keyframes c{to{opacity:0}}</style>` : ''}<image width="${width}" height="${height}" preserveAspectRatio="none" href="data:image/webp;base64,${webp}"/></svg>`
+/** The blurred drawing above as the panel shows it, which is the last `shown` of its height: that has a soft top edge, over the room out of focus. Once shared, `clearMs` long, it goes, and the drawing itself is under it. */
+export const hazeSvg = (webp: string, width: number, height: number, shown: number, clearMs = 0) =>
+  `<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}" viewBox="0 0 ${width} ${height}">${clearMs ? `<style>image{animation:c ${clearMs}ms ease-in-out forwards}@keyframes c{to{opacity:0}}</style>` : ''}<linearGradient id="g" gradientUnits="userSpaceOnUse" x1="0" x2="0" y1="${Math.round(height - shown * 0.94)}" y2="${Math.round(height - shown * 0.38)}"><stop stop-color="#000"/><stop offset="1" stop-color="#fff"/></linearGradient><mask id="m"><rect width="${width}" height="${height}" fill="url(#g)"/></mask><image mask="url(#m)" width="${width}" height="${height}" preserveAspectRatio="none" href="data:image/webp;base64,${webp}"/></svg>`
 
 /** A note in handwriting on the bare paper, with an arrow up to the strip if there is one. Its last line is underlined. 600 by 290, drawn `width` wide. */
 export function handNote(lines: readonly string[], width: number, colour: string, hasStrip = true) {

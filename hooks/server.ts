@@ -5,7 +5,8 @@ import { config } from '../config'
 import { clear, dataDir, isWorkingCopy, lineDir, setLine } from './files'
 import { add, addReady, bookOf, prepare, type Ready } from './picture'
 import { readSketch } from './sketch'
-import { setStyle, styleOf } from './style'
+import { forgetSound } from './music'
+import { lookOf, setStyle, styleOf, type Style } from './style'
 
 /** The line everyone is in until they go to another. */
 export const EVERYONE = 'CONGA-0'
@@ -75,6 +76,7 @@ function myKey($: EngineInterface, refused?: string): Promise<string> {
 export async function forget($: EngineInterface) {
   for (const key of await $.store.keys()) await $.store.delete(key)
   playerName = ''; isNameRead = false; keeping = undefined; current = ''
+  forgetSound()
 }
 
 /** The name others see while the player draws; empty until they have one. Under `name` older games kept one they had promised to show nobody, so that is never sent: they are asked again. */
@@ -126,9 +128,9 @@ export function sync($: EngineInterface, isWanted = () => true, onPiece = () => 
 }
 
 /** Prepares this player's own piece while they still look at it, on a line that is up to date. Nothing when it cannot be done early. */
-export async function readyPiece($: EngineInterface, sketch: string, stripHeight: number, inked: string, isWanted: () => boolean): Promise<Ready | undefined> {
+export async function readyPiece($: EngineInterface, sketch: string, stripHeight: number, inked: string, isWanted: () => boolean, look?: Style): Promise<Ready | undefined> {
   if (await sync($) || !isWanted() || !sketch) return
-  return prepare($, await lineDir($), onlyShapes(sketch), stripHeight, inked).catch(() => undefined)
+  return prepare($, await lineDir($), onlyShapes(sketch), stripHeight, inked, look).catch(() => undefined)
 }
 
 /** Joins it once it is shared, never while the line is being brought up to date. False when that has to do it instead. */
@@ -142,6 +144,8 @@ async function fetchNew($: EngineInterface, isWanted: () => boolean, onPiece: ()
   const dir = await lineDir($), where = room, line = await call($, 'GET', '/lines/1', undefined, where)
   if (line.status === 404) return // nobody has drawn here yet
   if (line.status !== 200) return line.error ?? 'The line could not be read.'
+  const now = lookOf(line.style)
+  if (now && room === where) setStyle(now) // whoever has the turn may have changed it
   const total = line.pieces.length as number
   let book = await bookOf($, dir), held = (book.before ?? 0) + book.pieces.length
   // Too far behind, or another line altogether: only the newest pieces are worth the wait.
@@ -157,7 +161,7 @@ async function fetchNew($: EngineInterface, isWanted: () => boolean, onPiece: ()
     if (status !== 200 || !pieces.length) return error ?? 'The line could not be read.'
     for (const piece of pieces) {
       if (!isWanted()) return
-      const made = await add($, dir, piece.sketch, piece.stripHeight)
+      const made = await add($, dir, piece.sketch, piece.stripHeight, lookOf(piece.style))
       if (!made.ok) return made.error
       held++
       onPiece()

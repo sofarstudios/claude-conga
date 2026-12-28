@@ -46,7 +46,7 @@ export const config = {
   nameRefused: 'That name is not available. Try another',
   nameLeast: 3,
   /** The button for those waiting in line. */
-  startOwn: 'Start your own line',
+  startOwn: 'Start Your Own Line',
   /** The game bar's button in any line but everyone's, and the two rows it puts in the chat. The link opens the website, which passes the number on. */
   invite: 'Invite Friends',
   invited: { tell: 'Tell your friends to type `/conga {number}` in Claude Code.', link: "Don't have Claude Conga? Share [this link]({link})." },
@@ -88,6 +88,15 @@ export const config = {
   gameBar: { ball: '🪩', idle: 'Claude Conga', updated: 'Claude Conga updated to {version}', start: 'Open', starting: 'Loading', drawing: 'Claude is drawing', someone: '{name} is drawing', nameless: 'Someone', drawn: 'Keep going or share it.', inking: 'Inking', sharing: 'Sharing', unshared: 'Your drawing is not shared yet', yours: 'Your turn, {name}!', leave: 'Leave Line', pass: 'Pass', dev: 'Dev mode' },
   full: { width: 1920, height: 1080 },
   small: { width: 800, height: 450 },
+  /** How long everything takes to move from one step of the start to the next: a ratchet, not a film. The simulator has the same. */
+  goMs: 420,
+  /** The first button of all, and what the bar says while it is there. */
+  playButton: 'Play',
+  playBar: 'Press Play to join the party',
+  /** The button that changes the look of what comes next in the main line, for whoever has the turn. */
+  styleButton: 'Style: {name}',
+  /** The house band. The tracks in `first` play from the first press, until the player changes them. A sound file holds `rounds` times four bars (some computers take no more than 1 MB, which is 3); it is made `aheadMs` before it starts, and the one before goes `crossMs` after that. */
+  music: { bpm: 122, first: ['Beat', 'Congas'], gain: 0.5, rounds: 3, aheadMs: 250, crossMs: 120, on: 'Sound Off', off: 'Sound On', pads: ['#ff4fc3', '#fff04a', '#ff8a1f', '#22b4ff', '#39ff88', '#b06bff'] },
   /** How blurred the drawing above is during a turn, in the picture's own pixels: more hides more. */
   haze: 80,
   /** Written by hand under the strip, until a player's first drawing. The last line is underlined. */
