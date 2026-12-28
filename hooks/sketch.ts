@@ -43,20 +43,19 @@ export function readSketch(text: string, isWhole = true): Item[] {
 }
 
 /** The live sketch, in pencil: see-through where nothing is drawn, faint where it meets the strip, its newest line drawing itself. */
-export function pencil(items: Item[], { width, height, strip, paper }: { width: number; height: number; strip: number; paper: string }) {
-  const grey = '#55565c'
+export function pencil(items: Item[], { width, height, strip, paper, line: grey, fill }: { width: number; height: number; strip: number; paper: string; line: string; fill: number }) {
   const draw = (it: Item): string => {
     const tint = palette[it.colour]
     if (it.kind === 'line') return `<path d="${it.d}" stroke="${grey}" stroke-width="${Math.min(5, it.width)}"/>`
     if (it.kind === 'limb') {
       const w = Math.round((it.width + it.end) / 2)
-      return `<path d="${it.d}" stroke="${grey}" stroke-width="${w + 6}"/><path d="${it.d}" stroke="${paper}" stroke-width="${w}"/><path d="${it.d}" stroke="${tint}" stroke-opacity=".28" stroke-width="${w}"/>`
+      return `<path d="${it.d}" stroke="${grey}" stroke-width="${w + 6}"/><path d="${it.d}" stroke="${paper}" stroke-width="${w}"/><path d="${it.d}" stroke="${tint}" stroke-opacity="${fill}" stroke-width="${w}"/>`
     }
     if (it.kind === 'dots') return it.spots.map(([x, y]: number[]) => `<circle cx="${x}" cy="${y}" r="${it.r}" fill="${tint}" fill-opacity=".45" stroke="${grey}" stroke-width="2.5"/>`).join('')
     const face = (f: string) => it.kind === 'oval'
       ? `<ellipse cx="${it.x}" cy="${it.y}" rx="${it.rx}" ry="${it.ry}" transform="rotate(${(it.tilt * 180) / Math.PI} ${it.x} ${it.y})" ${f}/>`
       : `<path d="${it.d}" ${f}/>`
-    return face(`fill="${paper}"`) + face(`fill="${tint}" fill-opacity=".28" stroke="${grey}" stroke-width="4"`)
+    return face(`fill="${paper}"`) + face(`fill="${tint}" fill-opacity="${fill}" stroke="${grey}" stroke-width="4"`)
   }
   let body = ''
   items.forEach((it, i) => { body += i === items.length - 1 ? `<g class="new">${draw(it)}</g>` : draw(it) })

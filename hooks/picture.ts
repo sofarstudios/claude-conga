@@ -3,6 +3,7 @@ import type { EngineInterface } from 'claude-code'
 import { config } from '../config'
 import { clear, dataDir, lineDir } from './files'
 import { palette, readSketch } from './sketch'
+import { style, styleIn, type Style } from './style'
 
 export type Made = { ok: true; ms: number } | { ok: false; error: string }
 type Files = Record<string, any>
@@ -23,10 +24,10 @@ export async function findChrome($: EngineInterface) {
 }
 
 let count = 0
-async function run($: EngineInterface, job: Record<string, unknown>, sketch: string): Promise<Files> {
+async function run($: EngineInterface, job: Record<string, unknown>, sketch: string, look: Style): Promise<Files> {
   const program = await findChrome($), page = await $.fs.read(`${$.plugin.root}/picture/page.html`)
   // Only known words and numbers get through readSketch, so nothing a sketch holds can run in the page.
-  const given = JSON.stringify({ ...job, SKETCH: readSketch(sketch), STYLE: config.inkStyle, HEX: palette, PAPER: config.blank, small: config.small, haze: config.haze }).replace(/</g, '\\u003c')
+  const given = JSON.stringify({ ...job, SKETCH: readSketch(sketch), STYLE: look.ink, HEX: palette, PAPER: config.blank, GROUND: look.ground, small: config.small, haze: config.haze }).replace(/</g, '\\u003c')
   const dir = `${await dataDir($)}/chrome/${await $.clock.now()}-${++count}`
   try {
     await $.fs.write(`${dir}/page.html`, page.replace('/*GIVEN*/null', () => given))
@@ -49,8 +50,8 @@ async function run($: EngineInterface, job: Record<string, unknown>, sketch: str
 let last: Promise<unknown> = Promise.resolve()
 
 /** Does one job of picture/page.html, and gives back what it made. */
-export function inChrome($: EngineInterface, job: Record<string, unknown>, sketch = ''): Promise<Files> {
-  const mine = last.then(() => run($, job, sketch))
+export function inChrome($: EngineInterface, job: Record<string, unknown>, sketch = '', look = style): Promise<Files> {
+  const mine = last.then(() => run($, job, sketch, look))
   last = mine.catch(() => {})
   return mine
 }
@@ -129,7 +130,7 @@ export async function bookOf($: EngineInterface, dir: string): Promise<Book> {
 /** Inks what someone else is drawing, carrying on from the newest piece here, only to look at: nothing is kept. */
 export async function inkLive($: EngineInterface, dir: string, sketch: string, stripHeight: number): Promise<{ small: string; full: string }> {
   const above = `${dir}/pieces/${String((await bookOf($, dir)).pieces.length).padStart(4, '0')}`
-  const files = await inChrome($, { job: 'draw', name: 'live', stripHeight, above: await bytes($, `${above}.png`), foot: await bytes($, `${above}-foot.png`) }, sketch)
+  const files = await inChrome($, { job: 'draw', name: 'live', stripHeight, above: await bytes($, `${above}.png`), foot: await bytes($, `${above}-foot.png`) }, sketch, styleIn(dir))
   return { small: files['live-small.png'].base64, full: files['live-full.png'].base64 }
 }
 
@@ -143,12 +144,12 @@ export async function prepare($: EngineInterface, dir: string, sketch: string, s
   const top = n ? book.height - stripHeight : 0
   const lastTile = top % H ? await bytes($, `${dir}/tiles/${name(Math.floor(top / H) + 1)}-full.png`) : undefined
   const mine = inked && await $.fs.exists(inked.replace(/[^/]*$/, 'fits.txt')) && { piece: await bytes($, `${inked}-full.png`), foot: await bytes($, `${inked}-foot.png`) }
-  const files = mine ? { [`pieces/${name(n + 1)}.png`]: { base64: mine.piece }, [`pieces/${name(n + 1)}-foot.png`]: { base64: mine.foot }, ...await inChrome($, { job: 'join', top, piece: mine.piece, lastTile }) } : await inChrome($, {
+  const files = mine ? { [`pieces/${name(n + 1)}.png`]: { base64: mine.piece }, [`pieces/${name(n + 1)}-foot.png`]: { base64: mine.foot }, ...await inChrome($, { job: 'join', top, piece: mine.piece, lastTile }, '', styleIn(dir)) } : await inChrome($, {
     job: 'add', top, stripHeight, name: `pieces/${name(n + 1)}`,
     above: n ? await bytes($, `${dir}/pieces/${name(n)}.png`) : undefined,
     foot: n ? await bytes($, `${dir}/pieces/${name(n)}-foot.png`) : undefined,
     lastTile,
-  }, sketch)
+  }, sketch, styleIn(dir))
   return { files: { ...files, [`pieces/${name(n + 1)}.txt`]: sketch }, end: endOf(book), book: { ...book, pieces: [...book.pieces, { top, stripHeight }], height: top + H } }
 }
 

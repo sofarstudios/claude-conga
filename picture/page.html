@@ -3,7 +3,7 @@
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data:">
 <meta charset=utf8><body style="margin:0;overflow:hidden"><canvas id=c width=1920 height=1080 style="display:block"></canvas><script>
 const GIVEN=/*GIVEN*/null
-const {SKETCH,STYLE,HEX,PAPER}=GIVEN
+const {SKETCH,STYLE,HEX,PAPER,GROUND}=GIVEN // PAPER is under the flat colours that are measured, GROUND under what players see
 const W=1920,H=1080,TAU=Math.PI*2
 const first=[...JSON.stringify(SKETCH)].reduce((h,ch)=>(h*31+ch.charCodeAt(0))%2147483646,7)+1;let seed=first;const R=()=>(seed=seed*16807%2147483647)/2147483647
 const tab=Array.from({length:4096},R),noise=t=>{const i=Math.floor(t),f=t-i,s=f*f*(3-2*f);return tab[i&4095]*(1-s)+tab[(i+1)&4095]*s}
@@ -135,12 +135,66 @@ function print(){const A='#ff5a3c',B='#12499b',ink={orange:[.8,0],purple:[.5,.45
   const press=(g,col,dx,dy)=>{g.globalCompositeOperation='source-in';g.fillStyle=col;g.fillRect(0,0,W,H);g.globalCompositeOperation='destination-out';for(let i=0;i<26000;i++){g.globalAlpha=.25+R()*.6;const s=.6+R()*1.7;g.fillRect(R()*W,R()*H,s,s)}g.globalAlpha=1;c.drawImage(g.canvas,dx,dy)}
   c.fillStyle=PAPER;c.fillRect(0,0,W,H);c.globalCompositeOperation='multiply'
   const one=plate(pa,.26,10),two=plate(pb,1.31,10);two.drawImage(line.canvas,0,0);press(one,A,7,5);press(two,B,0,0);c.globalCompositeOperation='source-over';paper(c,0,.12,.001)}
-const inkIn=what=>{shown=what;seed=first;({flat,pen,engraving,print})[STYLE]()}
+// ---------- 4. black light: see-through bodies, tubes of light round them, an aura, and little things in the air
+function blacklight(){
+  // each colour and the one it shifts to across a body
+  const uv={yellow:['#fff04a','#ff9a2e'],orange:['#ff8a1f','#ff2fa0'],red:['#ff3355','#ff2fd0'],pink:['#ff4fc3','#a24dff'],purple:['#a65cff','#38b6ff'],blue:['#22b4ff','#2dffd0'],green:['#39ff88','#d8ff3c'],brown:['#ff6a3a','#c22fff'],tan:['#ffb070','#ff4fb0'],cream:['#fff3a0','#7dffd8'],white:['#e8f4ff','#8fc8ff'],silver:['#8fe3ff','#a88bff'],dark:['#5a4dff','#c03cff']}
+  const OUT=160 // the layers reach this far past the folds, so that no light dies there
+  const layer=(k=1)=>{const e=document.createElement('canvas');e.width=W*k;e.height=(H+2*OUT)*k;const g=e.getContext('2d');g.scale(k,k);g.translate(0,OUT);g.lineJoin=g.lineCap='round';return g}
+  const spread=(g,o,a='')=>{const G=g.createLinearGradient(o.b[0],0,o.b[2],0);G.addColorStop(0,uv[o.col][0]+a);G.addColorStop(1,uv[o.col][1]+a);return G}
+  c.fillStyle=GROUND;c.fillRect(0,0,W,H);c.lineJoin='round'
+  // the aura: lines round the whole figure, each a little further out and fainter
+  const whole=(g,w)=>{g.lineWidth=w;for(const o of shown){if(!o.pts)continue;trace(g,o.pts);g.closePath();g.fill();if(w)g.stroke()}}
+  const far=['#ff3fbf','#a04dff','#3b8cff','#22e0ff','#39ff9a','#f4ff4a']
+  for(let i=5;i>=0;i--){const g=layer(.5),d=24+i*30+i*i*3;g.fillStyle=g.strokeStyle=far[i];whole(g,d*2);g.globalCompositeOperation='destination-out';whole(g,d*2-6);c.globalAlpha=.62-.09*i;c.drawImage(g.canvas,0,-OUT,W,H+2*OUT)}
+  c.globalAlpha=1
+  { // the figure stands in its own light
+    const g=layer(.25);for(const o of shown)if(o.pts){g.fillStyle=spread(g,o);trace(g,o.pts);g.closePath();g.fill()}
+    c.globalCompositeOperation='lighter';c.globalAlpha=.55;c.filter='blur(46px)';c.drawImage(g.canvas,0,-OUT,W,H+2*OUT);c.filter='none';c.globalAlpha=1;c.globalCompositeOperation='source-over'}
+  const tubes=layer(),hot=layer()
+  { // little things hanging in the air, only where it is empty, and clear of the folds
+    const trinkets={
+      sparkle:'M0-1Q.1-.1 1 0Q.1.1 0 1Q-.1.1-1 0Q-.1-.1 0-1Z',
+      crystal:'M0-1.2L.42-.6L.42.7L0 1.1L-.42.7L-.42-.6ZM-.42-.6L0-.35L.42-.6M0-.35L0 1.1',
+      gem:'M-.55-.6L.55-.6L1-.1L0 .95L-1-.1ZM-1-.1L1-.1M-.55-.6L-.3-.1L0 .95L.3-.1L.55-.6',
+      heart:'M0 .9C-1.5-.1-.8-1.1 0-.4C.8-1.1 1.5-.1 0 .9Z',
+      skull:'M-.45.45C-1.15.1-.95-1 0-1C.95-1 1.15.1.45.45L.45.9L-.45.9ZM-.55-.1A.22.24 0 1 0-.11-.1A.22.24 0 1 0-.55-.1ZM.11-.1A.22.24 0 1 0 .55-.1A.22.24 0 1 0 .11-.1ZM0 .18L-.1.38L.1.38ZM-.15.62L-.15.9M.15.62L.15.9',
+      window:'M-.65 1L-.65-.2Q-.6-.9 0-1.25Q.6-.9.65-.2L.65 1ZM0 1L0-.3M-.65-.1Q-.3-.2 0-.6Q.3-.2.65-.1M-.65.45L.65.45',
+      moon:'M.4 -.95A1 1 0 1 0 .4 .95A.72 .95 0 0 1 .4 -.95Z',
+      candle:'M-.28 1L-.28-.1L.28-.1L.28 1ZM0-.1L0-.3M0-.3C-.4-.55 0-.8 0-1.2C.1-.8.4-.55 0-.3Z',
+      eye:'M-1.1 0Q0-1 1.1 0Q0 1-1.1 0ZM-.36 0A.36.36 0 1 0 .36 0A.36.36 0 1 0-.36 0ZM0-.75L0-1.1M-.6-.6L-.8-.9M.6-.6L.8-.9'}
+    const m=layer(.125);m.fillStyle=m.strokeStyle='#000';whole(m,130);for(const o of shown)if(!o.pts){m.lineWidth=130;trace(m,o.mid);m.stroke()}
+    const full=m.getImageData(0,OUT/8,W/8,H/8).data,put=[],kinds=Object.keys(trinkets).filter(k=>k!=='sparkle'),lights=['pink','blue','yellow','green','purple','orange'];seed=first
+    for(let i=kinds.length;i>1;i--){const j=R()*i|0;[kinds[i-1],kinds[j]]=[kinds[j],kinds[i-1]]}
+    for(let go=0;go<900&&put.length<14;go++){
+      const isBig=put.length<5,x=70+R()*(W-140),y=190+R()*(H-380);if(full[((y/8|0)*(W/8)+(x/8|0))*4+3]||put.some(p=>Math.hypot(p[0]-x,p[1]-y)<(isBig?270:120)))continue
+      put.push([x,y]);const size=isBig?34+R()*16:7+R()*9,turn=(R()-.5)*(isBig?.5:.2),d=trinkets[isBig?kinds[put.length-1]:'sparkle'],col=uv[lights[R()*6|0]][0],u=Math.cos(turn)*size,v=Math.sin(turn)*size
+      for(const part of d.match(/M[^M]*/g)){el.setAttribute('d',part);const n=el.getTotalLength(),k=Math.max(6,Math.ceil(n*size/5)),line=Array.from({length:k+1},(_,i)=>{const q=el.getPointAtLength(n*i/k);return[x+q.x*u-q.y*v,y+q.x*v+q.y*u]})
+        const at=seed;nib(tubes,line,isBig?4.2:3,{shake:1.2,vary:.3,taper:0,colour:col});seed=at;nib(hot,line,1.5,{shake:1.2,vary:.3,taper:0,colour:'#fff'})}}}
+  for(const o of shown){seed=o.seed
+    if(!o.pts){const at=seed;nib(tubes,o.mid,Math.max(7,o.width),{shake:2,vary:.3,colour:uv[o.col][0]});seed=at;nib(hot,o.mid,Math.max(2.4,o.width*.3),{shake:2,vary:.3,colour:'#fff'});continue}
+    const small=Math.min(o.rx,o.ry)<34,at=seed
+    c.globalAlpha=.6;fill(c,o.pts,GROUND);c.globalAlpha=1 // it dims what is behind but never hides it
+    clipTo(c,o.pts,()=>{c.globalCompositeOperation='lighter';c.globalAlpha=o.rx*o.ry>60000?.26:.42;fill(c,o.pts,spread(c,o));c.globalAlpha=1
+      // lines of force: a limb's run along it, a body's nest inside its edge
+      if(!small){
+        if(o.kind==='limb'){for(const s of[-.6,-.2,.2,.6])nib(c,o.mid.map((p,i)=>[p[0]+o.n[i][0]*o.ws[i]/2*s,p[1]+o.n[i][1]*o.ws[i]/2*s]),2.6,{shake:2.5,taper:0,colour:uv[o.col][1]+'c0'})}
+        else for(let i=1;i<=5;i++){const f=1-i*.13,p=o.pts.map(q=>[o.cx+(q[0]-o.cx)*f,o.cy+(q[1]-o.cy)*f]);nib(c,p.concat([p[0]]),2.4,{shake:2.5,taper:0,colour:uv[o.col][i%2]+['','a0','80','60','44','2c'][i]})}}
+      if(o.tex)texture(o,p=>nib(c,p,4,{shake:2,taper:0,colour:uv[o.col][0]+'c0'}),(x,y,r)=>spot(c,x,y,r,uv[o.col][0]+'c0'))})
+    c.globalCompositeOperation='source-over'
+    // light behind a body shows through it, faintly
+    for(const g of[tubes,hot])clipTo(g,o.pts,()=>{g.globalCompositeOperation='destination-out';g.globalAlpha=.72;g.fillRect(0,-OUT,W,H+2*OUT)})
+    for(const g of[tubes,hot]){g.globalCompositeOperation='source-over';g.globalAlpha=1}
+    const edge=o.pts.concat(o.pts.slice(0,3))
+    seed=at;for(const g of[tubes]){g.save();for(const[x,y,r]of o.gaps){g.beginPath();g.rect(0,-OUT,W,H+2*OUT);g.arc(x,y,r,0,TAU);g.clip('evenodd')}nib(g,edge,small?5.5:9,{shake:2,vary:.3,taper:0,colour:uv[o.col][0]});seed=at;hot.save();for(const[x,y,r]of o.gaps){hot.beginPath();hot.rect(0,-OUT,W,H+2*OUT);hot.arc(x,y,r,0,TAU);hot.clip('evenodd')}nib(hot,edge,small?2:3.2,{shake:2,vary:.3,taper:0,colour:'#fff'});hot.restore();g.restore()}}
+  c.globalCompositeOperation='lighter';for(const[b,a]of[[22,.9],[7,.7]]){c.filter='blur('+b+'px)';c.globalAlpha=a;c.drawImage(tubes.canvas,0,-OUT)}
+  c.filter='none';c.globalAlpha=1;c.globalCompositeOperation='source-over';c.drawImage(tubes.canvas,0,-OUT);c.globalAlpha=.9;c.drawImage(hot.canvas,0,-OUT);c.globalAlpha=1}
+const inkIn=what=>{shown=what;seed=first;({pen,engraving,print,blacklight})[STYLE]()}
 </script>
 <script>
 // ---------- pictures as rows of red, green and blue
 const pixels=(g,w=W,h=H)=>{const d=g.getImageData(0,0,w,h).data,rgb=new Uint8Array(w*h*3);for(let i=0,o=0;i<d.length;i+=4){rgb[o++]=d[i];rgb[o++]=d[i+1];rgb[o++]=d[i+2]}return{w,h,rgb}}
-const sheet=(w=W,h=H)=>{const k=document.createElement('canvas');k.width=w;k.height=h;const g=k.getContext('2d',{willReadFrequently:true});g.fillStyle=PAPER;g.fillRect(0,0,w,h);return g}
+const sheet=(w=W,h=H)=>{const k=document.createElement('canvas');k.width=w;k.height=h;const g=k.getContext('2d',{willReadFrequently:true});g.fillStyle=GROUND;g.fillRect(0,0,w,h);return g}
 // Asked for before the page has loaded, so that Chrome waits for them.
 const given=Object.fromEntries(['above','foot','strip','plain','piece','lastTile','picture'].filter(k=>GIVEN[k]).map(k=>{const i=new Image();i.src='data:image/png;base64,'+GIVEN[k];return[k,i]}))
 const load=k=>{const i=given[k],g=sheet(i.naturalWidth,i.naturalHeight);g.drawImage(i,0,0);return pixels(g,i.naturalWidth,i.naturalHeight)}
@@ -177,6 +231,7 @@ const bytes=(...parts)=>{const o=new Uint8Array(parts.reduce((n,x)=>n+x.length,0
 const four=n=>[n>>>24,n>>>16&255,n>>>8&255,n&255],chunk=(type,data)=>{const body=bytes([...type].map(ch=>ch.charCodeAt(0)),data);return bytes(four(data.length),body,four(crc(body)))}
 const squeeze=async b=>new Uint8Array(await new Response(new Blob([b]).stream().pipeThrough(new CompressionStream('deflate'))).arrayBuffer())
 async function png({w,h,rgb},colours=128){
+  if(STYLE==='blacklight'){colours=256;rgb=rgb.map((v,i)=>Math.min(255,v+((i/3|0)+((i/3/w|0)&1)*2)%4)&252)} // glows have far too many colours to weigh up, and would show as steps: a fine grain hides those
   const pal=palette(rgb,colours),memo=new Map(),raw=new Uint8Array((w+1)*h)
   for(let y=0;y<h;y++)for(let x=0;x<w;x++){
     const i=(y*w+x)*3,k=(rgb[i]<<16)|(rgb[i+1]<<8)|rgb[i+2];let n=memo.get(k)
@@ -357,8 +412,8 @@ function hazy(art,tall){
 const jobs={
   /** A new turn: the bottom of the piece above, as it looks and in flat colours, and a bare canvas that begins with it. */
   async start({stripHeight:tall}){
-    FOLD=tall;shown=items;if(!given.above)SKETCH.length?inkIn(items):flat() // the first of its line begins on plain paper, like the rest of any page
-    const above=given.above?load('above'):pixels(c),strip=crop(above,H-tall,tall),bare=pixels(sheet())
+    FOLD=tall;shown=items;if(!given.above&&SKETCH.length)inkIn(items) // the first of its line begins on the bare ground, like the rest of any page
+    const above=given.above?load('above'):SKETCH.length?pixels(c):pixels(sheet()),strip=crop(above,H-tall,tall),bare=pixels(sheet())
     flat();const plain=crop(pixels(c),H-tall,tall);bare.rgb.set(strip.rgb)
     return{...(given.above||SKETCH.length)&&{'above.webp':hazy(above,tall)},'strip.png':await png(strip),'strip-plain.png':await png(plain),...await both('v0',bare),'edges.txt':handoffs(plain).map((p,i)=>`${i+1}. ${inWords(p,tall)}`).join('\n')}},
   /** A version of the piece being drawn. */

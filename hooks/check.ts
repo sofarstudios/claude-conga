@@ -2,6 +2,7 @@
 import type { EngineInterface } from 'claude-code'
 import { config } from '../config'
 import { clear, dataDir } from './files'
+import { style } from './style'
 import { inChrome, ink, join, start, type Made } from './picture'
 
 export async function check($: EngineInterface): Promise<string> {
@@ -23,7 +24,7 @@ export async function check($: EngineInterface): Promise<string> {
     const line = JSON.parse(await $.fs.read(`${data}/line.json`)), height = config.full.height * 2 - tall
     if (line.pieces.length !== 2 || line.height !== height) throw new Error(`The line came out ${line.height}px tall with ${line.pieces.length} pieces, not ${height}px with 2.`)
     // The first tile ends with the start of the second piece; the second holds the rest, then bare paper.
-    const [end] = await look(`${data}/tiles/0002-full.png`, [[1500, 1000]]), paper = [1, 3, 5].map(i => parseInt(config.blank.slice(i, i + 2), 16))
+    const [end] = await look(`${data}/tiles/0002-full.png`, [[1500, 1000]]), paper = [1, 3, 5].map(i => parseInt(style.ground.slice(i, i + 2), 16))
     if (end!.some((v, i) => v !== paper[i])) throw new Error(`Below the last piece is not bare paper: ${end}`)
 
     // Several strokes on one line stay apart, and a thick one keeps its colour.

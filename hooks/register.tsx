@@ -5,6 +5,7 @@ import { config } from '../config'
 import { BANDS, clubButton, clubField, clubHead, clubLayout, clubTag, clubWords, NAME_FIT } from './club'
 import { handNote, hazeRows, hazeSvg, tileBox, tilesToLoad, type Cell, type Tile } from './layout'
 import { pencil, readSketch, type Item } from './sketch'
+import { style } from './style'
 import { draw, type Attached } from './draw'
 import { clear, dataDir, isWorkingCopy, lineDir } from './files'
 import { inkLive, join, start, startFrom, type Made, type Ready } from './picture'
@@ -68,7 +69,7 @@ function pencilled($: EngineInterface, e: any, { items, ink, strip, top }: { ite
   const height = Math.round(frame.rows * cell.height), width = Math.round((height * 16) / 9)
   return (
     <Box key="sketch" position="absolute" top={top} left={frame.left} width={frame.columns} height={frame.rows} justifyContent="center">
-      <Svg source={pencil(items, { width, height, strip, paper: config.blank })} alt="The drawing so far" width={width} height={height} />
+      <Svg source={pencil(items, { width, height, strip, paper: style.ground, ...style.pencil })} alt="The drawing so far" width={width} height={height} />
     </Box>
   )
 }
@@ -599,7 +600,7 @@ async function shareOut($: EngineInterface, mine: Turn): Promise<Made> {
 async function show($: EngineInterface) {
   // Opening a pane that is already open only renames it, so close it first.
   await $.ui.close({ id: PANE }).catch(() => {})
-  return $.ui.open({ id: PANE, title: config.name, backgroundColor: config.background })
+  return $.ui.open({ id: PANE, title: config.name, backgroundColor: style.ground })
 }
 
 /** What /conga does, and the game bar's Start: the panel opens on the turn under way, or on the start screen. */
@@ -789,7 +790,7 @@ async function nextUp($: EngineInterface, pictureWidthPx: number) {
   const stripHeight = stripFor(pictureWidthPx)
   const page = await $.fs.stat(`${$.plugin.root}/picture/page.html`).catch(() => undefined)
   return {
-    from, stripHeight, key: [from, newest?.mtimeMs, stripHeight, config.inkStyle, page?.mtimeMs].join(' '),
+    from, stripHeight, key: [from, newest?.mtimeMs, stripHeight, style.ink, page?.mtimeMs].join(' '),
     readyDir: `${await dataDir($)}/ahead/${from?.replace(/\W/g, '-') ?? 'starter'}-${stripHeight}`,
   }
 }
@@ -1126,7 +1127,7 @@ export const register: Register = on => {
         const height = Math.round(frame.rows * cell.height), width = Math.round((height * 16) / 9)
         return (
           <Box key="sketch" position="absolute" top={0} left={0} width={frame.columns} height={frame.rows} justifyContent="center">
-            <Svg source={pencil(readSketch(sketch.text, false), { width, height, strip: mine.stripHeight, paper: config.blank })} alt="Claude's sketch so far" width={width} height={height} />
+            <Svg source={pencil(readSketch(sketch.text, false), { width, height, strip: mine.stripHeight, paper: style.ground, ...style.pencil })} alt="Claude's sketch so far" width={width} height={height} />
           </Box>
         )
       })()
@@ -1137,12 +1138,12 @@ export const register: Register = on => {
         const width = Math.round(Math.min(e.props.bodyColumns * cell.width, (space * 600) / 290) * 0.75)
         return (
           <Box key="hint" position="absolute" top={mine.isFirst ? Math.max(0, Math.floor((frame.rows - (width * 290) / 600 / cell.height) / 2)) : top} left={0} width="100%" justifyContent="center">
-            <Svg source={handNote(words, width, !mine.isFirst)} alt={words.join(' ')} width={width} height={Math.round((width * 290) / 600)} />
+            <Svg source={handNote(words, width, style.note, !mine.isFirst)} alt={words.join(' ')} width={width} height={Math.round((width * 290) / 600)} />
           </Box>
         )
       })()
       return (
-        <Box flexDirection="column" width="100%" minHeight={e.props.scroll.bodyRows} backgroundColor={config.background}>
+        <Box flexDirection="column" width="100%" minHeight={e.props.scroll.bodyRows} backgroundColor={style.ground}>
           {e.surface === 'desktop' && measure($, e)}
           {above && <Box key="above" width="100%" height={above.shown} flexShrink={0} overflow="hidden">{hazed($, e, above, above.shown - above.whole, frame, cell)}</Box>}
           <Box width="100%" height={frame.rows} flexShrink={0} overflow="hidden">
@@ -1162,7 +1163,7 @@ export const register: Register = on => {
       const above = await hazeOf($, e, finished, frame)
       const png = (await $.fs.read(`${finished.dir}/v${finished.shown}-small.png`, { as: 'bytes' })).base64
       return (
-        <Box flexDirection="column" width="100%" minHeight={e.props.scroll.bodyRows} backgroundColor={config.background}>
+        <Box flexDirection="column" width="100%" minHeight={e.props.scroll.bodyRows} backgroundColor={style.ground}>
           {e.surface === 'desktop' && measure($, e)}
           {above && <Box key="above" width="100%" height={above.shown} flexShrink={0} overflow="hidden">{hazed($, e, above, above.shown - above.whole, frame, cell)}</Box>}
           <Box width="100%" height={frame.rows} flexShrink={0} overflow="hidden">
@@ -1319,10 +1320,10 @@ export const register: Register = on => {
     })
 
     return (
-      <Box flexDirection="column" width="100%" minHeight={e.props.scroll.bodyRows} backgroundColor={config.background}>
+      <Box flexDirection="column" width="100%" minHeight={e.props.scroll.bodyRows} backgroundColor={style.ground}>
         {e.surface === 'desktop' && measure($, e)}
         {tiles.map((tile, i) => (
-          <Box key={`tile-${i}`} width="100%" height={rowsOf(i)} flexShrink={0} overflow="hidden" backgroundColor={config.background}>
+          <Box key={`tile-${i}`} width="100%" height={rowsOf(i)} flexShrink={0} overflow="hidden" backgroundColor={style.ground}>
             {pixels.has(tile.id) && (
               <Box position="absolute" top={0} left={frame.left} width={frame.columns} height={frame.rows}>
                 <Image source={{ png: pixels.get(tile.id)! }} columns={frame.columns} rows={frame.rows} alt={`Part ${i + 1} of the conga line`} />
@@ -1333,7 +1334,7 @@ export const register: Register = on => {
         {total > drawn && <Box key="room-below" width="100%" height={total - drawn} flexShrink={0} />}
         {under && pencilled($, e, under, frame, cell)}
         {!!slide && (
-          <Box key="cover" position="absolute" top={0} left={0} width="100%" height={bodyRows} overflow="hidden" flexDirection="column" backgroundColor={config.background}>
+          <Box key="cover" position="absolute" top={0} left={0} width="100%" height={bodyRows} overflow="hidden" flexDirection="column" backgroundColor={style.ground}>
             <Client key="slide" module="./slide.tsx" props={{ from: above?.shown ?? 0, rows: slide, ms: config.slideMs }} />
             <Box width="100%" height={drawn - newest} flexShrink={0}>
               {tiles.map((tile, i) => pixels.has(tile.id) && (
@@ -1347,7 +1348,7 @@ export const register: Register = on => {
             </Box>
           </Box>
         )}
-        {!tiles.length && <Text color={config.ink}>Nothing drawn yet.</Text>}
+        {!tiles.length && <Text color={style.note}>Nothing drawn yet.</Text>}
       </Box>
     )
   })

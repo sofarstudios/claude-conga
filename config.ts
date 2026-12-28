@@ -71,8 +71,6 @@ export const config = {
   small: { width: 800, height: 450 },
   /** How blurred the drawing above is during a turn, in the picture's own pixels: more hides more. */
   haze: 80,
-  /** The pane's own background, the same as an undrawn canvas. */
-  background: '#f1e9d8',
   /** Written by hand under the strip, until a player's first drawing. The last line is underlined. */
   firstTime: ['Continue this drawing.', 'Describe what comes next in the', 'Claude Code prompt.'],
   /** The same, for whoever is first in a line: there is nothing to carry on from. */
@@ -86,7 +84,7 @@ export const config = {
   imageBudgetBytes: 2_000_000,
   /** The strip, in pixels as seen in the side pane; scaled up to match on the full-size art. */
   stripHeight: 40,
-  /** What an undrawn canvas looks like. */
+  /** What a sketch in flat colours lies on, for measuring only: far from every colour Claude draws in. What players see is in hooks/style.ts. */
   blank: '#f1e9d8',
   /** A whole turn, Claude's drawing included. The clock never waits, except in dev mode. */
   turnMs: 3 * 60_000,
@@ -100,8 +98,8 @@ export const config = {
   maxTokens: 32_000,
   /** Claude is stopped after this long and what it has written so far is drawn. With the photograph, about a minute in all. */
   drawMs: 55_000,
-  /** Claude draws in shorthand that shows as it is written, then this ink goes over it: 'pen', 'engraving' or 'print'. */
-  inkStyle: 'pen',
+  /** Which look each room has, by its name in hooks/style.ts. Claude draws in the same shorthand for all of them. */
+  styles: { rooms: { 'CONGA-0': 'blackLight' }, others: 'classic' as const },
   /** The length asked for. Sonnet writes about 170 characters a second. */
   sketchCharacters: 3200,
   /** Also tell Claude, in numbers, where each shape crosses the strip. */

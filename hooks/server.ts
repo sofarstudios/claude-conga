@@ -5,6 +5,7 @@ import { config } from '../config'
 import { clear, dataDir, isWorkingCopy, lineDir, setLine } from './files'
 import { add, addReady, bookOf, prepare, type Ready } from './picture'
 import { readSketch } from './sketch'
+import { setStyle, styleOf } from './style'
 
 /** The line everyone is in until they go to another. */
 export const EVERYONE = 'CONGA-0'
@@ -28,8 +29,10 @@ export async function filedAs($: EngineInterface) {
 /** Goes to a line. Each keeps its pictures apart from the others, and from what was drawn alone. */
 export async function enter($: EngineInterface, name: string) {
   room = name
-  const at = await filedAs($)
-  if (at) setLine(`${await dataDir($)}/rooms/${at.replace(/^\w+:\/\//, '').replace(/[^\w.-]/g, '-')}/${name}`)
+  const at = await filedAs($), look = styleOf(name)
+  if (!at) return
+  setStyle(look)
+  setLine(`${await dataDir($)}/rooms/${at.replace(/^\w+:\/\//, '').replace(/[^\w.-]/g, '-')}/${name}${look.folder}`)
 }
 
 /** What players see of a line's name: only ever its number. */
