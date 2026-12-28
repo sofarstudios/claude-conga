@@ -52,7 +52,8 @@ export const config = {
   nameNoMs: 2500,
   nameRefused: 'That name is not available. Try another',
   nameLeast: 3,
-  /** The button for those waiting in line. */
+  /** The big button for those waiting in line. */
+  startOwn: 'Start Your Own Line',
   /** The game bar's button in any line but everyone's, and the two rows it puts in the chat. The link opens the website, which passes the number on. */
   invite: 'Invite Friends',
   /** Next to it, also in private lines only: it says how to change the line's look. */
@@ -68,7 +69,7 @@ export const config = {
   /** When a drawing was shared, but the line could not be fetched to show it in. */
   notShown: 'Your drawing is shared, but the line could not be shown just now',
   /** When a drawing is sent too late: the turn is over, and the next person may be drawing. */
-  tooLate: 'The line has moved on. Get in line again to draw the next piece.',
+  tooLate: 'The line has moved on. Press Play to draw again',
   /** How long news stays in the game bar. */
   newsMs: 6000,
   /** The button when others were ahead and it is this player's turn. */

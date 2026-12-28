@@ -34,6 +34,7 @@ export function nightLayout(width: number, height: number) {
   return {
     at, u,
     play: { ...button, top: playTop },
+    own: { width: Math.round(Math.min(320 * c, width * 0.88)), height: Math.round(64 * c), top: playTop - 10 * c }, // in the lobby, where Start comes later: the biggest button there is
     who: { top: playTop - button.height - gap - headHigh, gap },
     line: { top: 176 * u + spare * 0.12, width, height: Math.round(300 * u) }, // in the lobby: where they are in line, between the ball and the button
     head: { width: button.width, height: headHigh },
