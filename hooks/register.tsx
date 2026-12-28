@@ -105,6 +105,8 @@ type Turn = {
   alarm: number
   waiting: { prompt: string; images: Attached[] }[]
   /** The first of its line, on bare paper. */
+  /** It followed the line on show, not the start screen. */
+  isAfterLine?: boolean
   isFirst?: boolean
   /** The look it is drawn in, if the server says. */
   look?: Style
@@ -126,7 +128,7 @@ let waiting: { isElsewhere?: boolean; isQueued?: boolean; ahead?: number; by?: s
 /** What is kept of a turn on the server, so that it can be picked up again after the app was closed. */
 type Held = { seenAt?: number; ticket: string; room: string; at: string; dir?: string; stripHeight?: number; endsAt?: number; shown?: number; tries?: number; drawn?: string; isFirst?: boolean }
 /** The piece just submitted, on show until the next turn. `unsent` is its turn until the server has the drawing: should that fail, it can be sent again. */
-let finished: { dir: string; stripHeight: number; shown: number; isJoining: boolean; error?: string; unsent?: Turn } | undefined
+let finished: { dir: string; stripHeight: number; shown: number; isJoining: boolean; isAfterLine?: boolean; error?: string; unsent?: Turn } | undefined
 /** Set when a piece was just shared: the view starts at the newest piece. */
 let landing = false
 let isLanding = false
@@ -145,11 +147,13 @@ async function hazeOf($: EngineInterface, e: any, { dir, stripHeight }: { dir: s
   const webp = await $.fs.read(`${dir}/above.webp`, { as: 'bytes' }).then(f => f.base64, () => '')
   return webp ? { webp, ...rows } : undefined
 }
-function hazed($: EngineInterface, e: any, { webp, whole, shown }: Haze, top: number, frame: { rows: number; columns: number; left: number }, cell: Cell, clearMs = 0) {
+/** After the line, where the panel was full of something else, what is out of focus dissolves into view as one: it would come in bits. The page itself is there at once. */
+const comes = (source: string, isAfterLine = false) => (isAfterLine ? fading(source, 'in') : source)
+function hazed($: EngineInterface, e: any, { webp, whole, shown }: Haze, top: number, frame: { rows: number; columns: number; left: number }, cell: Cell, clearMs = 0, isAfterLine = false) {
   const { Box, Svg } = $.ui.resolve(e), height = Math.round(whole * cell.height), width = Math.round((frame.rows * cell.height * 16) / 9)
   return (
     <Box key="haze" position="absolute" top={top} left={frame.left} width={frame.columns} height={whole} justifyContent="center">
-      <Svg source={hazeSvg(webp, width, height, shown * cell.height, clearMs)} alt="The drawing above, too blurred to make out" width={width} height={height} />
+      <Svg source={comes(hazeSvg(webp, width, height, shown * cell.height, clearMs), isAfterLine)} alt="The drawing above, too blurred to make out" width={width} height={height} />
     </Box>
   )
 }
@@ -170,6 +174,8 @@ let hasPlayed = false
 /** The music belongs to the disco room, from the first press on: over a drawing it is quiet. */
 let isParty = false
 let isInRoom = false
+/** They came to the lobby from the line, so the room dissolves into view as one. */
+let isRoomNew = false
 let isDeckOpen = false
 
 function leaveNight() {
@@ -196,14 +202,14 @@ async function nightLayers($: EngineInterface, e: any, step: Step, names: Layer[
   return names.map(name => {
     const file = name === 'ball' && step > 0 ? 'turning' : name, to = at(name, step), key = `${JSON.stringify(to)} ${size} ${file}`, was = layers[name]
     if (was?.key !== key && pictures[file]) layers[name] = { key, to, size, source: layerSvg(pictures[file], to, was?.size === size && !isStill && JSON.stringify(was.to) !== JSON.stringify(to) ? was.to : undefined, width, height) }
-    const source = layers[name]?.source
+    const source = layers[name] && comes(layers[name]!.source, isRoomNew && step === 2)
     return source && <Box key={`layer-${name}`} position="absolute" top={0} left={0}><Svg source={source} alt={name === 'name-1' ? 'Claude' : name === 'name-2' ? 'Conga' : ' '} width={width} height={height} /></Box>
   })
 }
 /** The room out of focus, as far down as the drawing above is shown. */
-async function roomBlur($: EngineInterface, e: any, rows: number, cell: Cell, way: 'still' | 'out', top = 0, ms?: number) {
+async function roomBlur($: EngineInterface, e: any, rows: number, cell: Cell, way: 'still' | 'out', top = 0, ms?: number, isAfterLine = false) {
   const { Box, Svg } = $.ui.resolve(e), { blur } = await readArt($), width = Math.round(e.props.bodyColumns * cell.width), height = Math.round(e.props.scroll.bodyRows * cell.height)
-  return blur && <Box key="room-blur" position="absolute" top={top} left={0} width="100%" height={rows} overflow="hidden"><Svg source={blurSvg(blur, width, height, way, ms)} alt=" " width={width} height={height} /></Box>
+  return blur && <Box key="room-blur" position="absolute" top={top} left={0} width="100%" height={rows} overflow="hidden"><Svg source={comes(blurSvg(blur, width, height, way, ms), isAfterLine)} alt=" " width={width} height={height} /></Box>
 }
 
 /** The sound button in the disco room's lower corner, with the DJ's deck behind it. Over a drawing there is nothing. */
@@ -253,6 +259,7 @@ async function watch($: EngineInterface, surface: string) {
   const isOn = () => isLineShown && !turn && !waiting && !isStarting && (surface !== 'desktop' || isUp)
   let quiet = 0
   const look = async () => {
+    if (isLineShown && isStarting) return void $.clock.after(config.askMs, () => void look()) // they pressed Get In Line: what is on show stays as it is until there is something else to show
     if (!isOn()) { // the next time the line is drawn, this starts again
       isWatching = false
       if (live) $.ui.invalidate('ui.render') // the bar may still say that someone is drawing
@@ -556,6 +563,7 @@ async function askTurn($: EngineInterface, mine: NonNullable<typeof waiting>): P
     mine.by = said.by || undefined
     if (finished) { // asked for from the finished drawing: now there is something to wait for, so the start screen shows it
       finished = undefined
+      isRoomNew = true
       void update($, isAtLine, () => false)
       $.clock.after(100, () => { void $.ui.scroll({ to: 'start', in: PANE }).catch(() => {}) })
     }
@@ -613,7 +621,7 @@ async function askAgain($: EngineInterface, mine: NonNullable<typeof waiting>) {
 
 function leaveLine($: EngineInterface) {
   const mine = waiting
-  hasPlayed = false // back to Play
+  hasPlayed = isRoomNew = false // back to Play
   waiting = undefined
   if (mine?.offer) letGo($, mine.offer.ticket)
   else if (mine) void call($, 'DELETE', '/turns')
@@ -632,7 +640,6 @@ async function takeTurn($: EngineInterface, mine: NonNullable<typeof waiting>) {
   await keepHeld($, turn!)
 }
 
-/** Says in the chat how friends can come: a row with the command, then one with the link, which is copied too. A row's id holds all it needs, so it can be drawn again after a reload. */
 /** /conga style: the whole line is shown in another look, by everyone in it. A page under way keeps its own until it is shared. */
 async function changeStyle($: EngineInterface, said: string) {
   const { how, main, done } = config.command.style, word = said.trim().replace(/\s+/g, '-').replace(/^blacklight$/, 'black-light')
@@ -646,6 +653,7 @@ async function changeStyle($: EngineInterface, said: string) {
   return done.replace('{number}', numberOf(room)).replace('{name}', to.name)
 }
 
+/** Says in the chat how friends can come: a row with the command, then one with the link, which is copied too. A row's id holds all it needs, so it can be drawn again after a reload. */
 async function invite($: EngineInterface, surface: string, to: string) {
   const link = linkTo(await server($), to)
   const { isCopied } = await $.ui.copy({ text: link, surface } as any).catch(() => ({ isCopied: false }))
@@ -715,7 +723,7 @@ let joining: Promise<unknown> = Promise.resolve()
 /** Locks the latest version and joins it to the conga line. */
 async function submit($: EngineInterface, mine: Turn) {
   if (turn !== mine || !mine.shown) return
-  const done = { dir: mine.dir, stripHeight: mine.stripHeight, shown: mine.shown, isJoining: true, error: undefined as string | undefined, unsent: mine.ticket ? mine : undefined }
+  const done = { dir: mine.dir, stripHeight: mine.stripHeight, shown: mine.shown, isJoining: true, isAfterLine: mine.isAfterLine, error: undefined as string | undefined, unsent: mine.ticket ? mine : undefined }
   finished = done
   endTurn($)
   await send($, mine, done)
@@ -1037,6 +1045,8 @@ async function startTurn($: EngineInterface, pictureWidthPx: number) {
 function open($: EngineInterface, mine: Turn, ms: number) {
   turn?.stop?.abort()
   turn = mine
+  isRoomNew = false
+  mine.isAfterLine = !!finished
   finished = undefined
   void update($, isAtLine, () => false)
   $.clock.after(100, () => { void $.ui.scroll({ to: 'start', in: PANE }).catch(() => {}) }) // the pane may still be at the conga line's end
@@ -1356,7 +1366,7 @@ export const register: Register = on => {
     if (turn) {
       const mine = turn, above = await hazeOf($, e, mine, frame), look = mine.look ?? style
       leaveNight()
-      const blur = above && await roomBlur($, e, above.shown, cell, 'still')
+      const blur = above && await roomBlur($, e, above.shown, cell, 'still', 0, 0, mine.isAfterLine)
       // While Claude sketches: the bare strip, with the pencil lines so far laid over it.
       const sketch = mine.isDrawing && e.surface === 'desktop' ? mine.sketch : undefined
       const png = (await $.fs.read(`${mine.dir}/v${sketch ? 0 : mine.shown}-${size}.png`, { as: 'bytes' })).base64
@@ -1384,7 +1394,7 @@ export const register: Register = on => {
         <Box flexDirection="column" width="100%" height={Math.max(e.props.scroll.bodyRows, (above?.shown ?? 0) + frame.rows)} overflow="hidden" backgroundColor={blur ? config.startScreen.background : look.ground}>
           {e.surface === 'desktop' && measure($, e)}
           {blur}
-          {above && <Box key="above" width="100%" height={above.shown} flexShrink={0} overflow="hidden">{hazed($, e, above, above.shown - above.whole, frame, cell)}</Box>}
+          {above && <Box key="above" width="100%" height={above.shown} flexShrink={0} overflow="hidden">{hazed($, e, above, above.shown - above.whole, frame, cell, 0, mine.isAfterLine)}</Box>}
           <Box key="page" width="100%" height={frame.rows} flexShrink={0} overflow="hidden" backgroundColor={look.ground}>
             <Box position="absolute" top={0} left={frame.left} width={frame.columns} height={frame.rows}>
               <Image source={{ png }} columns={frame.columns} rows={frame.rows} alt="Your piece so far" />
@@ -1406,8 +1416,8 @@ export const register: Register = on => {
       return (
         <Box flexDirection="column" width="100%" height={Math.max(e.props.scroll.bodyRows, (above?.shown ?? 0) + frame.rows)} overflow="hidden" backgroundColor={style.ground}>
           {e.surface === 'desktop' && measure($, e)}
-          {above && await roomBlur($, e, above.shown, cell, 'still')}
-          {above && <Box key="above" width="100%" height={above.shown} flexShrink={0} overflow="hidden">{hazed($, e, above, above.shown - above.whole, frame, cell)}</Box>}
+          {above && await roomBlur($, e, above.shown, cell, 'still', 0, 0, finished.isAfterLine)}
+          {above && <Box key="above" width="100%" height={above.shown} flexShrink={0} overflow="hidden">{hazed($, e, above, above.shown - above.whole, frame, cell, 0, finished.isAfterLine)}</Box>}
           <Box key="page" width="100%" height={frame.rows} flexShrink={0} overflow="hidden">
             <Box position="absolute" top={0} left={frame.left} width={frame.columns} height={frame.rows}>
               <Image source={{ png }} columns={frame.columns} rows={frame.rows} alt="Your finished piece" />
