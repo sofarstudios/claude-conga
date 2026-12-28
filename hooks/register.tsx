@@ -120,9 +120,9 @@ type Turn = {
   stop?: AbortController
 }
 let turn: Turn | undefined
-/** In line on the server; `isElsewhere` while another window of theirs has the turn. With an offer it is this player's turn, once they press Start. */
+/** In line on the server; `isElsewhere` while another window of theirs has the turn. With an offer it is this player's turn, once they press Start. `isQueued` once others were found ahead: only then do they go to the lobby. */
 type Offer = { look?: Style; isFirst: boolean; ticket: string; stripHeight: number; dir: string; startBy: number; ready: Promise<Made> }
-let waiting: { isElsewhere?: boolean; ahead?: number; by?: string; stripHeight: number; offer?: Offer } | undefined
+let waiting: { isElsewhere?: boolean; isQueued?: boolean; ahead?: number; by?: string; stripHeight: number; offer?: Offer } | undefined
 /** What is kept of a turn on the server, so that it can be picked up again after the app was closed. */
 type Held = { seenAt?: number; ticket: string; room: string; at: string; dir?: string; stripHeight?: number; endsAt?: number; shown?: number; tries?: number; drawn?: string; isFirst?: boolean }
 /** The piece just submitted, on show until the next turn. `unsent` is its turn until the server has the drawing: should that fail, it can be sent again. */
@@ -176,19 +176,14 @@ function leaveNight() {
   hasPlayed = false
   isInRoom = isDeckOpen = false
   stopMusic()
-  seen = arrived = undefined
+  seen = undefined
   for (const key of Object.keys(layers)) delete layers[key]
 }
-/** Settles once the room stands still: a turn that is there at once waits for it, so that nothing vanishes half way. */
-let arrived: Promise<void> | undefined
 function toStep($: EngineInterface, step: Step, isStill: boolean) {
   if (seen?.step === step) return seen
   const mine = seen = { step, from: isStill ? undefined : seen?.step }
   if (mine.from === undefined) return mine
-  let settle = () => {}
-  if (step === 2) arrived = new Promise(done => { settle = done })
   $.clock.after(config.goMs + 250, () => {
-    settle()
     if (seen !== mine) return
     mine.from = undefined
     $.ui.invalidate('ui.render')
@@ -519,7 +514,7 @@ async function getInLine($: EngineInterface, pictureWidthPx: number) {
   const trouble = await askTurn($, mine)
   if (trouble) { if (waiting === mine) waiting = undefined; if (!isRefused) snag = trouble[0]!.toUpperCase() + trouble.slice(1); return tell($, trouble) }
   // They pressed the button a moment ago, so they are here: no need to press again.
-  if (mine.offer) { await arrived; return takeTurn($, mine) }
+  if (mine.offer) return takeTurn($, mine)
   void sync($, () => waiting === mine && !mine.offer) // so that the line is ready to show after their turn
 }
 
@@ -555,6 +550,8 @@ async function askTurn($: EngineInterface, mine: NonNullable<typeof waiting>): P
     mine.offer = { look, isFirst: !said.from, ticket: said.ticket, stripHeight: said.stripHeight, dir, startBy: now + said.msLeft, ready: startFrom($, said.from, said.stripHeight, dir) }
     await hold($, { ticket: said.ticket, room, at: await filedAs($) })
   } else {
+    mine.isQueued = true
+    hasPlayed = false
     mine.ahead = said.ahead
     mine.by = said.by || undefined
     if (finished) { // asked for from the finished drawing: now there is something to wait for, so the start screen shows it
@@ -1442,21 +1439,21 @@ export const register: Register = on => {
         </Box>
       )
       const { Svg } = $.ui.resolve(e), place = nightLayout(width, height), up = (px: number) => Math.round((px / cell.height) * 10) / 10
-      const step: Step = hasPlayed && !isStuck && !isOld ? 1 : waiting || (isStarting && pressedWords !== config.startUpdate) ? 2 : 0
+      const step: Step = waiting?.isQueued ? 2 : hasPlayed && !isStuck && !isOld ? 1 : 0
       isInRoom = true
       if (step === 0) warmMusic($)
       const { from } = toStep($, step, isStill), first = words === config.startButton ? config.playButton : words
       const drawnLayers = await nightLayers($, e, step, ['beams', 'flecks', 'ball', ...(step < 2 || from !== undefined ? ['name-1', 'name-2'] as const : [])], width, height, isStill)
       const pill = tag ? clubTag(tag, 66 * place.u) : undefined, line = (key: string, px: number, inside: unknown) => <Box key={key} width="100%" height={up(px)} flexShrink={0} justifyContent="center">{inside as any}</Box>
-      // The name, its headline and Get In Line dissolve into view, and there they stay: once pressed, the button says Loading until it is their turn.
-      const who = () => {
-        const { field, head, who: at } = place, text = isNameless ? inField : playerName, isWaiting = isStarting || (!!waiting && !waiting.offer)
+      // The name, its headline and Get In Line dissolve into view, and there they stay: once pressed, the button says Loading until it is their turn, or until a queue takes them to the lobby.
+      const who = (isGone = false) => {
+        const { field, head, who: at } = place, text = isNameless ? inField : playerName, isWaiting = isGone || isStarting || (!!waiting && !waiting.offer)
         const says = isWaiting ? config.startLoading : waiting?.offer ? config.startReady : config.startButton, isOff = isNameless && isNaming
-        const shown = (source: string) => from !== undefined && isNameless && (!isTyping || typedName === dealt.name) ? fading(source, 'in') : source // whoever types already has seen enough of that
+        const shown = (source: string) => isGone ? fading(source, 'out') : from !== undefined && isNameless && (!isTyping || typedName === dealt.name) ? fading(source, 'in') : source // whoever types already has seen enough of that
         // Grey, ready or loading, it is one and the same button, or it would jump as it changes: a press that has nothing to do does nothing.
         const button = <Svg source={shown(clubButton(says, field.width, field.height, isOff ? 'off' : isWaiting ? 'loading' : 'rest', config.startScreen.button, place.pen))} alt={says} width={field.width} height={field.height} />
         return (
-          <Box key="who" position="absolute" top={up(at.top)} left={0} width="100%" flexDirection="column">
+          <Box key={isGone ? 'who-gone' : 'who'} position="absolute" top={up(at.top)} left={0} width="100%" flexDirection="column">
             {line('head', head.height, <Svg source={shown(clubHead(config.nameHead, head.width, head.height))} alt={config.nameHead} width={head.width} height={head.height} />)}
             {line('field', field.height + at.gap, (
               <Box key="name-box" width={Math.round((field.width / cell.width) * 10) / 10} height={up(field.height)} flexShrink={0}>
@@ -1470,7 +1467,7 @@ export const register: Register = on => {
                 )}
               </Box>
             ))}
-            {line('line', field.height + at.gap, <Button key="start" label={says} plain onPress={pressNow}>{button}</Button>)}
+            {line('line', field.height + at.gap, <Button key={isGone ? 'start-gone' : 'start'} label={says} plain onPress={isGone ? () => {} : pressNow}>{button}</Button>)}
             {under && line('under', 24 * place.u, <Text color={config.startScreen.ink}>{under}</Text>)}
             {pill && line('tag', pill.height, <Svg source={pill.source} alt={`Line ${tag}`} width={pill.width} height={pill.height} />)}
           </Box>
@@ -1481,7 +1478,17 @@ export const register: Register = on => {
         <Box width="100%" height={rows} overflow="hidden" backgroundColor={config.startScreen.background}>
           {measure($, e)}
           {drawnLayers}
-          {from === 0 && step > 0 && <Box key="play-gone" position="absolute" top={up(play.top)} left={0} width="100%" justifyContent="center"><Svg source={fading(clubButton(config.playButton, play.width, play.height, 'rest', config.startScreen.button, place.pen), 'out')} alt=" " width={play.width} height={play.height} /></Box>}
+          {from === 0 && step > 0 && (() => { // Play dissolves where it is, or Loading, when the press on it found a queue
+            const said = step === 1 ? config.playButton : config.startLoading
+            return (
+              <Box key="play-gone" position="absolute" top={up(play.top)} left={0} width="100%" flexDirection="column" alignItems="center">
+                <Button key="gone" label={said} plain onPress={() => {}}>
+                  <Svg source={fading(clubButton(said, play.width, play.height, step === 1 ? 'rest' : 'loading', config.startScreen.button, place.pen), 'out')} alt=" " width={play.width} height={play.height} />
+                </Button>
+              </Box>
+            )
+          })()}
+          {from === 1 && step === 2 && who(true)}
           {step === 1 && who()}
           {(step === 0 || (step === 2 && waiting?.offer && !isStarting)) && (
             <Box key="play" position="absolute" top={up(play.top)} left={0} width="100%" flexDirection="column" alignItems="center">

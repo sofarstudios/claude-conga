@@ -3,7 +3,7 @@
 import { config } from '../config'
 import { clubButton, rounded } from './club'
 
-/** 0 Play, 1 the name for whoever has none, which stays until their turn, 2 the lobby for whoever has one. The turn itself is another screen, with nothing in between. */
+/** 0 Play, 1 the name for whoever has none, 2 the lobby: only with a queue. With none, the button on 0 or 1 says Loading and the turn itself is next, another screen with nothing in between. */
 export type Step = 0 | 1 | 2
 type Place = { x: number; y: number; k: number; o?: number }
 export type Layer = 'beams' | 'flecks' | 'ball' | 'name-1' | 'name-2'
