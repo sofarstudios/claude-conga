@@ -6,19 +6,13 @@ This is an early version. You play with other people through a small server. It 
 
 ## Install
 
-You need Claude Code 2.1.339 or newer and Google Chrome (or Chromium, Edge or Brave), on a Mac or Linux. Paste this into Claude Code, and Claude installs the game by running the command in it:
+You need Claude Code 2.1.339 or newer and Google Chrome (or Chromium, Edge or Brave), on a Mac or Linux. Paste this in Terminal or into Claude Code:
 
 ```
-Install the Claude Conga plugin: claude plugin install conga --marketplace sofarstudios/claude-conga
+claude plugin install conga --marketplace sofarstudios/claude-conga
 ```
 
-Then type `/conga`. If it is not there yet, start a new session. When a newer version is out, the game's own button says **Update**.
-
-If you use Claude Code in a terminal, you can type this there instead:
-
-```
-/plugin install conga --marketplace sofarstudios/claude-conga
-```
+Then start a new session and type `/conga`. When a newer version is out, the game's own button says **Update**.
 
 ## Play
 
