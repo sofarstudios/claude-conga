@@ -12,12 +12,12 @@ export type Style = {
   note: string
   /** The live sketch's lines, and how strongly it is coloured in. */
   pencil: { line: string; fill: number }
-  /** Added to the name of a line's folder. */
+  /** Added to the name of a line's folder. A new number when the ink changes, so that lines kept in the old one are inked anew. */
   folder: string
 }
 
 export const styles = {
-  blackLight: { name: 'Black Light', ink: 'blacklight', ground: '#0e0820', note: '#ffffff', pencil: { line: '#cdbfff', fill: 0.4 }, folder: '-black-light' },
+  blackLight: { name: 'Black Light', ink: 'blacklight', ground: '#0e0820', note: '#ffffff', pencil: { line: '#cdbfff', fill: 0.4 }, folder: '-black-light-2' },
   classic: { name: 'Classic', ink: 'pen', ground: '#f1e9d8', note: '#55565c', pencil: { line: '#55565c', fill: 0.28 }, folder: '' },
 } satisfies Record<string, Style>
 

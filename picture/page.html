@@ -135,22 +135,18 @@ function print(){const A='#ff5a3c',B='#12499b',ink={orange:[.8,0],purple:[.5,.45
   const press=(g,col,dx,dy)=>{g.globalCompositeOperation='source-in';g.fillStyle=col;g.fillRect(0,0,W,H);g.globalCompositeOperation='destination-out';for(let i=0;i<26000;i++){g.globalAlpha=.25+R()*.6;const s=.6+R()*1.7;g.fillRect(R()*W,R()*H,s,s)}g.globalAlpha=1;c.drawImage(g.canvas,dx,dy)}
   c.fillStyle=PAPER;c.fillRect(0,0,W,H);c.globalCompositeOperation='multiply'
   const one=plate(pa,.26,10),two=plate(pb,1.31,10);two.drawImage(line.canvas,0,0);press(one,A,7,5);press(two,B,0,0);c.globalCompositeOperation='source-over';paper(c,0,.12,.001)}
-// ---------- 4. black light: see-through bodies, tubes of light round them, an aura, and little things in the air
+// ---------- 4. black light: solid bodies in glowing colour, tubes of light round them, and little things in the air. Every line is one the player asked for: nothing rings a shape or runs along it
 function blacklight(){
-  // each colour and the one it shifts to across a body
+  // each colour and the one it shifts to across the page
   const uv={yellow:['#fff04a','#ff9a2e'],orange:['#ff8a1f','#ff2fa0'],red:['#ff3355','#ff2fd0'],pink:['#ff4fc3','#a24dff'],purple:['#a65cff','#38b6ff'],blue:['#22b4ff','#2dffd0'],green:['#39ff88','#d8ff3c'],brown:['#ff6a3a','#c22fff'],tan:['#ffb070','#ff4fb0'],cream:['#fff3a0','#7dffd8'],white:['#e8f4ff','#8fc8ff'],silver:['#8fe3ff','#a88bff'],dark:['#5a4dff','#c03cff']}
   const OUT=160 // the layers reach this far past the folds, so that no light dies there
   const layer=(k=1)=>{const e=document.createElement('canvas');e.width=W*k;e.height=(H+2*OUT)*k;const g=e.getContext('2d');g.scale(k,k);g.translate(0,OUT);g.lineJoin=g.lineCap='round';return g}
-  const spread=(g,o,a='')=>{const G=g.createLinearGradient(o.b[0],0,o.b[2],0);G.addColorStop(0,uv[o.col][0]+a);G.addColorStop(1,uv[o.col][1]+a);return G}
+  const spread=(g,o)=>{const G=g.createLinearGradient(W*.2,0,W*.8,0);G.addColorStop(0,uv[o.col][0]);G.addColorStop(1,uv[o.col][1]);return G} // across the page, not the shape: so an arm and a body of one colour are one where they meet
   c.fillStyle=GROUND;c.fillRect(0,0,W,H);c.lineJoin='round'
-  // the aura: lines round the whole figure, each a little further out and fainter
   const whole=(g,w)=>{g.lineWidth=w;for(const o of shown){if(!o.pts)continue;trace(g,o.pts);g.closePath();g.fill();if(w)g.stroke()}}
-  const far=['#ff3fbf','#a04dff','#3b8cff','#22e0ff','#39ff9a','#f4ff4a']
-  for(let i=5;i>=0;i--){const g=layer(.5),d=24+i*30+i*i*3;g.fillStyle=g.strokeStyle=far[i];whole(g,d*2);g.globalCompositeOperation='destination-out';whole(g,d*2-6);c.globalAlpha=.62-.09*i;c.drawImage(g.canvas,0,-OUT,W,H+2*OUT)}
-  c.globalAlpha=1
   { // the figure stands in its own light
     const g=layer(.25);for(const o of shown)if(o.pts){g.fillStyle=spread(g,o);trace(g,o.pts);g.closePath();g.fill()}
-    c.globalCompositeOperation='lighter';c.globalAlpha=.55;c.filter='blur(46px)';c.drawImage(g.canvas,0,-OUT,W,H+2*OUT);c.filter='none';c.globalAlpha=1;c.globalCompositeOperation='source-over'}
+    c.globalCompositeOperation='lighter';c.globalAlpha=.3;c.filter='blur(46px)';c.drawImage(g.canvas,0,-OUT,W,H+2*OUT);c.filter='none';c.globalAlpha=1;c.globalCompositeOperation='source-over'}
   const tubes=layer(),hot=layer()
   { // little things hanging in the air, only where it is empty, and clear of the folds
     const trinkets={
@@ -174,20 +170,16 @@ function blacklight(){
   for(const o of shown){seed=o.seed
     if(!o.pts){const at=seed;nib(tubes,o.mid,Math.max(7,o.width),{shake:2,vary:.3,colour:uv[o.col][0]});seed=at;nib(hot,o.mid,Math.max(2.4,o.width*.3),{shake:2,vary:.3,colour:'#fff'});continue}
     const small=Math.min(o.rx,o.ry)<34,at=seed
-    c.globalAlpha=.6;fill(c,o.pts,GROUND);c.globalAlpha=1 // it dims what is behind but never hides it
-    clipTo(c,o.pts,()=>{c.globalCompositeOperation='lighter';c.globalAlpha=o.rx*o.ry>60000?.26:.42;fill(c,o.pts,spread(c,o));c.globalAlpha=1
-      // lines of force: a limb's run along it, a body's nest inside its edge
-      if(!small){
-        if(o.kind==='limb'){for(const s of[-.6,-.2,.2,.6])nib(c,o.mid.map((p,i)=>[p[0]+o.n[i][0]*o.ws[i]/2*s,p[1]+o.n[i][1]*o.ws[i]/2*s]),2.6,{shake:2.5,taper:0,colour:uv[o.col][1]+'c0'})}
-        else for(let i=1;i<=5;i++){const f=1-i*.13,p=o.pts.map(q=>[o.cx+(q[0]-o.cx)*f,o.cy+(q[1]-o.cy)*f]);nib(c,p.concat([p[0]]),2.4,{shake:2.5,taper:0,colour:uv[o.col][i%2]+['','a0','80','60','44','2c'][i]})}}
+    fill(c,o.pts,GROUND) // it hides what is behind
+    clipTo(c,o.pts,()=>{c.globalCompositeOperation='lighter';c.globalAlpha=o.rx*o.ry>60000?.4:.55;fill(c,o.pts,spread(c,o));c.globalAlpha=1
       if(o.tex)texture(o,p=>nib(c,p,4,{shake:2,taper:0,colour:uv[o.col][0]+'c0'}),(x,y,r)=>spot(c,x,y,r,uv[o.col][0]+'c0'))})
     c.globalCompositeOperation='source-over'
-    // light behind a body shows through it, faintly
-    for(const g of[tubes,hot])clipTo(g,o.pts,()=>{g.globalCompositeOperation='destination-out';g.globalAlpha=.72;g.fillRect(0,-OUT,W,H+2*OUT)})
-    for(const g of[tubes,hot]){g.globalCompositeOperation='source-over';g.globalAlpha=1}
+    // light behind a body does not cross it
+    for(const g of[tubes,hot])clipTo(g,o.pts,()=>{g.globalCompositeOperation='destination-out';g.fillRect(0,-OUT,W,H+2*OUT)})
+    for(const g of[tubes,hot]){g.globalCompositeOperation='source-over'}
     const edge=o.pts.concat(o.pts.slice(0,3))
     seed=at;for(const g of[tubes]){g.save();for(const[x,y,r]of o.gaps){g.beginPath();g.rect(0,-OUT,W,H+2*OUT);g.arc(x,y,r,0,TAU);g.clip('evenodd')}nib(g,edge,small?5.5:9,{shake:2,vary:.3,taper:0,colour:uv[o.col][0]});seed=at;hot.save();for(const[x,y,r]of o.gaps){hot.beginPath();hot.rect(0,-OUT,W,H+2*OUT);hot.arc(x,y,r,0,TAU);hot.clip('evenodd')}nib(hot,edge,small?2:3.2,{shake:2,vary:.3,taper:0,colour:'#fff'});hot.restore();g.restore()}}
-  c.globalCompositeOperation='lighter';for(const[b,a]of[[22,.9],[7,.7]]){c.filter='blur('+b+'px)';c.globalAlpha=a;c.drawImage(tubes.canvas,0,-OUT)}
+  c.globalCompositeOperation='lighter';for(const[b,a]of[[20,.5],[6,.5]]){c.filter='blur('+b+'px)';c.globalAlpha=a;c.drawImage(tubes.canvas,0,-OUT)}
   c.filter='none';c.globalAlpha=1;c.globalCompositeOperation='source-over';c.drawImage(tubes.canvas,0,-OUT);c.globalAlpha=.9;c.drawImage(hot.canvas,0,-OUT);c.globalAlpha=1}
 const inkIn=what=>{shown=what;seed=first;({pen,engraving,print,blacklight})[STYLE]()}
 </script>
