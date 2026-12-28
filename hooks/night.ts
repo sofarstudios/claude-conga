@@ -5,7 +5,7 @@ import { clubButton, rounded } from './club'
 
 /** 0 Play, 1 the name, 2 in line, 3 the turn that comes up over the room. */
 export type Step = 0 | 1 | 2 | 3
-type Place = { x: number; y: number; k: number }
+type Place = { x: number; y: number; k: number; o?: number }
 export type Layer = 'beams' | 'flecks' | 'ball' | 'name-1' | 'name-2'
 
 /** The room's picture and the ball's own: how big they are, and where in each the ball's middle is. */
@@ -17,37 +17,38 @@ const n = (v: number) => String(Math.round(v * 100) / 100)
 
 /** Where everything goes in a panel this big, in its own pixels. */
 export function nightLayout(width: number, height: number) {
-  const u = Math.min(1.6, width / PANEL.width, height / PANEL.least), spare = Math.max(0, height - PANEL.height * u), mid = width / 2
-  const ballAt = [121 * u, 67 * u, 67 * u, -163 * u], size = [0.648, 0.477, 0.477, 0.477].map(k => k * u) // of the ball, from the name on a little smaller and higher
+  const u = Math.min(1.6, width / PANEL.width, height / PANEL.least), spare = Math.max(0, height - PANEL.height * u), mid = width / 2, c = Math.max(u, 0.85) // what is read and pressed never gets very small
+  const ballAt = [121 * u, 107 * u, 67 * u, -163 * u], size = [0.648, 0.625, 0.477, 0.477].map(k => k * u) // of the ball: only a nudge for the name, and to its place once in line
   const beamsAt = (step: Step): Place => { // they always come out of the ball's middle, and always reach every edge
     const y = ballAt[step]!, k = Math.max(size[step]!, width / ROOM.width, (height - Math.max(0, y)) / (ROOM.height - ROOM.y)); return { x: mid - ROOM.x * k, y: y - ROOM.y * k, k }
   }
-  const titleTop = [246 * u + spare * 0.18, 146 * u + spare * 0.1, -274 * u, -274 * u], titleK = [0.65, 0.403, 0.403, 0.403].map(k => k * u)
-  const sign = (step: Step, line: 0 | 1): Place => ({ x: mid - (SIGN.width / 2) * titleK[step]!, y: titleTop[step]! + line * 131 * titleK[step]!, k: titleK[step]! })
-  const fleckK = beamsAt(0).k, away = [0, 300, 560, 1000] // nearer than the ball, so they move more
+  const titleTop = [246 * u + spare * 0.18, 228 * u + spare * 0.16, 200 * u + spare * 0.16, 200 * u], titleK = [0.65, 0.6, 0.57, 0.57].map(k => k * u)
+  const sign = (step: Step, line: 0 | 1): Place => ({ x: mid - (SIGN.width / 2) * titleK[step]!, y: titleTop[step]! + line * 131 * titleK[step]!, k: titleK[step]!, o: step < 2 ? 1 : 0 })
+  const fleckK = beamsAt(0).k, down = [0, 9, 26, -420] // the lights sink a little as the ball goes up, and leave with it
   const at = (layer: Layer, step: Step): Place => layer === 'beams' ? beamsAt(step)
-    : layer === 'flecks' ? { ...beamsAt(0), y: beamsAt(0).y - away[step]! * u, k: fleckK }
+    : layer === 'flecks' ? { ...beamsAt(0), y: beamsAt(0).y + down[step]! * u, k: fleckK }
     : layer === 'ball' ? { x: mid - BALL.x * size[step]!, y: ballAt[step]! - BALL.y * size[step]!, k: size[step]! }
     : sign(step, layer === 'name-1' ? 0 : 1)
-  const whoTop = 300 * u + spare * 0.2
+  // Get In Line is as big as Play and where Play was, so that one turns into the other; the name is just above it.
+  const button = { width: Math.round(204 * c), height: Math.round(44 * c) }, playTop = 530 * u + spare * 0.4, gap = 12 * c, headHigh = Math.round(34 * c)
   return {
     at, u,
-    play: { width: Math.round(192 * u), height: Math.round(44 * u), top: 530 * u + spare * 0.4 },
-    who: { top: whoTop, height: 300 * u, gap: 14 * u },
-    head: { width: Math.round(Math.min(480 * u, width * 0.96)), height: Math.round(46 * u) },
-    field: { width: Math.round(408 * u), height: Math.round(86 * u) },
+    play: { ...button, top: playTop },
+    who: { top: playTop - button.height - gap - headHigh, gap },
+    head: { width: button.width, height: headHigh },
+    field: button,
     pen: Math.max(1, Math.round(14 * u) / 10),
     corner: Math.round(14 * Math.min(1, u)),
   }
 }
 
-const moved = ({ x, y, k }: Place) => `translate(${n(x)}px,${n(y)}px) scale(${Math.round(k * 1e5) / 1e5})`
+const moved = ({ x, y, k, o = 1 }: Place) => `transform:translate(${n(x)}px,${n(y)}px) scale(${Math.round(k * 1e5) / 1e5});opacity:${o}`
 
 /** A layer in a picture as big as the panel. Given `from`, it goes from there to its place as soon as it is shown. */
 export function layerSvg(source: string, to: Place, from: Place | undefined, width: number, height: number) {
   const [, w, h] = /viewBox="0 0 (\d+) (\d+)"/.exec(source) ?? []
-  const move = from ? `@keyframes go{from{transform:${moved(from)}}}.go{animation:go ${config.goMs}ms cubic-bezier(.33,1,.68,1)}@media(prefers-reduced-motion:reduce){.go{animation:none}}` : ''
-  return `<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}" viewBox="0 0 ${width} ${height}"><style>.go{transform:${moved(to)}}${move}</style><g class="go">${source.replace('<svg ', `<svg width="${w}" height="${h}" `)}</g></svg>`
+  const move = from ? `@keyframes go{from{${moved(from)}}}.go{animation:go ${config.goMs}ms cubic-bezier(.33,1,.68,1)}@media(prefers-reduced-motion:reduce){.go{animation:none}}` : ''
+  return `<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}" viewBox="0 0 ${width} ${height}"><style>.go{${moved(to)}}${move}</style><g class="go">${source.replace('<svg ', `<svg width="${w}" height="${h}" `)}</g></svg>`
 }
 
 /** The room out of focus. It comes as the room is left, stays behind the blurred drawing above, and goes when that does. One blur over another with a soft edge between has no seam, so nothing is ever joined up. */
@@ -56,9 +57,9 @@ export function blurSvg(source: string, width: number, height: number, way: 'in'
   return `<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}" viewBox="0 0 ${width} ${height}">${move}<g class="o">${source.replace('<svg ', `<svg width="${width}" height="${height}" `)}</g></svg>`
 }
 
-/** Play as it goes: it only fades out, where it was. */
-export const goneButton = (text: string, width: number, height: number, pen: number) =>
-  clubButton(text, width, height, 'rest', config.startScreen.button, pen).replace('<style>', `<style>svg{animation:o ${config.deckMs}ms linear forwards}@keyframes o{to{opacity:0}}`)
+/** A picture that dissolves into view where it is, or out of it. */
+export const fading = (source: string, way: 'in' | 'out') =>
+  source.replace('>', `><style>svg{animation:fade ${Math.round(config.goMs * (way === 'in' ? 0.7 : 0.45))}ms linear both}@keyframes fade{${way === 'in' ? 'from' : 'to'}{opacity:0}}</style>`)
 
 // ---------- the buttons over everything: a white line by a hand that is never quite still
 const LINE = '.f{visibility:hidden;animation:f .9s step-end infinite}.f1{animation-delay:-.6s}.f2{animation-delay:-.3s}@keyframes f{0%{visibility:visible}34%{visibility:hidden}}'

@@ -6,7 +6,7 @@ import { clubButton, clubField, clubHead, clubTag, clubWords, NAME_FIT } from '.
 import { handNote, hazeRows, hazeSvg, tileBox, tilesToLoad, type Cell, type Tile } from './layout'
 import { pencil, readSketch, type Item } from './sketch'
 import { isPlayingMusic, isSoundOn, isTrackOn, pressSound, pressTrack, startMusic, stopMusic, TRACKS, warmMusic } from './music'
-import { blurSvg, goneButton, layerSvg, nightLayout, padButton, soundButton, styleButton, type Layer, type Step } from './night'
+import { blurSvg, fading, layerSvg, nightLayout, padButton, soundButton, styleButton, type Layer, type Step } from './night'
 import { keyOf, lookOf, nextLook, setStyle, style, type Style } from './style'
 import { draw, type Attached } from './draw'
 import { clear, dataDir, isWorkingCopy, lineDir } from './files'
@@ -1318,7 +1318,7 @@ export const register: Register = on => {
       return next(e)
     }
     if (e.element === 'slide') { void land($); return next(e) }
-    if (['turn-up', 'deck-up', 'who-in', 'who-out'].includes(String(e.element))) return next(e)
+    if (['turn-up', 'deck-up'].includes(String(e.element))) return next(e)
     if (e.element === 'name') {
       const { name, isSent, isPicked } = e.data as { name: string; isSent?: boolean; isPicked?: boolean }
       typeName($, name)
@@ -1478,19 +1478,18 @@ export const register: Register = on => {
       const { from } = toStep($, step, isStill), first = words === config.startButton ? config.playButton : words
       const drawnLayers = await nightLayers($, e, step, ['beams', 'flecks', 'ball', ...(step < 2 || (from ?? 2) < 2 ? ['name-1', 'name-2'] as const : [])], width, height, isStill)
       const pill = tag ? clubTag(tag, 66 * place.u) : undefined, line = (key: string, px: number, inside: unknown) => <Box key={key} width="100%" height={up(px)} flexShrink={0} justifyContent="center">{inside as any}</Box>
-      // The name, its headline and Get In Line go together: up from below, and on up as they get in line.
+      // The name, its headline and Get In Line dissolve into view where they are, and out of it once they are in line. Whoever types already has seen enough of that.
       const who = (isGone: boolean) => {
         const { field, head, who: at } = place, text = isGone ? playerName || typedName : inField, off = !isGone && isNaming
-        const button = <Svg source={clubButton(config.startButton, field.width, field.height, off ? 'off' : 'rest', config.startScreen.button, place.pen * 1.4)} alt={config.startButton} width={field.width} height={field.height} />
-        const goes = isGone || from !== undefined, far = up(at.top + at.height), below = up(height - at.top), isDown = !isGone && from === 2
+        const shown = (source: string) => isGone ? fading(source, 'out') : from !== undefined && (!isTyping || typedName === dealt.name) ? fading(source, 'in') : source
+        const button = <Svg source={shown(clubButton(config.startButton, field.width, field.height, off ? 'off' : 'rest', config.startScreen.button, place.pen))} alt={config.startButton} width={field.width} height={field.height} />
         return (
-          <Box key={isGone ? 'who-gone' : 'who'} position="absolute" top={up(at.top) - (isGone || isDown ? far : 0)} left={0} width="100%" flexDirection="column">
-            {goes && <Box key='who-far' flexShrink={0}><Client key={isGone ? 'who-out' : 'who-in'} module="./drop.tsx" props={isGone ? { from: far, to: 0, ms: config.goMs } : isDown ? { from: 0, to: far, ms: config.goMs } : { from: below, to: 0, ms: config.goMs }} /></Box>}
-            {line('head', head.height, <Svg source={clubHead(config.nameHead, head.width, head.height)} alt={isGone ? ' ' : config.nameHead} width={head.width} height={head.height} />)}
+          <Box key={isGone ? 'who-gone' : 'who'} position="absolute" top={up(at.top)} left={0} width="100%" flexDirection="column">
+            {line('head', head.height, <Svg source={shown(clubHead(config.nameHead, head.width, head.height))} alt={isGone ? ' ' : config.nameHead} width={head.width} height={head.height} />)}
             {line('field', field.height + at.gap, (
               <Box key="name-box" width={Math.round((field.width / cell.width) * 10) / 10} height={up(field.height)} flexShrink={0}>
                 <Box position="absolute" top={0} left={0}>
-                  <Svg source={clubField(text, !isGone && !isTyping, field.width, field.height, place.pen, !isGone && isRefused, isGone ? 'none' : mark)} alt={isGone ? ' ' : text || ' '} width={field.width} height={field.height} />
+                  <Svg source={shown(clubField(text, !isGone && !isTyping, field.width, field.height, place.pen, !isGone && isRefused, isGone ? 'none' : mark))} alt={isGone ? ' ' : text || ' '} width={field.width} height={field.height} />
                 </Box>
                 {!isGone && (
                   <Box position="absolute" top={0} left={0} width="100%" height="100%">
@@ -1509,7 +1508,7 @@ export const register: Register = on => {
         <Box width="100%" height={rows} overflow="hidden" backgroundColor={config.startScreen.background}>
           {measure($, e)}
           {drawnLayers}
-          {from === 0 && step > 0 && <Box key="play-gone" position="absolute" top={up(play.top)} left={0} width="100%" justifyContent="center"><Svg source={goneButton(config.playButton, play.width, play.height, place.pen)} alt=" " width={play.width} height={play.height} /></Box>}
+          {from === 0 && step > 0 && <Box key="play-gone" position="absolute" top={up(play.top)} left={0} width="100%" justifyContent="center"><Svg source={fading(clubButton(config.playButton, play.width, play.height, 'rest', config.startScreen.button, place.pen), 'out')} alt=" " width={play.width} height={play.height} /></Box>}
           {from === 1 && step === 2 && who(true)}
           {step === 1 && who(false)}
           {(step === 0 || (step === 2 && waiting?.offer && !isStarting)) && (
