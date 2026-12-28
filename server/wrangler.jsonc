@@ -2,6 +2,8 @@
   "name": "conga",
   "main": "worker.mjs",
   "compatibility_date": "2026-12-01",
+  // The website is served from the same address. Its page lives in its own repo, next to this one.
+  "assets": { "directory": "../../claude-conga-site/public" },
   "durable_objects": { "bindings": [{ "name": "ROOMS", "class_name": "Room" }] },
   "migrations": [{ "tag": "v1", "new_sqlite_classes": ["Room"] }]
 }

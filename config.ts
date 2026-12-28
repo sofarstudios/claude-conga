@@ -16,7 +16,7 @@ export const config = {
   startWaiting: 'In Line',
   startReady: 'Start',
   /** Where the server is. Empty: there is none, and the game is played alone. */
-  server: 'https://conga.conga-server.workers.dev',
+  server: 'https://conga.sofarstudios.workers.dev',
   /** While in line, this often the game asks whose turn it is. The server gives a place away after 30 seconds without a word. */
   askMs: 5000,
   /** During a turn, this often the game says the player is still there. After 30 seconds of silence the next person may have the place. */
