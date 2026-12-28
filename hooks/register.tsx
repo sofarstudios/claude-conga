@@ -336,7 +336,6 @@ function endTurn($: EngineInterface) {
 /** Ends a turn with nothing to show for it. The next person need not wait for its time to run out. */
 function giveUp($: EngineInterface) {
   if (turn?.ticket) letGo($, turn.ticket, turn.room)
-  if (turn?.isFirst) void enter($, EVERYONE) // nobody has drawn there, so there is nothing to come back to
   endTurn($)
 }
 
