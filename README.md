@@ -14,9 +14,11 @@ claude plugin install conga --marketplace sofarstudios/claude-conga
 
 Then start a new session and type `/conga`. When a newer version is out, the game's own button says **Update**.
 
+To remove it with everything it keeps on your computer, type `/conga-uninstall`. Claude Code's own uninstall leaves your name and key behind.
+
 ## Play
 
-Type `/conga`, enter a name the first time, and press Get In Line. The name stays on your computer. One person draws at a time; when it is your turn, press Start within a minute. `/conga new` makes a line of your own, and friends join it by its number, as in `/conga 5412`. Describe what comes next in the chat box. Keep changing it, or press Share. You have three minutes, and the clock keeps running while Claude draws. A drawing under way when time runs out is finished and shared. Each drawing uses your own Claude plan.
+Type `/conga`, enter a name the first time, and press Get In Line. The name stays on your computer. One person draws at a time; when it is your turn, press Start within a minute. While you wait you can press Start your own line, where you are first and the page is blank; `/conga new` makes one too. There, Invite Friends gives you a link to send; friends can also type its number, as in `/conga 5412`. Describe what comes next in the chat box. Keep changing it, or press Share. You have three minutes, and the clock keeps running while Claude draws. A drawing under way when time runs out is finished and shared. Each drawing uses your own Claude plan.
 
 To say something to Claude during a turn, start with "Claude".
 
@@ -26,12 +28,23 @@ Three things to try when it is your turn:
 - `a teapot pouring out a garden`
 - `her dress turns into a circus tent`
 
-## What it runs and sends
+## What it runs, writes and sends
 
-- It asks Claude for each drawing, on your own plan.
-- It starts Chrome, hidden and with no network, for a few seconds to turn a sketch into a picture.
-- It talks to one server, `https://conga.sofarstudios.workers.dev`, to take turns and share drawings.
-- It renames the session to Claude Conga after your first shared drawing.
+**Programs.** The game starts only these, and nothing a server sends is ever run:
+
+- Google Chrome (or Chromium, Edge or Brave), hidden and with no network, for a few seconds to turn a sketch into a picture. It opens one page, `picture/page.html`, in a profile of its own that is deleted afterwards.
+- Claude Code's own `claude plugin` commands: `marketplace update`, `update` and `list` when you press Update, and `uninstall` and `marketplace remove` when you type `/conga-uninstall`.
+- `ps`, for those two only, and only if Claude Code does not say where its own program is.
+
+**Network.** One server, `https://conga.sofarstudios.workers.dev`, to take turns, share drawings and learn of a newer version. It gets the shapes of your drawing and your random key, never your prompts, chat, images, name or files.
+
+**Claude.** Each drawing is one request on your own Claude plan. It holds what you typed for the drawing, any image you attached to it, your drawing so far, and the bottom strip of the drawing above. Nothing else from the conversation is in it.
+
+**Your chat.** Only during your turn, the game answers what you type in the chat box itself, in a line such as "Your drawing is ready.", without asking the chat's Claude. Those messages and answers stay in the chat, so Claude can see them later. Start with "Claude" to talk to Claude as usual. A message sent while Claude is still replying is held back with a note, and the game suggests what to type. Outside your turn, messages pass through unchanged. The game never adds, changes or approves a tool call, and never answers a permission question.
+
+**Tools and commands.** After your first shared drawing it renames the session to Claude Conga, with the desktop app's own tool for that or with `/rename`. After an update it runs `/reload-plugins`. It runs no other tool or command by itself.
+
+**Files.** It writes only to its own folder in Claude Code's plugin data: sketches, pictures, the pages Chrome opens, and a small log of how the last run went, without what you typed. Your name and key are in Claude Code's store for the plugin. It changes no settings, start-up, build or package files, and no file of the plugin itself; updating and uninstalling are done by Claude Code.
 
 [PRIVACY.md](PRIVACY.md) says what is kept. For help, or to report a drawing that should not be there, [open an issue](https://github.com/sofarstudios/claude-conga/issues).
 
@@ -42,33 +55,13 @@ Three things to try when it is your turn:
 | `config.ts` | Every setting, and the drawing instructions |
 | `hooks/` | The panel, the bar above the prompt, and the call to Claude |
 | `picture/` | The page that inks a sketch and joins it to the conga line, inside a hidden Chrome |
-| `server/` | The server: whose turn it is, and the drawings so far. Runs on Cloudflare |
 | `starter/` | The start screen's picture, and the sketch the first piece carries on from |
 
 Claude draws in a shorthand of simple shapes and lines, which you watch appear as a pencil sketch. Then the game inks it: a hidden Chrome with no network, gone again after a few seconds, turns the sketch into the finished picture. No AI is used for that step.
 
 ## Work on it
 
-```
-claude plugin validate .
-claude plugin test .
-```
-
-In `server/`, `npm install` then `npm run dev` runs a server on this computer; a working copy uses it when `data/server.txt` holds its address, and plays alone when that says `none`.
-
-`claude --plugin-dir .` runs the game from this folder. A working copy with a `data/turns` folder keeps its conga line in `data/`; an installed game keeps it in the plugin's data folder, so updates do not lose it. In a working copy with no conga line yet, `/conga-check` plays two pieces with the real Chrome and no Claude. To start a new line, move `line.json`, `pieces` and `tiles` out of the `inked` folder.
-
-## Bring a crowd
-
-`crowd/` tests playing together. It needs Node 22.13 or newer, which players do not.
-
-```
-node crowd/play.mjs
-```
-
-Each person is played by Claude: they arrive, wait, look at the strip, ask for something in their own way, and share, change their mind, vanish or misbehave. A page shows the lines growing, with Back, Pause and Next to step through the pieces. At the end it checks that no piece was lost, no end was held twice, and nothing a player typed was kept. This uses your Claude plan: about two short questions and one or two drawings for each piece, eight pieces unless you say otherwise.
-
-`node crowd/play.mjs --quick` does the same in under a minute, without Claude or Chrome, so every drawing is much the same creature. The crowd plays on a stand-in server made for the run; `--at <address>` sends it to a real one. The other choices are at the top of `crowd/play.mjs`. A log and report of each run are kept in `~/.cache/conga-crowd`.
+`claude plugin validate .` checks it. `claude --plugin-dir .` runs the game from this folder. A working copy with a `data/turns` folder keeps its conga line in `data/`; an installed game keeps it in the plugin's data folder, so updates do not lose it. In a working copy with no conga line yet, `/conga-check` plays two pieces with the real Chrome and no Claude. To start a new line, move `line.json`, `pieces` and `tiles` out of the `inked` folder.
 
 ## Rights
 

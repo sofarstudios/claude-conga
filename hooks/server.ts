@@ -1,8 +1,9 @@
 // Playing with other people: the calls to the server, and this computer's copy of the line being played on.
 import type { EngineInterface } from 'claude-code'
+import { fitName } from './club'
 import { config } from '../config'
 import { clear, dataDir, isWorkingCopy, lineDir, setLine } from './files'
-import { add, bookOf } from './picture'
+import { add, addReady, bookOf, prepare, type Ready } from './picture'
 import { readSketch } from './sketch'
 
 /** The line everyone is in until they go to another. */
@@ -59,16 +60,10 @@ function myKey($: EngineInterface, refused?: string): Promise<string> {
   })())
 }
 
-/** For the maker, whose copy has the password in server/.admin: takes a drawing down, or puts it back. */
-export function adminFile($: EngineInterface) { return `${$.plugin.root}/server/.admin` }
-export async function takeDown($: EngineInterface, words: string): Promise<string> {
-  const [, n, number, isBlocked, isUndone] = /^(\d+|last)(?:\s+(?:conga-)?(\d+))?(?:\s+(block)|\s+(undo))?$/i.exec(words.trim()) ?? []
-  if (!n) return 'Say which drawing: /conga-remove 12, or /conga-remove last. Add a line\'s number for another line, as in 12 5412. Add block to shut out whoever sent it, or undo to put it back.'
-  const where = number ? `CONGA-${Number(number)}` : room
-  const said = await ask($, 'POST', '/remove', { n: n.toLowerCase() === 'last' ? 'last' : Number(n), isBlocked: !!isBlocked, isUndone: !!isUndone }, where, { 'X-Conga-Admin': (await $.fs.read(adminFile($))).trim() })
-  if (said.status !== 200) return `Nothing was changed: ${said.error}`
-  if (where === room) void sync($)
-  return isUndone ? `Drawing ${said.n} in ${where} is back, and its player may draw.` : `Drawing ${said.n} in ${where} is down, with a curtain in its place.${isBlocked ? ' Its player can no longer draw.' : ''} To put it back: /conga-remove ${said.n}${number ? ` ${number}` : ''} undo`
+/** Everything this computer remembers of the player: name, key, a turn held, what they have been shown. */
+export async function forget($: EngineInterface) {
+  for (const key of await $.store.keys()) await $.store.delete(key)
+  playerName = ''; isNameRead = false; keeping = undefined; current = ''
 }
 
 /** The name the player gave, kept on this computer and sent nowhere; empty until they have. */
@@ -81,7 +76,7 @@ export async function readName($: EngineInterface) {
   isNameRead = true
   return playerName
 }
-export const tidyName = (text: string) => [...text.replace(/[\p{C}\s]+/gu, ' ').trim()].slice(0, config.nameLetters).join('').trim()
+export const tidyName = (text: string) => fitName(text.replace(/[\p{C}\s]+/gu, ' ').trim()).trim()
 export async function keepName($: EngineInterface, text: string) {
   playerName = tidyName(text)
   isNameRead = true
@@ -112,6 +107,19 @@ let syncing: Promise<string | undefined> = Promise.resolve(undefined)
 /** Brings this computer's copy of the line up to date, inking each new piece here. Gives back what went wrong, if anything did. `onPiece` hears of each new piece once it can be shown. */
 export function sync($: EngineInterface, isWanted = () => true, onPiece = () => {}, onLive = (_: Live) => {}): Promise<string | undefined> {
   return (syncing = syncing.then(() => fetchNew($, isWanted, onPiece, onLive)).catch(error => String((error as Error)?.message ?? error)))
+}
+
+/** Prepares this player's own piece while they still look at it, on a line that is up to date. Nothing when it cannot be done early. */
+export async function readyPiece($: EngineInterface, sketch: string, stripHeight: number, inked: string, isWanted: () => boolean): Promise<Ready | undefined> {
+  if (await sync($) || !isWanted() || !sketch) return
+  return prepare($, await lineDir($), onlyShapes(sketch), stripHeight, inked).catch(() => undefined)
+}
+
+/** Joins it once it is shared, never while the line is being brought up to date. False when that has to do it instead. */
+export function joinReady($: EngineInterface, ready: Ready): Promise<boolean> {
+  const joined = syncing.then(async () => addReady($, await lineDir($), ready)).catch(() => false)
+  syncing = joined.then(() => undefined)
+  return joined
 }
 
 async function fetchNew($: EngineInterface, isWanted: () => boolean, onPiece: () => void, onLive: (live: Live) => void) {

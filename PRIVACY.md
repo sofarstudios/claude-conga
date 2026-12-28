@@ -26,3 +26,5 @@ No accounts, no ads, no tracking, and nothing is sold. We do not use drawings to
 ## Questions
 
 Open an issue at https://github.com/sofarstudios/claude-conga/issues. Issues are public, so leave out anything private.
+
+To remove everything the game keeps on your computer, type `/conga-uninstall`. Drawings you shared stay in their lines.

@@ -1,29 +1,31 @@
 import { atom, read, update } from 'claude-code'
 import type { EngineInterface, Register } from 'claude-code'
+import type { Playing } from '../types'
 import { config } from '../config'
-import { BANDS, clubButton, clubField, clubLayout, clubWords } from './club'
+import { BANDS, clubButton, clubField, clubLayout, clubWords, NAME_FIT } from './club'
 import { handNote, tileBox, tilesToLoad, type Cell, type Tile } from './layout'
 import { pencil, readSketch, type Item } from './sketch'
 import { draw, type Attached } from './draw'
 import { clear, dataDir, isWorkingCopy, lineDir } from './files'
-import { inkLive, join, start, startFrom, type Made } from './picture'
-import { adminFile, call, enter, EVERYONE, keepName, playerName, readName, room, roomFrom, server, share, showLive, sync, takeDown, tidyName, type Live } from './server'
+import { inkLive, join, start, startFrom, type Made, type Ready } from './picture'
+import { call, enter, EVERYONE, joinReady, keepName, playerName, readName, readyPiece, room, roomFrom, server, share, showLive, sync, tidyName, type Live } from './server'
 import { check } from './check'
-import { checkComputer, checkVersion, missing, outdated, updateGame } from './version'
+import { checkComputer, checkVersion, missing, outdated, updateGame, isGone, uninstallGame } from './version'
 
 const PANE = 'conga'
 /** Most sessions are for work, so the game keeps out of one until /conga is typed there. Kept with the conversation. */
-const isPlaying = atom({ plugin: 'conga', key: 'isPlaying' } as const, false)
+const isPlaying = atom({ plugin: 'conga', key: 'isPlaying' } as const, false as Playing)
 // The rulers: a blank of known pixels in a known count of cells, the rest measured.
 const RULER = { columns: 250, widthPx: 1200, rows: 200, heightPx: 2400 }
-const blank = (w: number, h: number) =>
-  `<svg xmlns="http://www.w3.org/2000/svg" width="${w}" height="${h}"></svg>`
+const blank = (wide: number, high: number) =>
+  `<svg xmlns="http://www.w3.org/2000/svg" width="${wide}" height="${high}"></svg>`
 
 const log: Record<string, unknown> = {}
 let written = ''
 
 // For Claude to read back: what the real pane reported.
 async function note($: EngineInterface, facts: Record<string, unknown>) {
+  if (isGone) return
   Object.assign(log, facts)
   const text = JSON.stringify(log, null, 1)
   if (text === written) return
@@ -78,6 +80,8 @@ type Turn = {
   shown: number
   /** Counts every attempt, failed ones too. */
   tries: number
+  /** The version on show, being made ready to join the line. */
+  ready?: { version: number; piece: Promise<Ready | undefined> }
   /** The shorthand of the version on show, for Claude to change. */
   drawn?: string
   isDrawing?: boolean
@@ -94,6 +98,8 @@ type Turn = {
   /** Counts the alarms set, so only the latest one ends the turn. */
   alarm: number
   waiting: { prompt: string; images: Attached[] }[]
+  /** The first of its line, on bare paper. */
+  isFirst?: boolean
   /** Held on the server, when playing with other people. */
   ticket?: string
   room?: string
@@ -107,15 +113,17 @@ type Turn = {
 }
 let turn: Turn | undefined
 /** In line on the server. With an offer it is this player's turn, once they press Start. */
-type Offer = { ticket: string; stripHeight: number; dir: string; startBy: number; ready: Promise<Made> }
+type Offer = { isFirst: boolean; ticket: string; stripHeight: number; dir: string; startBy: number; ready: Promise<Made> }
 let waiting: { ahead?: number; stripHeight: number; offer?: Offer } | undefined
 /** What is kept of a turn on the server, so that it can be picked up again after the app was closed. */
-type Held = { ticket: string; room: string; at: string; dir?: string; stripHeight?: number; endsAt?: number; shown?: number; tries?: number; drawn?: string }
+type Held = { ticket: string; room: string; at: string; dir?: string; stripHeight?: number; endsAt?: number; shown?: number; tries?: number; drawn?: string; isFirst?: boolean }
 /** The piece just submitted, on show until the next turn. */
 let finished: { dir: string; shown: number; isJoining: boolean; error?: string } | undefined
 /** Set when a piece was just shared: the view starts at the newest piece. */
 let landing = false
 let isLanding = false
+/** While the player's own drawing slides from the top of the panel, where they made it, to its place at the line's end. */
+let isSliding = false
 /** What the panel drew last was the whole line, and whether its end was in view. */
 let isLineShown = false
 let isAtEnd = false
@@ -136,15 +144,12 @@ async function watch($: EngineInterface, surface: string) {
   const look = async () => {
     if (!isOn()) return void (isWatching = false, live = undefined) // the next time the line is drawn, this starts again
     quiet++
-    let isTold = false
     await sync($, isOn, () => {
       quiet = 0
       live = undefined // it is this piece now
       if (!isOn()) return
       // Someone at the end is taken to the new piece; someone looking further up is left where they are.
       if (isAtEnd) landing = true
-      else if (!isTold) $.ui.toast('Claude Conga: a new piece was added. Scroll down to see it.')
-      isTold = true
       $.ui.invalidate('ui.render')
     }, now => {
       if (now.isTaken) quiet = 0
@@ -207,6 +212,16 @@ async function showOthers($: EngineInterface, mine: Turn, sketch: string, isDone
   })
 }
 
+/** The lines this player has drawn in, newest last: in each new one the first-time note shows again. */
+async function drawnIn($: EngineInterface): Promise<string[]> {
+  const kept = await $.store.get('drawnIn').catch(() => undefined) as string[] | undefined
+  return kept ?? (await $.store.get('hasDrawn').catch(() => true) ? [EVERYONE, 'alone'] : []) // hasDrawn: from before there were lines to tell apart
+}
+async function markDrawn($: EngineInterface, where = 'alone') {
+  const lines = await drawnIn($)
+  if (!lines.includes(where)) await $.store.set('drawnIn', [...lines, where].slice(-100)).catch(() => {})
+}
+
 /** Draws every prompt that is waiting, together, and says in a line how it went. */
 async function drawWaiting($: EngineInterface, stopped: AbortSignal | undefined): Promise<string> {
   const mine = turn
@@ -220,13 +235,13 @@ async function drawWaiting($: EngineInterface, stopped: AbortSignal | undefined)
   stopped?.addEventListener('abort', () => stop.abort())
   mine.isDrawing = true
   if (mine.ticket) void call($, 'POST', `/turns/${mine.ticket}/keep`, undefined, mine.room) // it may end a little late
-  void $.store.set('hasDrawn', true).catch(() => {}) // the first-time note has done its job
+  void markDrawn($, mine.room) // the first-time note has done its job in this line
   mine.isInking = false
   mine.sketch = undefined
   const sketchTimes: number[] = []
   $.ui.invalidate('ui.render')
   const drawn = await draw($, {
-    dir: mine.dir, version, stripHeight: mine.stripHeight, sketch: mine.drawn,
+    dir: mine.dir, version, stripHeight: mine.stripHeight, sketch: mine.drawn, isFirst: mine.isFirst,
     prompt: batch.map(b => b.prompt).join('\nThen: '), images, signal: stop.signal,
     onText: text => {
       if (turn !== mine) return
@@ -251,6 +266,7 @@ async function drawWaiting($: EngineInterface, stopped: AbortSignal | undefined)
   if (drawn.ok) {
     mine.drawn = drawn.sketch
     mine.shown = version
+    getReady($, mine)
     void keepHeld($, mine)
     timings.push({ version, model: config.model, effort: config.effort, modelMs: drawn.modelMs, inkMs: drawn.inkMs, tokens: drawn.tokens, images: images.length, isCut: drawn.isCut, characters: drawn.sketch.length, sketchSteps: sketchTimes })
   }
@@ -280,7 +296,7 @@ async function bench($: EngineInterface) {
     return { ...one, ...drawn, sketch: undefined, characters: drawn.ok ? drawn.sketch.length : 0 }
   }))
   await $.fs.write(`${root}/results.json`, JSON.stringify(results, null, 1))
-  $.ui.toast(`Claude Conga: ${results.filter((r: any) => r.ok).length} of ${results.length} timed drawings worked.`)
+  $.ui.log(`Claude Conga: ${results.filter((r: any) => r.ok).length} of ${results.length} timed drawings worked.`)
 }
 
 function endTurn($: EngineInterface) {
@@ -292,6 +308,7 @@ function endTurn($: EngineInterface) {
 /** Ends a turn with nothing to show for it. The next person need not wait for its time to run out. */
 function giveUp($: EngineInterface) {
   if (turn?.ticket) letGo($, turn.ticket, turn.room)
+  if (turn?.isFirst) void enter($, EVERYONE) // nobody has drawn there, so there is nothing to come back to
   endTurn($)
 }
 
@@ -300,8 +317,8 @@ function letGo($: EngineInterface, ticket: string, where = room) {
   void $.store.delete('held').catch(() => {})
 }
 
-async function keepHeld($: EngineInterface, { ticket, room, dir, stripHeight, endsAt, shown, tries, drawn }: Turn) {
-  if (ticket) await $.store.set('held', { ticket, room: room!, at: await server($), dir, stripHeight, endsAt, shown, tries, drawn } satisfies Held).catch(() => {})
+async function keepHeld($: EngineInterface, { ticket, room, dir, stripHeight, endsAt, shown, tries, drawn, isFirst }: Turn) {
+  if (ticket) await $.store.set('held', { ticket, room: room!, at: await server($), dir, stripHeight, endsAt, shown, tries, drawn, isFirst } satisfies Held).catch(() => {})
 }
 
 /** A turn left open when the app was closed or the game reloaded: carried on if there is time, and given back if not. */
@@ -309,26 +326,28 @@ async function pickUp($: EngineInterface) {
   const held = await $.store.get('held').catch(() => undefined) as Held | undefined
   if (!held || held.at !== await server($)) return false
   const now = await $.clock.now()
-  if (held.room !== room || !held.dir || (held.endsAt ?? 0) < now + 5000) return void letGo($, held.ticket, held.room)
-  const said = await call($, 'POST', `/turns/${held.ticket}/here`)
-  if (said.status === 0) { $.ui.toast('Claude Conga: ' + said.error); return true } // the turn may still be there: nothing is thrown away
+  // After a restart the game is in everyone's line again; a line asked for by number is what they want now.
+  if ((held.room !== room && room !== EVERYONE) || !held.dir || (held.endsAt ?? 0) < now + 5000) return void letGo($, held.ticket, held.room)
+  const said = await call($, 'POST', `/turns/${held.ticket}/here`, undefined, held.room)
+  if (said.status === 0) { tell($, said.error!); return true } // the turn may still be there: nothing is thrown away
   if (said.status !== 200) {
     await $.store.delete('held').catch(() => {})
-    $.ui.toast('Claude Conga: your last turn went to the next person, so you are back in line.')
+    tell($, 'Your last turn went to the next person.')
     return false
   }
-  const mine: Turn = { ticket: held.ticket, room, dir: held.dir, stripHeight: held.stripHeight!, endsAt: held.endsAt!, shown: held.shown ?? 0, tries: held.tries ?? 0, drawn: held.drawn, waiting: [], alarm: 0 }
+  if (held.room !== room) await enter($, held.room)
+  const mine: Turn = { ticket: held.ticket, room, dir: held.dir, stripHeight: held.stripHeight!, endsAt: held.endsAt!, shown: held.shown ?? 0, tries: held.tries ?? 0, drawn: held.drawn, isFirst: held.isFirst, waiting: [], alarm: 0 }
   open($, mine, mine.endsAt - now)
   return true
 }
 
 /** Asks the server for a turn: it is theirs at once if nobody is drawing, or they wait in line. */
-async function getInLine($: EngineInterface, pictureWidthPx: number) {
+async function getInLine($: EngineInterface, pictureWidthPx: number, isOwn = false) {
   if (waiting) return
-  if (await pickUp($)) return
+  if (!isOwn && await pickUp($)) return
   const mine = waiting = { stripHeight: stripFor(pictureWidthPx) } as NonNullable<typeof waiting>
   const trouble = await askTurn($, mine)
-  if (trouble) { if (waiting === mine) waiting = undefined; return void $.ui.toast(`Claude Conga: ${trouble}`) }
+  if (trouble) { if (waiting === mine) waiting = undefined; return tell($, trouble) }
   // They pressed the button a moment ago, so they are here: no need to press again.
   if (mine.offer) return takeTurn($, mine)
   void sync($, () => waiting === mine && !mine.offer) // so that the line is ready to show after their turn
@@ -345,13 +364,30 @@ async function askTurn($: EngineInterface, mine: NonNullable<typeof waiting>): P
   if (said.status !== 200 && said.status !== 202) return said.error ?? 'the conga line did not answer.'
   if (said.status === 200) {
     const now = await $.clock.now(), dir = `${await dataDir($)}/turns/${now}`
-    mine.offer = { ticket: said.ticket, stripHeight: said.stripHeight, dir, startBy: now + said.msLeft, ready: startFrom($, said.from, said.stripHeight, dir) }
+    mine.offer = { isFirst: !said.from, ticket: said.ticket, stripHeight: said.stripHeight, dir, startBy: now + said.msLeft, ready: startFrom($, said.from, said.stripHeight, dir) }
     await $.store.set('held', { ticket: said.ticket, room, at: await server($) } satisfies Held).catch(() => {})
   } else {
     mine.ahead = said.ahead
+    if (finished) { // asked for from the finished drawing: now there is something to wait for, so the start screen shows it
+      finished = undefined
+      $.clock.after(100, () => { void $.ui.scroll({ to: 'start', in: PANE }).catch(() => {}) })
+    }
     $.clock.after(config.askMs, () => void askAgain($, mine))
   }
   $.ui.invalidate('ui.render')
+}
+
+/** News for the player, in the game bar for a while in place of its usual words. The game never shows a pop-up. */
+let news = ''
+function tell($: EngineInterface, words: string): void {
+  news = words[0]!.toUpperCase() + words.slice(1)
+  const mine = news
+  $.ui.invalidate('ui.render')
+  $.clock.after(config.newsMs, () => {
+    if (news !== mine) return
+    news = ''
+    $.ui.invalidate('ui.render')
+  })
 }
 
 /** Tells the server, until the turn is over, that the player is still there. A call that fails is simply made again. */
@@ -364,7 +400,7 @@ function checkIn($: EngineInterface, mine: Turn) {
     if (said.status === 410 && !mine.isTimeUp && (await $.clock.now()) < mine.endsAt) {
       void $.store.delete('held').catch(() => {})
       endTurn($)
-      return void $.ui.toast('Claude Conga: we lost touch with you for a while, so the next person has your place. Get in line again any time.')
+      return tell($, 'We lost touch, so your turn went to the next person.')
     }
     checkIn($, mine)
   })
@@ -377,11 +413,10 @@ async function askAgain($: EngineInterface, mine: NonNullable<typeof waiting>) {
   // A missed answer or two keeps the place; the server lets go of it after 30 seconds.
   if (trouble) return void $.clock.after(config.askMs, () => void askAgain($, mine))
   if (!mine.offer) return
-  $.ui.toast('Claude Conga: it is your turn. Press Start within a minute.')
   $.clock.after(mine.offer.startBy - (await $.clock.now()), () => {
     if (waiting !== mine) return
     leaveLine($)
-    $.ui.toast('Claude Conga: your turn went to the next person in line.')
+    tell($, 'Your turn went to the next person in line.')
   })
 }
 
@@ -395,36 +430,60 @@ function leaveLine($: EngineInterface) {
 
 /** The clock starts here, once the strip is ready to look at. */
 async function takeTurn($: EngineInterface, mine: NonNullable<typeof waiting>) {
-  const { ticket, dir, stripHeight, ready } = mine.offer!, made = await ready
+  const { ticket, dir, stripHeight, ready, isFirst } = mine.offer!, made = await ready
   if (waiting !== mine) return
   const said = made.ok ? await call($, 'POST', `/turns/${ticket}/start`) : { status: 0, error: made.error }
   if (waiting !== mine) return
-  if (said.status !== 200) { leaveLine($); return void $.ui.toast('Claude Conga could not start a turn: ' + said.error) }
+  if (said.status !== 200) { leaveLine($); return tell($, 'Could not start: ' + said.error) }
   waiting = undefined
-  open($, { ticket, room, dir, stripHeight, endsAt: (await $.clock.now()) + said.msLeft, shown: 0, tries: 0, waiting: [], alarm: 0 }, said.msLeft)
+  open($, { ticket, room, dir, stripHeight, isFirst, endsAt: (await $.clock.now()) + said.msLeft, shown: 0, tries: 0, waiting: [], alarm: 0 }, said.msLeft)
   await keepHeld($, turn!)
 }
 
+/** Leaves this line for a new one, where nobody is ahead. If none can be made, they keep their place. */
+async function ownLine($: EngineInterface, pictureWidthPx: number) {
+  const made = await call($, 'POST', '/rooms', undefined, '')
+  if (!made.room) return tell($, made.error ?? 'No new line could be made.')
+  leaveLine($)
+  await enter($, made.room)
+  await getInLine($, pictureWidthPx, true)
+}
+
+/** Says in the chat how friends can come: a row with the command, then one with the link, which is copied too. A row's id holds all it needs, so it can be drawn again after a reload. */
+async function invite($: EngineInterface, surface: string, to: string) {
+  const link = linkTo(await server($), to)
+  const { isCopied } = await $.ui.copy({ text: link, surface } as any).catch(() => ({ isCopied: false }))
+  const now = await $.clock.now()
+  for (const row of ['tell', 'link'] as const) {
+    const placed = await $.ui.place({ id: `invite-${to}-${row}-${now}` }).catch(() => undefined)
+    if (!placed?.isPlaced) $.ui.log(inviteWords(row, to, link).replace(/\[(.*?)\]\((.*?)\)/, '$1: $2').replace(/`/g, ''))
+  }
+  if (isCopied) tell($, config.inviteCopied)
+}
+const inviteWords = (row: 'tell' | 'link', to: string, link: string) => config.invited[row].replace('{number}', to.replace('CONGA-', '')).replace('{link}', link)
+const linkTo = (at: string, to: string) => `${at}/${to.replace('CONGA-', '')}`
+
 let isStarting = false
-/** How the start button looks: pressed for a blink, then loading. */
-let startLook: 'rest' | 'pressed' | 'loading' = 'rest'
+/** How the start button looks: it says Loading from the press on. */
+let startLook: 'rest' | 'loading' = 'rest'
 /** The words on the button that was pressed: they stay until it says Loading. */
 let pressedWords: string = config.startButton
+/** What they were told in the line they are leaving for one of their own: it stays until the new one is there. */
+let leaving: string | undefined
 let scrollCount = 0
 /** A press that is waited for gets a spinner from the app, so Start is not; a second press meanwhile does nothing. */
-async function startOnce($: EngineInterface, pictureWidthPx: number) {
+async function startOnce($: EngineInterface, pictureWidthPx: number, isOwn = false) {
   if (isStarting) return
   isStarting = true
-  pressedWords = waiting?.offer ? config.startReady : config.startButton
-  startLook = 'pressed'
+  leaving = isOwn ? aheadWords(waiting?.ahead) : undefined
+  pressedWords = isOwn ? config.startOwn : waiting?.offer ? config.startReady : config.startButton
+  startLook = 'loading'
   $.ui.invalidate('ui.render')
-  $.clock.after(150, () => {
-    if (!isStarting) return
-    startLook = 'loading'
-    $.ui.invalidate('ui.render')
-  })
-  await (waiting?.offer ? takeTurn($, waiting) : await server($) ? getInLine($, pictureWidthPx) : startTurn($, pictureWidthPx)).catch((error: unknown) => $.ui.toast('Claude Conga could not start a turn: ' + String(error)))
+  // A panel left open for days has not heard of a newer version: then the button turns into Update.
+  const isOld = !waiting && !!(await server($)) && await checkVersion($).catch(() => false) && !!outdated
+  if (!isOld) await (isOwn ? ownLine($, pictureWidthPx) : waiting?.offer ? takeTurn($, waiting) : await server($) ? getInLine($, pictureWidthPx) : startTurn($, pictureWidthPx)).catch((error: unknown) => tell($, 'Could not start: ' + String(error)))
   isStarting = false
+  leaving = undefined
   startLook = 'rest'
   $.ui.invalidate('ui.render')
 }
@@ -446,7 +505,7 @@ async function pressUpdate($: EngineInterface) {
   startLook = 'loading'
   $.ui.invalidate('ui.render')
   const trouble = await updateGame($).catch((error: unknown) => 'Claude Conga could not update: ' + String(error))
-  if (trouble) $.ui.toast(trouble)
+  if (trouble) tell($, trouble)
   isStarting = false
   startLook = 'rest'
   $.ui.invalidate('ui.render')
@@ -467,20 +526,27 @@ async function submit($: EngineInterface, mine: Turn) {
   done.isJoining = false
   if (!added.ok) {
     done.error = added.error
-    $.ui.toast(mine.ticket ? `Claude Conga: ${added.error}` : 'Claude Conga could not add this piece: ' + added.error)
+    tell($, 'Could not share: ' + added.error)
   }
-  if (finished === done) landing = true
+  if (finished === done) { landing = true; isSliding = added.ok }
   if (added.ok) $.clock.after(0, () => nameSession($))
   await note($, { lastSubmit: added })
   $.ui.invalidate('ui.render')
 }
 
+/** Brings the line up to date during the turn, and cuts the drawing on show to fit its end, so that Share has nothing slow left to do. */
+function getReady($: EngineInterface, mine: Turn) {
+  const version = mine.shown
+  if (mine.ticket) mine.ready = { version, piece: readyPiece($, mine.drawn ?? '', mine.stripHeight, `${mine.dir}/v${version}`, () => turn === mine && mine.shown === version) }
+}
+
 /** Sends the piece, then brings the line up to date with it and everyone else's. */
 async function shareOut($: EngineInterface, mine: Turn): Promise<Made> {
-  const since = await $.clock.now(), said = await share($, mine.ticket!, mine.drawn ?? '', mine.room!)
+  const since = await $.clock.now(), ready = mine.ready, said = await share($, mine.ticket!, mine.drawn ?? '', mine.room!)
   void $.store.delete('held').catch(() => {})
   if (said.status !== 200) return { ok: false, error: said.error ?? 'it was not accepted.' }
-  const trouble = await sync($)
+  const early = ready?.version === mine.shown ? await ready.piece : undefined
+  const trouble = early && await joinReady($, early) ? undefined : await sync($)
   return trouble ? { ok: false, error: 'your piece was shared, but the line could not be shown. ' + trouble } : { ok: true, ms: (await $.clock.now()) - since }
 }
 
@@ -497,6 +563,7 @@ async function openGame($: EngineInterface) {
   startWidth = undefined
   if (!turn && !waiting) await Promise.all([checkComputer($), checkVersion($)]).catch(() => {})
   const opened = await show($)
+  if (opened.isPlaced) beat($) // on screen from now, not from its first pulse, or the bar would show Start for a moment
   if (opened.isPlaced) await update($, isPlaying, () => true, { lasts: 'transcript' })
   $.ui.invalidate('ui.render')
   return opened.isPlaced ? undefined : `${config.name} could not open: ${opened.reason}`
@@ -504,6 +571,9 @@ async function openGame($: EngineInterface) {
 
 /** The picture's width on the start screen, while that is what the panel shows. */
 let startWidth: number | undefined
+
+/** How wide a picture is in the panel, whatever it shows. */
+let paneWidthPx = 0
 
 /** Whether the desktop app has the panel on screen, by its pulse. */
 let isUp = false
@@ -531,25 +601,26 @@ function typeName($: EngineInterface, text: string) {
   $.ui.invalidate('ui.render')
 }
 
-/** Whether the panel is open on the start screen: then the game bar has nothing to say. */
-async function isAtStart($: EngineInterface, surface: string) {
-  if (turn || finished) return false
+/** Whether the panel is on screen. When it is not, the game bar has a button that opens it, whatever is going on. */
+async function isPanelUp($: EngineInterface, surface: string) {
   if (surface === 'desktop') return isUp
-  return startWidth !== undefined && (await $.ui.panes().catch(() => [])).some(p => p.id === PANE && p.isShown)
+  return (await $.ui.panes().catch(() => [])).some(p => p.id === PANE && p.isShown)
 }
 
-/** The game bar's Start: it opens the panel on the start screen. */
-async function pressStart($: EngineInterface) {
-  if (isStarting) return
+/**
+ * The game bar's Get In Line, over a finished drawing: the same as the start screen's, without going there first. The drawing stays up
+ * until the next turn takes its place, or the start screen says how many are ahead.
+ */
+async function pressNext($: EngineInterface) {
+  if (isStarting || !finished) return
+  if (finished.isJoining) await joining // until it is shared, the turn is still theirs
+  if (!turn && !waiting && finished) await startOnce($, paneWidthPx)
+}
+
+/** The game bar's Open: it shows the panel as it stands. */
+async function pressOpen($: EngineInterface) {
   const trouble = await openGame($)
-  if (trouble) $.ui.toast(trouble)
-}
-
-/** The bar's Start, when this player's turn has come. */
-function pressTake($: EngineInterface, surface: string) {
-  if (surface !== 'desktop') void $.ui.open({ id: PANE, title: config.name, backgroundColor: config.background })
-  else if (!isUp) void show($)
-  void startOnce($, 0) // the server has already said how high the strip is
+  if (trouble) tell($, trouble)
 }
 
 let isNamed = !config.sessionTitle
@@ -580,9 +651,10 @@ async function suggest($: EngineInterface) {
 
 async function land($: EngineInterface) {
   isLanding = false
-  if (turn) return void (landing = false)
+  if (!landing) return
+  if (turn) return void (landing = isSliding = false)
   const moved = await $.ui.scroll({ to: 'end', in: PANE }).catch((error: unknown) => String(error))
-  landing = false
+  landing = isSliding = false
   await note($, { landed: { moved } })
   $.ui.invalidate('ui.render')
 }
@@ -601,11 +673,11 @@ function setAlarm($: EngineInterface, mine: Turn, ms: number) {
 async function timeUp($: EngineInterface, mine: Turn) {
   if (turn !== mine || mine.isDev) return
   if (mine.shown) {
-    $.ui.toast('Claude Conga: time is up. Your latest version was shared.')
+    tell($, 'Time is up. Your drawing was shared.')
     return submit($, mine)
   }
   giveUp($)
-  $.ui.toast('Claude Conga: time is up with nothing drawn, so this turn is a pass.')
+  tell($, 'Time is up, so this turn is a pass.')
 }
 
 async function holdClock($: EngineInterface, mine: Turn) {
@@ -709,7 +781,7 @@ async function startTurn($: EngineInterface, pictureWidthPx: number) {
   if (!(await takeAhead($, key, readyDir, dir))) {
     await $.fs.write(`${dir}/turn.json`, JSON.stringify({ from, stripHeight }))
     const ready = await start($, from, stripHeight, dir)
-    if (!ready.ok) return void $.ui.toast('Claude Conga could not start a turn: ' + ready.error)
+    if (!ready.ok) return tell($, 'Could not start: ' + ready.error)
   }
   open($, { dir, stripHeight, endsAt: (await $.clock.now()) + config.turnMs, shown: 0, tries: 0, waiting: [], alarm: 0 }, config.turnMs)
 }
@@ -723,6 +795,7 @@ function open($: EngineInterface, mine: Turn, ms: number) {
   $.clock.after(200, () => suggest($))
   setAlarm($, mine, ms)
   if (mine.ticket) checkIn($, mine)
+  getReady($, mine)
   $.ui.invalidate('ui.render')
 }
 
@@ -733,6 +806,7 @@ export const register: Register = on => {
   const pixels = new Map<string, string>()
   let isStill = false // the person asks for less motion
   let bands: string[] | undefined // what moves over it
+  let signs: string[] | undefined // the game's name in two words, over the start screen's picture
   let scenery: string | undefined // the start screen's picture; empty if it could not be read
 
   on('session.start', async ($, e, next) => {
@@ -742,8 +816,8 @@ export const register: Register = on => {
     if (kept?.width && kept?.height && !measured.width) cell = kept
     $.ui.invalidate('ui.render')
     await $.command.register({ name: 'conga', description: 'Play Claude Conga', immediate: true })
+    await $.command.register({ name: 'conga-uninstall', description: 'Remove Claude Conga and everything it keeps on this computer' })
     if (await server($)) await enter($, room)
-    if (await $.fs.exists(adminFile($)).catch(() => false)) await $.command.register({ name: 'conga-remove', description: 'Take a drawing down from the conga line' })
     if (await isWorkingCopy($)) {
       await $.command.register({ name: 'conga-bench', description: 'Time four Claude Conga drawings (uses your plan)' })
       await $.command.register({ name: 'conga-check', description: 'Check that pictures are made and joined as they should be (no Claude)' })
@@ -754,7 +828,18 @@ export const register: Register = on => {
     return next(e)
   })
 
+  on('command.run', { command: 'conga-uninstall' }, async $ => {
+    if (turn) giveUp($)
+    if (waiting) leaveLine($)
+    await $.ui.close({ id: PANE }).catch(() => {}) // so that nothing writes while it goes
+    await update($, isPlaying, () => false, { lasts: 'transcript' })
+    finished = undefined
+    await enter($, EVERYONE)
+    return { text: await uninstallGame($) }
+  })
+
   on('command.run', { command: 'conga' }, async ($, e) => {
+    if (isGone) return { text: 'Claude Conga is uninstalled. Start a new session, and install it again to play.' }
     const words = e.args?.trim() ?? ''
     let said: string | undefined
     if (await server($)) {
@@ -766,7 +851,7 @@ export const register: Register = on => {
         said = `This is ${to}. Friends join it with /conga ${to!.replace('CONGA-', '')}`
       }
       if (!to) return { text: 'Use /conga for the line everyone is in, /conga 5412 for a line with a number, or /conga new for a line of your own.' }
-      if (to !== room && turn) return { text: `Finish or cancel your turn in ${room} first.` }
+      if (to !== room && turn) return { text: `Finish or end your turn in ${room} first.` }
       if (to !== room) leaveLine($)
       await enter($, to)
     }
@@ -779,8 +864,6 @@ export const register: Register = on => {
     $.clock.after(0, () => bench($))
     return { text: `Timing ${config.bench.length} drawings. A note will show when they are done, in a minute or two.` }
   })
-
-  on('command.run', { command: 'conga-remove' }, async ($, e) => ({ text: await takeDown($, e.args ?? '') }))
 
   on('command.run', { command: 'conga-check' }, async $ => ({ text: await check($) }))
 
@@ -800,7 +883,7 @@ export const register: Register = on => {
     void note($, { lastPrompt: { origin: e.origin.kind, attachments: images.length, wasMidTurn: !!e.turnId } })
     $.ui.invalidate('ui.render')
     return next(e.text.trim() ? e : { ...e, text })
-  }).catch(($, e, next) => (next.called ? next(e) : { drop: 'Claude Conga could not read that prompt. Try again, or press Cancel turn.' }))
+  }).catch(($, e, next) => (next.called ? next(e) : { drop: 'Claude Conga could not read that prompt. Try again, or press End Turn.' }))
 
   on('turn.start', ($, e, next) => {
     if (e.agentId === undefined) {
@@ -831,29 +914,43 @@ export const register: Register = on => {
     return { turnId: e.turnId, index: e.index, answer, toolUses: [], stopReason: 'end_turn', usage: null }
   })
 
+  on('ui.render', { component: 'Placed' }, async ($, e, next) => {
+    const [, to, row] = /^invite-(CONGA-\d+)-(tell|link)-/.exec(e.props.id) ?? []
+    if (!to || e.props.plugin !== $.plugin.name) return next(e)
+    const { Markdown } = $.ui.resolve(e)
+    return <Markdown text={inviteWords(row as 'tell' | 'link', to, linkTo(await server($), to))} />
+  })
+
   on('ui.render', { component: 'AbovePrompt' }, async ($, e, next) => {
     if (e.surface !== 'desktop' && e.surface !== 'terminal') return next(e)
     const mine = turn
     if (!mine && !(await read($, isPlaying))) return next(e)
     const isMaker = await isWorkingCopy($)
     const { Box, Button, Client } = $.ui.resolve(e)
-    const inLine = waiting
-    // A turn that comes at once is taken for them, so while it starts there is nothing to press.
+    const inLine = waiting, here = mine ? mine.room : (await server($)) ? room : undefined
+    const inviting = here && here !== EVERYONE && <Button key="invite" label={config.invite} onPress={() => { void invite($, e.surface, here) }} />
+    const isOpen = await isPanelUp($, e.surface)
+    // Share is the one that stands out, once there is something to share.
+    const opening = !isOpen && <Button key="open" label={config.gameBar.start} variant={mine?.shown ? undefined : 'primary'} onPress={() => { void pressOpen($) }} />
+    // A turn that comes at once is taken for them, so while it starts there is nothing to press but Open.
     if (!mine && inLine && !isStarting) return (
       <Box flexDirection="row" gap={2} alignItems="center">
-        <Client key="bar" module="./bar.tsx" flexGrow={1} height={1} props={{ endsAt: inLine.offer?.startBy ?? null, pausedMs: null, call: config.startCall, isDrawing: false, label: inLine.offer ? yourTurn() : aheadWords(inLine.ahead) }} />
-        {inLine.offer && <Button key="take" label={config.startReady} variant="primary" onPress={() => pressTake($, e.surface)} />}
+        <Client key="bar" module="./bar.tsx" flexGrow={1} height={1} props={{ endsAt: inLine.offer?.startBy ?? null, pausedMs: null, call: config.startCall, isDrawing: false, label: inLine.offer ? yourTurn() : news || aheadWords(inLine.ahead) }} />
+        {opening}
+        {inviting}
         <Button key="leave" label={inLine.offer ? config.gameBar.pass : config.gameBar.leave} onPress={() => leaveLine($)} />
       </Box>
     )
-    // Between turns the bar opens the game. With the start screen up there is nothing to add to it.
-    if (!mine && !isStarting && await isAtStart($, e.surface)) return next(e)
-    if (!mine && !isStarting) $.clock.after(0, () => { void askVersion($) })
+    // Between turns, with the start screen up, there is nothing to press: the button is there. Over a finished drawing there is none, so the bar has it.
+    if (!mine && !isStarting && !isOpen) $.clock.after(0, () => { void askVersion($) })
     const isUpdating = isStarting && pressedWords === config.startUpdate
     if (!mine) return (
       <Box flexDirection="row" gap={2} alignItems="center">
-        <Client key="bar" module="./bar.tsx" flexGrow={1} height={1} props={{ endsAt: null, pausedMs: null, call: config.startCall, isDrawing: isStarting, label: isUpdating ? config.startUpdating : isStarting ? config.gameBar.starting : outdated ? config.needsUpdate : config.gameBar.idle }} />
-        {!isStarting && <Button key="open" label={outdated ? config.startUpdate : config.gameBar.start} variant="primary" onPress={() => outdated ? void pressUpdate($) : pressStart($)} />}
+        <Client key="bar" module="./bar.tsx" flexGrow={1} height={1} props={{ endsAt: null, pausedMs: null, call: config.startCall, isDrawing: isStarting, label: isUpdating ? config.startUpdating : isStarting ? config.gameBar.starting : news ? news : outdated && (!isOpen || finished) ? config.needsUpdate : config.gameBar.idle }} />
+        {!isStarting && inviting}
+        {!isStarting && outdated && (!isOpen || finished) ? <Button key="open" label={config.startUpdate} variant="primary" onPress={() => { void pressUpdate($) }} />
+          : !isStarting && isOpen && finished ? <Button key="next" label={config.startButton} variant="primary" onPress={() => { void pressNext($) }} />
+          : opening}
       </Box>
     )
     return (
@@ -863,15 +960,17 @@ export const register: Register = on => {
           pausedMs: mine.pausedMs ?? null,
           call: config.lastCall,
           isAsking: !!mine.isAskingToCancel,
-          isDrawing: !!mine.isDrawing && !mine.isDev && !mine.isAskingToCancel,
-          label: mine.isAskingToCancel ? 'Throw this drawing away?' : mine.isDev ? config.gameBar.dev : mine.isInking ? config.gameBar.inking : mine.isDrawing ? config.gameBar.drawing : mine.shown ? config.gameBar.drawn : config.gameBar.ready,
+          isDrawing: !!mine.isDrawing && !news && !mine.isDev && !mine.isAskingToCancel,
+          label: mine.isAskingToCancel ? 'Throw this drawing away?' : news ? news : mine.isDev ? config.gameBar.dev : mine.isInking ? config.gameBar.inking : mine.isDrawing ? config.gameBar.drawing : mine.shown ? config.gameBar.drawn : config.gameBar.ready,
         }} />
         {isMaker && !mine.ticket && !mine.isAskingToCancel && <Button key="dev" label={mine.isDev ? 'Back to game' : 'Dev'} onPress={() => toggleDev($, mine)} />}
+        {opening}
+        {!mine.isAskingToCancel && inviting}
         {!mine.isAskingToCancel && mine.shown > 0 && <Button key="submit" label="Share" variant="primary" onPress={() => { void submit($, mine) }} />}
         {mine.isAskingToCancel && <Button key="keep" label="Keep drawing" onPress={() => { mine.isAskingToCancel = false; $.ui.invalidate('ui.render') }} />}
         {mine.isAskingToCancel
           ? <Button key="discard" label="Throw away" onPress={() => giveUp($)} />
-          : <Button key="cancel" label="Cancel turn" onPress={() => {
+          : <Button key="cancel" label="End Turn" onPress={() => {
               if (!mine.tries) return giveUp($)
               mine.isAskingToCancel = true
               $.ui.invalidate('ui.render')
@@ -912,6 +1011,7 @@ export const register: Register = on => {
       beat($)
       return next(e)
     }
+    if (e.element === 'slide') { void land($); return next(e) }
     if (e.element === 'name') {
       const { name, isSent } = e.data as { name: string; isSent?: boolean }
       typeName($, name)
@@ -942,12 +1042,13 @@ export const register: Register = on => {
       const { Text } = $.ui.resolve(e)
       return <Text>Claude Conga needs the desktop app or a terminal that shows pictures.</Text>
     }
-    const { Box, Text, Button, Image } = $.ui.resolve(e)
+    const { Box, Text, Button, Image, Client } = $.ui.resolve(e)
     isLineShown = false
     const isFull = e.props.placement === 'full'
     const size = isFull ? 'full' : 'small'
 
     const frame = tileBox(e.props.bodyColumns, cell)
+    if (!isFull) paneWidthPx = (frame.rows * cell.height * 16) / 9
     if (turn) {
       const mine = turn
       // While Claude sketches: the bare strip, with the pencil lines so far laid over it.
@@ -962,13 +1063,14 @@ export const register: Register = on => {
           </Box>
         )
       })()
-      const hint = e.surface === 'desktop' && !mine.isDrawing && !mine.shown && !(await $.store.get('hasDrawn').catch(() => true)) && (() => {
+      const hint = e.surface === 'desktop' && !mine.isDrawing && !mine.shown && (mine.isFirst || !(await drawnIn($)).includes(mine.room ?? 'alone')) && (() => {
         const { Svg } = $.ui.resolve(e)
-        const top = Math.ceil((frame.rows * mine.stripHeight) / 1080), room = (frame.rows - top) * cell.height
-        const width = Math.round(Math.min(e.props.bodyColumns * cell.width, (room * 600) / 290) * 0.75)
+        const words = mine.isFirst ? config.firstHere : config.firstTime
+        const top = mine.isFirst ? 0 : Math.ceil((frame.rows * mine.stripHeight) / 1080), space = (frame.rows - top) * cell.height
+        const width = Math.round(Math.min(e.props.bodyColumns * cell.width, (space * 600) / 290) * 0.75)
         return (
-          <Box key="hint" position="absolute" top={top} left={0} width="100%" justifyContent="center">
-            <Svg source={handNote(config.firstTime, width)} alt={config.firstTime.join(' ')} width={width} height={Math.round((width * 290) / 600)} />
+          <Box key="hint" position="absolute" top={mine.isFirst ? Math.max(0, Math.floor((frame.rows - (width * 290) / 600 / cell.height) / 2)) : top} left={0} width="100%" justifyContent="center">
+            <Svg source={handNote(words, width, !mine.isFirst)} alt={words.join(' ')} width={width} height={Math.round((width * 290) / 600)} />
           </Box>
         )
       })()
@@ -992,6 +1094,7 @@ export const register: Register = on => {
       const png = (await $.fs.read(`${finished.dir}/v${finished.shown}-small.png`, { as: 'bytes' })).base64
       return (
         <Box flexDirection="column" width="100%" minHeight={e.props.scroll.bodyRows} backgroundColor={config.background}>
+          {e.surface === 'desktop' && measure($, e)}
           <Box width="100%" height={frame.rows} flexShrink={0} overflow="hidden">
             <Box position="absolute" top={0} left={frame.left} width={frame.columns} height={frame.rows}>
               <Image source={{ png }} columns={frame.columns} rows={frame.rows} alt="Your finished piece" />
@@ -1009,34 +1112,37 @@ export const register: Register = on => {
       const isOld = !!outdated && !waiting && (!isStarting || pressedWords === config.startUpdate)
       const isStuck = !!missing && !waiting && !isStarting
       const words = isStuck ? config.startAgain : isOld ? (isStarting ? config.startUpdating : config.startUpdate) : startLook === 'loading' ? config.startLoading : isStarting ? pressedWords : waiting?.offer ? config.startReady : config.startButton
-      const inLine = waiting && !waiting.offer && !isStarting ? aheadWords(waiting.ahead) : '' // then there is nothing to press, only this to read
-      const under = isStuck ? missing : waiting?.offer && !isStarting ? yourTurn() : ''
+      const inLine = leaving ?? (waiting && !waiting.offer && !isStarting ? aheadWords(waiting.ahead) : '') // then the only thing to press is a line of their own
+      const own = leaving && startLook === 'loading' ? config.startLoading : config.startOwn, pressOwn = () => { if (!isStarting && waiting && !waiting.offer) void startOnce($, pictureWidthPx, true) }
+      const under = isStuck ? missing : ''
       // Asked for once: with a name kept, the field never shows again.
-      const isNameless = !isStuck && !isOld && !(await readName($)) && !waiting && !isStarting, isOff = isNameless && !isName(typedName)
+      const isNameless = !isStuck && !isOld && !(await readName($)) && !waiting && !isStarting, isNaming = isNameless && !isName(typedName) // the button comes once there is a name
       const press = async () => {
         if (isStarting) return
-        if (isStuck) return checkComputer($).then(() => $.ui.invalidate('ui.render'))
-        if (isOld) return void pressUpdate($) // not waited for: loading the new copy waits for every press to end
+        if (isStuck) { await checkComputer($); return $.ui.invalidate('ui.render') }
+        if (isOld) return void pressUpdate($)
         if (!playerName && !waiting) {
           if (!isName(typedName)) return
           await keepName($, typedName)
         }
-        // A panel left open for days has not heard of a newer version.
-        if (!waiting && isShared && await checkVersion($).catch(() => false) && outdated) return $.ui.invalidate('ui.render')
         if (!waiting || waiting.offer) void startOnce($, pictureWidthPx)
       }
       pressName = press
+      // Never waited for: the app puts a spinner of its own on a button until its press has ended, and a new copy cannot load before that.
+      const pressNow = () => { void press() }
       const { Input } = $.ui.resolve(e)
       if (e.surface !== 'desktop') return (
         <Box width="100%" height={rows} flexDirection="column" gap={1} alignItems="center" justifyContent="center">
           <Text bold>{`${config.emblem} ${config.name}`}</Text>
           {isNameless && <Box width={28}><Input key="name" placeholder={config.nameField} onInput={text => typeName($, text)} onSubmit={text => { typeName($, text); void press() }} /></Box>}
-          {inLine ? <Text>{inLine}</Text> : isOff ? <Text dimColor>{words}</Text> : <Button key="start" label={words} variant="primary" onPress={press} />}
+          {inLine && <Text>{inLine}</Text>}
+          {inLine ? <Button key="own" label={own} onPress={pressOwn} /> : !isNaming && <Button key="start" label={words} variant="primary" onPress={pressNow} />}
           {under && <Text>{under}</Text>}
         </Box>
       )
-      const { Client, Svg } = $.ui.resolve(e)
+      const { Svg } = $.ui.resolve(e)
       scenery ??= await $.fs.read(`${$.plugin.root}/starter/room.png`, { as: 'bytes' }).then(f => f.base64, () => '')
+      signs ??= await Promise.all([1, 2].map(i => $.fs.read(`${$.plugin.root}/starter/name-${i}.svg`))).catch(() => [])
       bands ??= await Promise.all(Array.from({ length: BANDS }, (_, i) => $.fs.read(`${$.plugin.root}/starter/room-${i + 1}.svg`))).catch(() => [])
       const bodyWidth = Math.round(e.props.bodyColumns * cell.width)
       const place = clubLayout(e.props.bodyColumns, rows, cell), { columns, rows: tall, left } = place.picture
@@ -1053,21 +1159,28 @@ export const register: Register = on => {
               <Svg source={band} alt=" " width={Math.round(columns * cell.width)} height={Math.round(tall * cell.height)} />
             </Box>
           ))}
-          <Box position="absolute" top={isNameless ? Math.max(place.nameEnd, place.above - 3) : place.above} left={0} width="100%" flexDirection="column" alignItems="center" gap={1}>
+          {signs.map((sign, i) => (
+            <Box key={`sign-${i}`} position="absolute" top={place.name.tops[i]} left={0} width="100%" justifyContent="center">
+              <Svg source={sign} alt={config.name.split(' ')[i] ?? ' '} width={place.name.width} height={place.name.height} />
+            </Box>
+          ))}
+          <Box position="absolute" top={isNameless ? Math.max(place.nameEnd, place.above - 3) : inLine ? Math.max(place.nameEnd, place.above - 2) : place.above} left={0} width="100%" flexDirection="column" alignItems="center" gap={1}>
             {isNameless && (
               <Box key="name-box" width={Math.round((place.button.width / cell.width) * 10) / 10} height={Math.round((place.button.height / cell.height) * 10) / 10} flexShrink={0}>
                 <Box position="absolute" top={0} left={0}>
-                  <Svg source={clubField(isTyping ? typedName : config.nameField, !isTyping, place.button.width, place.button.height)} alt={isTyping ? typedName || ' ' : config.nameField} width={place.button.width} height={place.button.height} />
+                  <Svg source={clubField(isTyping ? typedName : config.nameField, !isTyping, place.button.width, place.button.height, place.pen)} alt={isTyping ? typedName || ' ' : config.nameField} width={place.button.width} height={place.button.height} />
                 </Box>
                 <Box position="absolute" top={0} left={0} width="100%" height="100%">
-                  <Client key="name" module="./field.tsx" width="100%" height="100%" props={{ letters: config.nameLetters }} />
+                  <Client key="name" module="./field.tsx" width="100%" height="100%" props={{ fit: NAME_FIT }} />
                 </Box>
               </Box>
             )}
-            {inLine ? <Svg key="in-line" source={clubWords(inLine, bodyWidth, place.button.height)} alt={inLine} width={bodyWidth} height={place.button.height} />
-            : isOff ? <Svg key="start-off" source={clubButton(words, place.button.width, place.button.height, 'off', config.startScreen.button)} alt={words} width={place.button.width} height={place.button.height} />
-            : <Button key="start" label={words === config.startLoading ? config.startButton : words} plain onPress={press}>
-              <Svg source={clubButton(words, place.button.width, place.button.height, startLook, config.startScreen.button)} alt={words} width={place.button.width} height={place.button.height} />
+            {inLine && <Svg key="in-line" source={clubWords(inLine, bodyWidth, place.button.height)} alt={inLine} width={bodyWidth} height={place.button.height} />}
+            {inLine ? <Button key="own" label={config.startOwn} plain onPress={pressOwn}>
+              <Svg source={clubButton(own, place.button.width, place.button.height, leaving ? startLook : 'rest', config.startScreen.button, place.pen)} alt={own} width={place.button.width} height={place.button.height} />
+            </Button>
+            : !isNaming && <Button key="start" label={words === config.startLoading ? config.startButton : words} plain onPress={pressNow}>
+              <Svg source={clubButton(words, place.button.width, place.button.height, startLook, config.startScreen.button, place.pen)} alt={words} width={place.button.width} height={place.button.height} />
             </Button>}
           </Box>
           {under && (
@@ -1101,14 +1214,19 @@ export const register: Register = on => {
     isLineShown = true
     isAtEnd = from >= lowest - 1
     $.clock.after(0, () => { void watch($, e.surface) })
+    // Their own drawing was at the top of the panel; the line's end is at the bottom. It slides there with the rest of the line behind it, as a cover over
+    // the line itself, which moves to its end once the two look the same.
+    const newest = state ? (state.height / config.full.height - 1) * frame.rows : 0 // where their drawing begins
+    const way = newest - Math.max(0, drawn - bodyRows)
+    const slide = landing && isSliding && !isFull && !under && e.surface === 'desktop' && !isStill && way > 0 ? way : 0
     if (landing) {
       // Held until the view is there, so a redraw meanwhile does not show the top.
       if (!isLanding) {
         isLanding = true
-        $.clock.after(100, () => land($))
+        $.clock.after(slide ? config.slideMs + 600 : 100, () => land($)) // the slide says itself when it is over; this is should it not
       }
     }
-    const load = tilesToLoad(tiles, (from + bodyRows / 2) / frame.rows, config.imageBudgetBytes - (under?.ink?.length ?? 0) * 0.75)
+    const load = tilesToLoad(tiles, (from + bodyRows / 2) / frame.rows, config.imageBudgetBytes / (slide ? 2 : 1) - (under?.ink?.length ?? 0) * 0.75)
     for (const id of pixels.keys()) if (!load.has(id)) pixels.delete(id)
     await Promise.all(tiles.filter(t => load.has(t.id) && !pixels.has(t.id)).map(async t => {
       pixels.set(t.id, (await $.fs.read(`${data}/tiles/${t.file}`, { as: 'bytes' })).base64)
@@ -1132,6 +1250,20 @@ export const register: Register = on => {
         ))}
         {total > drawn && <Box key="room-below" width="100%" height={total - drawn} flexShrink={0} />}
         {under && pencilled($, e, under, frame, cell)}
+        {!!slide && (
+          <Box key="cover" position="absolute" top={0} left={0} width="100%" height={bodyRows} overflow="hidden" flexDirection="column" backgroundColor={config.background}>
+            <Client key="slide" module="./slide.tsx" props={{ rows: slide, ms: config.slideMs }} />
+            <Box width="100%" height={drawn - newest} flexShrink={0}>
+              {tiles.map((tile, i) => pixels.has(tile.id) && (
+                <Box key={`slide-${i}`} position="absolute" top={i * frame.rows - newest} left={0} width="100%" height={rowsOf(i)} overflow="hidden">
+                  <Box position="absolute" top={0} left={frame.left} width={frame.columns} height={frame.rows}>
+                    <Image source={{ png: pixels.get(tile.id)! }} columns={frame.columns} rows={frame.rows} alt=" " />
+                  </Box>
+                </Box>
+              ))}
+            </Box>
+          </Box>
+        )}
         {!tiles.length && <Text color={config.ink}>Nothing drawn yet.</Text>}
       </Box>
     )

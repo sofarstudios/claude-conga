@@ -5,7 +5,7 @@ import { ink } from './picture'
 import { readSketch } from './sketch'
 
 export type Attached = { mediaType: string; base64: string }
-export type Job = { dir: string; version: number; stripHeight: number; prompt: string; sketch?: string; images: Attached[]; signal?: AbortSignal; onText?: (text: string) => void; onInk?: (sketch: string) => void; model?: string; measure?: boolean }
+export type Job = { dir: string; version: number; stripHeight: number; prompt: string; sketch?: string; images: Attached[]; signal?: AbortSignal; onText?: (text: string) => void; onInk?: (sketch: string) => void; model?: string; measure?: boolean; /** The first of its line: nothing above to carry on from. */ isFirst?: boolean }
 export type Drawn =
   | { ok: true; sketch: string; modelMs: number; inkMs: number; tokens: number; isCut: boolean }
   | { ok: false; error: string; isCancelled?: boolean }
@@ -21,14 +21,16 @@ export async function draw($: EngineInterface, job: Job): Promise<Drawn> {
   const picture = (mediaType: string, data: string) => ({ type: 'image', source: { type: 'base64', media_type: mediaType, data } })
   const words = (text: string) => ({ type: 'text', text })
 
-  const content: { type: string; [k: string]: unknown }[] = [
+  const content: { type: string; [k: string]: unknown }[] = job.isFirst ? [
+    words('This is the first drawing of a new line. There is no strip and there are no hand-offs, so nothing has to be picked up: the whole canvas is bare and yours. Draw the thing whole, its top a little under the top edge, and hand over at the bottom as always.'),
+  ] : [
     words('The strip:'), picture('image/png', (await $.fs.read(`${job.dir}/strip-plain.png`, { as: 'bytes' })).base64),
   ]
-  if (job.measure ?? config.sendEdgeMeasurements)
+  if (!job.isFirst && (job.measure ?? config.sendEdgeMeasurements))
     content.push(words('The hand-offs to pick up, left to right, where they cross the bottom of the strip:\n' + (await $.fs.read(`${job.dir}/edges.txt`))))
   if (job.sketch) content.push(words('The current drawing:\n' + job.sketch))
   for (const image of job.images) content.push(words('An image the person attached, to reinterpret:'), picture(image.mediaType, image.base64))
-  content.push(words(`The person's prompt, written while looking at the strip: ${job.prompt || '(none, only the attached image)'}`))
+  content.push(words(`The person's prompt${job.isFirst ? '' : ', written while looking at the strip'}: ${job.prompt || '(none, only the attached image)'}`))
 
   const asked = await $.clock.now()
   const stream = $.model.stream({
@@ -60,7 +62,7 @@ export async function draw($: EngineInterface, job: Job): Promise<Drawn> {
   job.onText?.(drawn.sketch + '\n')
   job.onInk?.(drawn.sketch)
   await $.fs.write(`${job.dir}/v${job.version}.txt`, drawn.sketch)
-  const inked = await ink($, drawn.sketch, job.dir, job.version)
+  const inked = await ink($, drawn.sketch, job.dir, job.version, job.isFirst)
   if (job.signal?.aborted) return { ok: false, error: 'Cancelled.', isCancelled: true }
   if (!inked.ok) return inked
   return { ok: true, sketch: drawn.sketch, isCut: isLate, modelMs, inkMs: inked.ms, tokens: reply.usage?.output_tokens ?? 0 }

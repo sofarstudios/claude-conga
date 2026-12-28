@@ -1,9 +1,9 @@
 // Keeping everyone on the same version: the server says which is newest, and an older game offers one button that updates it.
 import type { EngineInterface } from 'claude-code'
 import { config } from '../config'
-import { isWorkingCopy } from './files'
+import { clear, dataDir, isWorkingCopy } from './files'
 import { findChrome } from './picture'
-import { ask } from './server'
+import { ask, forget } from './server'
 
 const parts = (v: string) => v.split('.').map(Number)
 const isOlder = (a: string, b: string) => { const [x, y] = [parts(a), parts(b)], i = [0, 1, 2].find(i => x[i] !== y[i]); return i !== undefined && x[i]! < y[i]! }
@@ -43,9 +43,36 @@ async function program($: EngineInterface) {
   return said?.stdout.trim().startsWith('/') ? said.stdout.trim() : 'claude'
 }
 
+/** Where an installed copy came from; nothing for one that runs from a folder of its own. */
+function installedFrom($: EngineInterface) {
+  const [, market, plugin] = /\/plugins\/cache\/([^/]+)\/([^/]+)\/[^/]+\/?$/.exec($.plugin.root) ?? []
+  return { market, plugin }
+}
+
+/** Set once the game is uninstalled: this session still has it loaded, and it must leave nothing new behind. */
+export let isGone = false
+
+/** Takes the game off this computer with all it kept: Claude Code's own uninstaller leaves what the game remembers. */
+export async function uninstallGame($: EngineInterface): Promise<string> {
+  const { market, plugin } = installedFrom($)
+  if (!market || !plugin) {
+    await forget($)
+    return 'Claude Conga has forgotten you: your name, your key and what you have seen. Type /conga to start as a new player. This copy runs from its own folder, so the game and the drawings saved here were left alone.'
+  }
+  const claude = await program($), data = await dataDir($)
+  const run = async (...args: string[]) => { const { exitCode, stdout, stderr } = await $.process.run([claude, 'plugin', ...args], { timeoutMs: 60_000 }); return exitCode === 0 ? '' : (stderr || stdout).trim().slice(0, 200) }
+  const trouble = await run('uninstall', `${plugin}@${market}`)
+  if (trouble) return `Claude Conga could not be uninstalled: ${trouble}`
+  isGone = true
+  await clear($, data)
+  await forget($)
+  const left = await run('marketplace', 'remove', market)
+  return `Claude Conga is uninstalled, and your name, key and drawings are gone from this computer. Drawings you shared stay in their lines.${left ? ` Its marketplace could not be removed: ${left}` : ''}`
+}
+
 /** Fetches the new version with Claude Code's own updater and loads it. Gives back what to tell the player when it is not simply there. */
 export async function updateGame($: EngineInterface): Promise<string | undefined> {
-  const [, market, plugin] = /\/plugins\/cache\/([^/]+)\/([^/]+)\/[^/]+\/?$/.exec($.plugin.root) ?? []
+  const { market, plugin } = installedFrom($)
   if (!market || !plugin) return 'This copy of the game was not installed from its home, so it cannot update itself. Install it again to get the newest version.'
   const claude = await program($)
   for (const args of [['marketplace', 'update', market], ['update', `${plugin}@${market}`]]) {

@@ -1,9 +1,6 @@
 data/
 .claude-plugin/types/
-node_modules/
 .DS_Store
 *.log
 .env*
-.dev.vars
-.wrangler/
 .admin

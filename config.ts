@@ -26,8 +26,15 @@ export const config = {
   leastClaudeCode: '2.1.339',
   /** In the empty field above it. A player gives a name once, before their first turn; it stays on this computer. */
   nameField: 'Your Name',
-  nameLetters: 20,
   nameLeast: 3,
+  /** The button for those waiting in line. */
+  startOwn: 'Start your own line',
+  /** The game bar's button in any line but everyone's, and the two rows it puts in the chat. The link opens the website, which passes the number on. */
+  invite: 'Invite Friends',
+  invited: { tell: 'Tell your friend to type `/conga {number}` in Claude Code.', link: "Don't have Claude Conga? Share [this link]({link})." },
+  inviteCopied: 'Link copied',
+  /** How long news stays in the game bar. */
+  newsMs: 6000,
   /** The button when others were ahead and it is this player's turn. */
   startReady: 'Start',
   /** Where the server is. Empty: there is none, and the game is played alone. */
@@ -42,18 +49,22 @@ export const config = {
   liveMs: 2000,
   /** And how often it looks while Claude is drawing, so that the finished drawing is inked at once. */
   drawingMs: 1000,
+  /** How long a shared drawing takes to slide to its place at the end of the line. */
+  slideMs: 700,
   /** Coming to a line that is further ahead than this, a player gets only its newest pieces: each takes a few seconds to ink. */
   piecesToFetch: 12,
   /** What the game bar says, by state. */
-  gameBar: { idle: '🪩 Claude Conga', start: 'Start', starting: 'Loading', ready: 'Ready for you to start drawing', drawing: 'Claude is drawing', drawn: 'Keep going or share it.', inking: 'Inking', yours: 'It is your turn, {name}', leave: 'Leave line', pass: 'Pass', dev: 'Dev mode' },
+  gameBar: { idle: '🪩 Claude Conga', start: 'Open', starting: 'Loading', ready: 'Ready for you to start drawing', drawing: 'Claude is drawing', drawn: 'Keep going or share it.', inking: 'Inking', yours: 'It is your turn, {name}', leave: 'Leave line', pass: 'Pass', dev: 'Dev mode' },
   full: { width: 1920, height: 1080 },
   small: { width: 800, height: 450 },
   /** The pane's own background, the same as an undrawn canvas. */
   background: '#f1e9d8',
   /** Written by hand under the strip, until a player's first drawing. The last line is underlined. */
   firstTime: ['Continue this drawing.', 'Describe what comes next in the', 'Claude Code prompt.'],
+  /** The same, for whoever is first in a line: there is nothing to carry on from. */
+  firstHere: ["You're the first one here!", "It's a brand new drawing.", 'Type what to draw.'],
   /** The start screen's background and lettering. */
-  startScreen: { background: '#1a1430', ink: '#ffffff', button: { orange: '#e2683a', dull: '#6d4a3f', dullInk: '#b9a59c' } },
+  startScreen: { background: '#1a1430', ink: '#ffffff', button: { orange: '#e2683a' } },
   /** Words on it. */
   ink: '#2b2b2b',
   inkError: '#b3261e',

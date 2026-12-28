@@ -71,9 +71,17 @@ async function bytes($: EngineInterface, file: string) {
   return (await $.fs.read(file, { as: 'bytes' })).base64
 }
 
-/** The same as `start`, from the sketch of the piece above, inked here; null for the starter. */
+/**
+ * The same as `start`, from the sketch of the piece above; null when this is the first of its line, which begins on bare paper.
+ * The strip is cut from that piece as it is in the line here, if it is, and inked anew if not. Only in the first case will the drawing meet it to the pixel, and `fits.txt` says so.
+ */
 export function startFrom($: EngineInterface, sketch: string | null, stripHeight: number, dir: string) {
-  return make($, dir, async () => inChrome($, { job: 'start', stripHeight }, sketch ?? await $.fs.read(`${$.plugin.root}/starter/first.txt`)))
+  return make($, dir, async () => {
+    const line = await lineDir($), end = `${line}/pieces/${String((await bookOf($, line)).pieces.length).padStart(4, '0')}`
+    const isHere = !!sketch && await $.fs.exists(`${end}.txt`) && await $.fs.read(`${end}.txt`) === sketch
+    const files = await inChrome($, { job: 'start', stripHeight, above: isHere ? await bytes($, `${end}.png`) : undefined }, sketch ?? '')
+    return isHere || !sketch ? { ...files, 'fits.txt': 'yes' } : files
+  })
 }
 
 /** Makes a turn's folder ready: the strip, what crosses it, and the bare canvas. `from` is `pieces/0001`, or nothing for the starter. */
@@ -84,9 +92,9 @@ export function start($: EngineInterface, from: string | undefined, stripHeight:
   })
 }
 
-/** Inks a sketch and joins it to its strip, as version `version` of the turn. */
-export function ink($: EngineInterface, sketch: string, dir: string, version: number) {
-  return make($, dir, async () => inChrome($, { job: 'draw', name: `v${version}`, strip: await bytes($, `${dir}/strip.png`), plain: await bytes($, `${dir}/strip-plain.png`) }, sketch))
+/** Inks a sketch and joins it to its strip, if it has one, as version `version` of the turn. */
+export function ink($: EngineInterface, sketch: string, dir: string, version: number, isFirst = false) {
+  return make($, dir, async () => inChrome($, { job: 'draw', name: `v${version}`, isMine: true, ...(!isFirst && { strip: await bytes($, `${dir}/strip.png`), plain: await bytes($, `${dir}/strip-plain.png`) }) }, sketch))
 }
 
 /** Joins a finished version to the conga line: one tall picture kept as even 16:9 tiles, so they stack without gaps at any size. */
@@ -125,19 +133,37 @@ export async function inkLive($: EngineInterface, dir: string, sketch: string, s
   return { small: files['live-small.png'].base64, full: files['live-full.png'].base64 }
 }
 
+/** A piece inked and cut for the line in `dir`, not yet part of it: `end` is the line it was made to follow. */
+export type Ready = { files: Files; end: string; book: Book }
+const endOf = (book: Book) => JSON.stringify([book.before ?? 0, book.pieces.length, book.height, book.edits ?? 0])
+
+/** Does the slow part of adding a piece, so that it can be done before the piece is shared. `inked` is where this player's own is already in ink, such as `turns/123/v2`: then it is only cut to fit, unless its strip was inked apart from the line. */
+export async function prepare($: EngineInterface, dir: string, sketch: string, stripHeight: number, inked?: string): Promise<Ready> {
+  const book = await bookOf($, dir), H = config.full.height, name = (n: number) => String(n).padStart(4, '0'), n = book.pieces.length
+  const top = n ? book.height - stripHeight : 0
+  const lastTile = top % H ? await bytes($, `${dir}/tiles/${name(Math.floor(top / H) + 1)}-full.png`) : undefined
+  const mine = inked && await $.fs.exists(inked.replace(/[^/]*$/, 'fits.txt')) && { piece: await bytes($, `${inked}-full.png`), foot: await bytes($, `${inked}-foot.png`) }
+  const files = mine ? { [`pieces/${name(n + 1)}.png`]: { base64: mine.piece }, [`pieces/${name(n + 1)}-foot.png`]: { base64: mine.foot }, ...await inChrome($, { job: 'join', top, piece: mine.piece, lastTile }) } : await inChrome($, {
+    job: 'add', top, stripHeight, name: `pieces/${name(n + 1)}`,
+    above: n ? await bytes($, `${dir}/pieces/${name(n)}.png`) : undefined,
+    foot: n ? await bytes($, `${dir}/pieces/${name(n)}-foot.png`) : undefined,
+    lastTile,
+  }, sketch)
+  return { files: { ...files, [`pieces/${name(n + 1)}.txt`]: sketch }, end: endOf(book), book: { ...book, pieces: [...book.pieces, { top, stripHeight }], height: top + H } }
+}
+
+/** Makes a prepared piece part of the line. False if the line has changed since, and nothing is written. */
+export async function addReady($: EngineInterface, dir: string, ready: Ready) {
+  if (endOf(await bookOf($, dir)) !== ready.end) return false
+  await Promise.all(Object.entries(ready.files).map(([file, data]) => $.fs.write(`${dir}/${file}`, data)))
+  await $.fs.write(`${dir}/line.json`, JSON.stringify(ready.book)) // last, so that a piece cut short is simply made again
+  return true
+}
+
 /** Inks someone's piece and joins it to the line in `dir`, in one go. */
 export function add($: EngineInterface, dir: string, sketch: string, stripHeight: number): Promise<Made> {
   return make($, dir, async () => {
-    const book = await bookOf($, dir), H = config.full.height, name = (n: number) => String(n).padStart(4, '0'), n = book.pieces.length
-    const top = n ? book.height - stripHeight : 0
-    const files = await inChrome($, {
-      job: 'add', top, stripHeight, name: `pieces/${name(n + 1)}`,
-      above: n ? await bytes($, `${dir}/pieces/${name(n)}.png`) : undefined,
-      foot: n ? await bytes($, `${dir}/pieces/${name(n)}-foot.png`) : undefined,
-      lastTile: top % H ? await bytes($, `${dir}/tiles/${name(Math.floor(top / H) + 1)}-full.png`) : undefined,
-    }, sketch)
-    // The book goes last, so that a piece cut short is simply made again.
-    for (const [file, data] of Object.entries(files)) await $.fs.write(`${dir}/${file}`, data)
-    return { [`pieces/${name(n + 1)}.txt`]: sketch, 'line.json': JSON.stringify({ ...book, pieces: [...book.pieces, { top, stripHeight }], height: top + H }) }
+    await addReady($, dir, await prepare($, dir, sketch, stripHeight))
+    return {}
   })
 }
