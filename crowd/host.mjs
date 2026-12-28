@@ -1,5 +1,5 @@
 // A stand-in for the server, in memory and on this computer only. It answers the same calls as server/worker.mjs, by the same
-// rules (rules.mjs is that server's own file), so a crowd that passes here can be sent to the real one with --at.
+// rules (rules.mjs is that server's own file, with `here` added), so a crowd that passes here can be sent to the real one with --at.
 import http from 'node:http'; import { config, kept } from './game.mjs'; import { makeRules, Refused } from './rules.mjs'
 
 async function body(req) {
@@ -16,12 +16,15 @@ export async function startHost(limits) {
   function answer(method, url, said) {
     const [, a, b, c] = url.pathname.split('/'), call = `${method} /${a}`
     if (call === 'POST /turns' && !b) {
-      const { player, stripHeight } = said
+      const { player, stripHeight, isHeld } = said
       if (typeof player !== 'string' || !player || player.length > 60) throw new Refused(400, 'Who is asking?')
       if (!Number.isInteger(stripHeight) || stripHeight < 60 || stripHeight > 240) throw new Refused(400, 'The strip must be 60 to 240 high.')
-      const { turn, ahead } = rules.ask(player, stripHeight)
+      const { turn, ahead } = rules.ask(player, stripHeight, isHeld === true)
       return turn ? [200, { ticket: turn.ticket, line: turn.line.id, after: turn.after, stripHeight, msLeft: turn.endsAt - Date.now(), from: of(turn.line).at(-1) ?? null }] : [202, { ahead }]
     }
+    if (call === 'DELETE /turns' && !b) { rules.quit(said.player); return [200, {}] }
+    if (call === 'POST /turns' && c === 'start') { const t = rules.start(b); return [200, { msLeft: t.endsAt - Date.now() - rules.slackMs }] }
+    if (call === 'POST /turns' && c === 'here') { const t = rules.here(b); return [200, { msLeft: Math.max(t.endsAt, t.heldUntil) - Date.now() }] }
     if (call === 'POST /turns' && c === 'keep') { const t = rules.keep(b); return [200, { msLeft: Math.max(t.endsAt, t.heldUntil) - Date.now() }] }
     if (call === 'POST /turns' && c === 'piece') {
       rules.find(b)

@@ -26,11 +26,12 @@ await brain.check().catch(error => {
   process.exit(2)
 })
 
+const AWAY = 30_000, CHECK_IN = 10_000 // a player this quiet has left, so the game says it is still there this often
 const dir = path.join(os.homedir(), '.cache/conga-crowd', new Date().toISOString().replace(/[:.]/g, '-'))
 fs.mkdirSync(dir, { recursive: true })
 const now = new Map(), feed = [] // what each person is up to, and what has happened
 const checks = [], startedAt = Date.now(); let state = 'playing'
-const base = (asked.at ?? await startHost({ turnMs: ms(config.turnMs), graceMs: ms(90_000), placeMs: ms(30_000), maxLines })).replace(/\/$/, '')
+const base = (asked.at ?? await startHost({ turnMs: ms(config.turnMs), graceMs: ms(90_000), placeMs: ms(30_000), startMs: ms(60_000), slackMs: ms(10_000), awayMs: ms(AWAY), maxLines })).replace(/\/$/, '')
 const say = (who, kind, text, line) => {
   const e = { n: feed.length + 1, seconds: Math.round((Date.now() - startedAt) / 1000), kind, player: who.name, line, text }
   feed.push(e); fs.appendFileSync(path.join(dir, 'events.jsonl'), JSON.stringify(e) + '\n')
@@ -48,8 +49,30 @@ const expect = (what, isRight, got) => { (seen.tried[what] ??= { right: 0, wrong
 
 const vanished = new Set(), lockedOut = new Set()
 
+/** What a player's game does by itself all through a turn, until it is closed or loses its connection. */
+async function checkIn(ticket, held, game) {
+  for (;;) {
+    await pause(CHECK_IN)
+    if (!game.isOpen) return
+    const said = await call('POST', `/turns/${ticket}/here`).catch(error => ({ status: error.message }))
+    if (!game.isOpen || Date.now() > held.to - 50) return
+    if (!game.isOffline) expect('Checking in keeps the turn', said.status === 200, `${held.who}: ${said.status}`)
+    while (game.isOffline) await pause(1000)
+  }
+}
+
+/** Someone has gone without a word: how long the next person has to wait for the line. */
+async function untilFree(who, line) {
+  const from = Date.now(), most = ms(AWAY + 15_000) + 500
+  while (Date.now() - from < most) {
+    if ((await call('GET', `/lines/${line}`)).taken !== who.name) return expect('A line left behind is free within 45 seconds', true)
+    await pause(2000)
+  }
+  expect('A line left behind is free within 45 seconds', false, `${who.name}, line ${line}`)
+}
+
 /** One person's visit, from walking in to walking out. */
-async function visit(who, trouble) {
+async function visit(who, trouble, game) {
   const doing = text => now.set(who.name, text)
   say(who, 'arrived', trouble ? `arrives, and ${troubles[trouble]}` : 'arrives')
   const stripHeight = Math.round(70 + random() * 90) // it depends on how wide their panel is
@@ -79,6 +102,7 @@ async function visit(who, trouble) {
   const { ticket, line } = turn, endsAt = Date.now() + turn.msLeft, held = { who: who.name, line, after: turn.after, from: Date.now(), to: endsAt }
   seen.turns.push(held)
   held.carriesOn = turn.from
+  void checkIn(ticket, held, game)
   doing('looking at the strip')
   // Their own game makes the strip, and later the picture; the server only ever holds shorthand.
   if (!isQuick) Object.assign(turn, await startPictures(turn.from ?? starter, stripHeight))
@@ -93,7 +117,16 @@ async function visit(who, trouble) {
   }
   let idea = await brain.idea(who, turn), sketch
   say(who, 'idea', `asks for “${idea}”`, line)
-  if (trouble === 'vanishes') { vanished.add(who.name); say(who, 'gone', 'vanishes without a word', line); return }
+  if (trouble === 'vanishes') { vanished.add(who.name); game.isOpen = false; held.to = Math.min(held.to, Date.now() + ms(AWAY - CHECK_IN) - 100); say(who, 'gone', 'vanishes without a word', line); now.delete(who.name); return untilFree(who, line) }
+  if (trouble === 'dropsOut') {
+    const droppedAt = Date.now()
+    game.isOffline = true; doing('offline'); say(who, 'waiting', 'loses the connection', line)
+    await pause(AWAY + 15_000)
+    const back = await call('POST', `/turns/${ticket}/here`), next = seen.turns.find(t => t !== held && t.line === line && t.from > droppedAt)
+    expect('Someone who drops out gets the turn back unless it was taken', back.status === (next ? 410 : 200), `${who.name}: ${back.status}, ${next ? `taken by ${next.who}` : 'not taken'}`)
+    if (back.status !== 200) { game.isOpen = false; held.to = Math.min(held.to, droppedAt + ms(AWAY - CHECK_IN) - 100); return say(who, 'gone', next ? `is back, but ${next.who} has the line now` : 'is back, but the turn is over', line) }
+    game.isOffline = false; say(who, 'waiting', 'is back, and still has the turn', line)
+  }
   for (let version = 1; version <= 3; version++) {
     // Someone late has left the drawing alone, so nothing holds their turn.
     if (trouble !== 'isLate') { const kept = await call('POST', `/turns/${ticket}/keep`); if (kept.status === 200) held.to = Date.now() + kept.msLeft; else if (!sketch) return say(who, 'gone', 'ran out of time', line); else break }
@@ -165,9 +198,10 @@ const onPath = () => visits.size
 while ((seen.receipts.length < pieces || (isQuick && arrivals < deal.length * everyOther)) && crashes < 5 && arrivals < pieces * 6 + 12) {
   if (out.length && onPath() < maxLines * 3) {
     const who = out.shift(), trouble = arrivals % everyOther === everyOther - 1 ? deal[Math.floor(arrivals / everyOther) % deal.length] : undefined
+    const game = { isOpen: true, isOffline: false }
     arrivals++
-    const going = visit(who, trouble).catch(error => { crashes++; seen.failures.push(`${who.name}: ${error.message}`); say(who, 'broken', `trouble: ${error.message}`) })
-      .finally(async () => { now.delete(who.name); visits.delete(going); await someTime(10, 40); out.push(who) })
+    const going = visit(who, trouble, game).catch(error => { crashes++; seen.failures.push(`${who.name}: ${error.message}`); say(who, 'broken', `trouble: ${error.message}`) })
+      .finally(async () => { game.isOpen = false; now.delete(who.name); visits.delete(going); await someTime(10, 40); out.push(who) })
     visits.add(going)
   }
   await (random() < 0.3 ? pause(500) : someTime(4, 25))

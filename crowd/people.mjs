@@ -21,6 +21,7 @@ export const people = [
 /** Trouble real players bring. Each run deals them out in this order between ordinary visits, so every kind turns up. */
 export const troubles = {
   vanishes: 'closes the laptop in the middle of a turn',
+  dropsOut: 'loses the connection for a while in the middle of a turn',
   changesMind: 'gives the turn back',
   doubleClicks: 'presses every button twice',
   isLate: 'shares after time is up',
