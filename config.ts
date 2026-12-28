@@ -65,8 +65,8 @@ export const config = {
   slideMs: 700,
   /** Coming to a line that is further ahead than this, a player gets only its newest pieces: each takes a few seconds to ink. */
   piecesToFetch: 12,
-  /** What the game bar says, by state. */
-  gameBar: { idle: '🪩 Claude Conga', updated: '🪩 Claude Conga updated to {version}', start: 'Open', starting: 'Loading', ready: 'Ready for you to start drawing', drawing: 'Claude is drawing', someone: '{name} is drawing', nameless: 'Someone', drawn: 'Keep going or share it.', inking: 'Inking', yours: 'It is your turn, {name}', leave: 'Leave line', pass: 'Pass', dev: 'Dev mode' },
+  /** What the game bar says, by state, always with the ball in front. */
+  gameBar: { ball: '🪩', idle: 'Claude Conga', updated: 'Claude Conga updated to {version}', start: 'Open', starting: 'Loading', drawing: 'Claude is drawing', someone: '{name} is drawing', nameless: 'Someone', drawn: 'Keep going or share it.', inking: 'Inking', yours: 'Your turn, {name}!', leave: 'Leave Line', pass: 'Pass', dev: 'Dev mode' },
   full: { width: 1920, height: 1080 },
   small: { width: 800, height: 450 },
   /** How blurred the drawing above is during a turn, in the picture's own pixels: more hides more. */

@@ -1002,7 +1002,7 @@ export const register: Register = on => {
     // A turn that comes at once is taken for them, so while it starts there is nothing to press but Open.
     if (!mine && inLine && !isStarting) return (
       <Box flexDirection="row" gap={2} alignItems="center">
-        <Client key="bar" module="./bar.tsx" flexGrow={1} height={1} props={{ endsAt: inLine.offer?.startBy ?? null, pausedMs: null, call: config.startCall, isDrawing: false, label: inLine.offer ? yourTurn() : news || `${drawing(inLine.by)}. ${aheadWords(inLine.ahead)}` }} />
+        <Client key="bar" module="./bar.tsx" flexGrow={1} height={1} props={{ ball: config.gameBar.ball, endsAt: inLine.offer?.startBy ?? null, pausedMs: null, call: config.startCall, isDrawing: false, label: inLine.offer ? yourTurn() : news || `${drawing(inLine.by)}. ${aheadWords(inLine.ahead)}` }} />
         {opening}
         {inviting}
         <Button key="leave" label={inLine.offer ? config.gameBar.pass : config.gameBar.leave} onPress={() => leaveLine($)} />
@@ -1013,7 +1013,7 @@ export const register: Register = on => {
     const isUpdating = isStarting && pressedWords === config.startUpdate, isNewer = outdated && (!isOpen || finished), isSomeone = !isStarting && !news && !isNewer && !updatedTo && !!live?.isTaken
     if (!mine) return (
       <Box flexDirection="row" gap={2} alignItems="center">
-        <Client key="bar" module="./bar.tsx" flexGrow={1} height={1} props={{ endsAt: null, pausedMs: null, call: config.startCall, isDrawing: isStarting || isSomeone, label: isUpdating ? config.startUpdating : isStarting ? config.gameBar.starting : news ? news : isNewer ? config.needsUpdate : updatedTo ? config.gameBar.updated.replace('{version}', updatedTo) : isSomeone ? drawing(live?.by) : config.gameBar.idle }} />
+        <Client key="bar" module="./bar.tsx" flexGrow={1} height={1} props={{ ball: config.gameBar.ball, endsAt: null, pausedMs: null, call: config.startCall, isDrawing: isStarting || isSomeone, label: isUpdating ? config.startUpdating : isStarting ? config.gameBar.starting : news ? news : isNewer ? config.needsUpdate : updatedTo ? config.gameBar.updated.replace('{version}', updatedTo) : isSomeone ? drawing(live?.by) : config.gameBar.idle }} />
         {!isStarting && inviting}
         {!isStarting && isNewer ? <Button key="open" label={config.startUpdate} variant="primary" onPress={() => { void pressUpdate($, e.surface) }} />
           : !isStarting && isOpen && finished ? <Button key="next" label={config.startButton} variant="primary" onPress={() => { void pressNext($) }} />
@@ -1022,13 +1022,13 @@ export const register: Register = on => {
     )
     return (
       <Box flexDirection="row" gap={2} alignItems="center">
-        <Client key="bar" module="./bar.tsx" flexGrow={1} height={1} props={{
+        <Client key="bar" module="./bar.tsx" flexGrow={1} height={1} props={{ ball: config.gameBar.ball,
           endsAt: mine.endsAt,
           pausedMs: mine.pausedMs ?? null,
           call: config.lastCall,
           isAsking: !!mine.isAskingToCancel,
           isDrawing: !!mine.isDrawing && !news && !mine.isDev && !mine.isAskingToCancel,
-          label: mine.isAskingToCancel ? 'Throw this drawing away?' : news ? news : mine.isDev ? config.gameBar.dev : mine.isInking ? config.gameBar.inking : mine.isDrawing ? config.gameBar.drawing : mine.shown ? config.gameBar.drawn : config.gameBar.ready,
+          label: mine.isAskingToCancel ? 'Throw this drawing away?' : news ? news : mine.isDev ? config.gameBar.dev : mine.isInking ? config.gameBar.inking : mine.isDrawing ? config.gameBar.drawing : mine.shown ? config.gameBar.drawn : yourTurn(),
         }} />
         {isMaker && !mine.ticket && !mine.isAskingToCancel && <Button key="dev" label={mine.isDev ? 'Back to game' : 'Dev'} onPress={() => toggleDev($, mine)} />}
         {opening}
@@ -1037,7 +1037,7 @@ export const register: Register = on => {
         {mine.isAskingToCancel && <Button key="keep" label="Keep drawing" onPress={() => { mine.isAskingToCancel = false; $.ui.invalidate('ui.render') }} />}
         {mine.isAskingToCancel
           ? <Button key="discard" label="Throw away" onPress={() => giveUp($)} />
-          : <Button key="cancel" label="End Turn" onPress={() => {
+          : <Button key="cancel" label={config.gameBar.leave} onPress={() => {
               if (!mine.tries) return giveUp($)
               mine.isAskingToCancel = true
               $.ui.invalidate('ui.render')
