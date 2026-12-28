@@ -627,7 +627,7 @@ async function sendAgain($: EngineInterface) {
 }
 
 async function send($: EngineInterface, mine: Turn, done: NonNullable<typeof finished>) {
-  const adding: Promise<Made & { canRetry?: boolean }> = mine.ticket ? shareOut($, mine) : join($, mine.dir, mine.shown, mine.stripHeight)
+  const adding: Promise<Added> = mine.ticket ? shareOut($, mine) : join($, mine.dir, mine.shown, mine.stripHeight)
   joining = adding
   const added = await adding
   done.isJoining = false
@@ -636,8 +636,11 @@ async function send($: EngineInterface, mine: Turn, done: NonNullable<typeof fin
   if (!added.ok) {
     done.error = added.error
     tell($, 'Could not share: ' + added.error)
+  } else if (added.notShown) {
+    done.error = added.notShown // their drawing stays up in place of the line
+    tell($, config.notShown)
   }
-  if (finished === done) { landing = true; isSliding = added.ok }
+  if (finished === done) { landing = true; isSliding = added.ok && !added.notShown }
   if (added.ok) $.clock.after(0, () => nameSession($))
   await note($, { lastSubmit: added })
   $.ui.invalidate('ui.render')
@@ -649,8 +652,11 @@ function getReady($: EngineInterface, mine: Turn) {
   if (mine.ticket) mine.ready = { version, piece: readyPiece($, mine.drawn ?? '', mine.stripHeight, `${mine.dir}/v${version}`, () => turn === mine && mine.shown === version) }
 }
 
+/** `notShown` is why the line could not be shown with the piece in it, though it was shared. */
+type Added = Made & { canRetry?: boolean; notShown?: string }
+
 /** Sends the piece, then brings the line up to date with it and everyone else's. */
-async function shareOut($: EngineInterface, mine: Turn): Promise<Made & { canRetry?: boolean }> {
+async function shareOut($: EngineInterface, mine: Turn): Promise<Added> {
   const since = await $.clock.now(), ready = mine.ready, said = await share($, mine.ticket!, mine.drawn ?? '', mine.room!)
   // Out of reach or broken there: the turn is kept, so the drawing can be sent again.
   if (!said.status || said.status >= 500) return { ok: false, canRetry: true, error: said.error ?? 'it was not accepted.' }
@@ -660,7 +666,7 @@ async function shareOut($: EngineInterface, mine: Turn): Promise<Made & { canRet
   if (said.status !== 200) return { ok: false, error: said.error ?? 'it was not accepted.' }
   const early = ready?.version === mine.shown ? await ready.piece : undefined
   const trouble = early && await joinReady($, early) ? undefined : await sync($)
-  return trouble ? { ok: false, error: 'your piece was shared, but the line could not be shown. ' + trouble } : { ok: true, ms: (await $.clock.now()) - since }
+  return { ok: true, notShown: trouble, ms: (await $.clock.now()) - since }
 }
 
 /** Opens the pane, bringing the side panel back if the person had closed it. */
