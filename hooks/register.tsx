@@ -1044,7 +1044,7 @@ export const register: Register = on => {
     void note($, { lastPrompt: { origin: e.origin.kind, attachments: images.length, wasMidTurn: !!e.turnId } })
     $.ui.invalidate('ui.render')
     return next(e.text.trim() ? e : { ...e, text })
-  }).catch(($, e, next) => (next.called ? next(e) : { drop: 'Claude Conga could not read that prompt. Try again, or press End Turn.' }))
+  }).catch(($, e, next) => (next.called ? next(e) : { drop: 'Claude Conga could not read that prompt. Try again, or press Leave Line.' }))
 
   on('turn.start', ($, e, next) => {
     if (e.agentId === undefined) {
