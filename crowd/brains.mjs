@@ -48,8 +48,8 @@ export const claudeBrain = {
   },
   /** The same question the game itself asks, in hooks/draw.ts. */
   draw: async (turn, prompt, current) => {
-    const fill = { W: config.full.width, H: config.full.height, S: turn.stripHeight, C: config.sketchCharacters }
-    const { text, isCut } = await askClaude({ model: config.model, effort: config.effort, ms: config.drawMs, system: config.sketchInstructions.replace(/\{([WHSC])\}/g, (_, k) => fill[k]),
+    const fill = { W: config.full.width, H: config.full.height, S: turn.stripHeight, T: turn.stripHeight + 15, C: config.sketchCharacters }
+    const { text, isCut } = await askClaude({ model: config.model, effort: config.effort, ms: config.drawMs, system: config.sketchInstructions.replace(/\{([WHSTC])\}/g, (_, k) => fill[k]),
       content: [words('The strip:'), picture(turn.plain), words('The hand-offs to pick up, left to right, where they cross the bottom of the strip:\n' + turn.edges), ...(current ? [words('The current drawing:\n' + current)] : []), words(`The person's prompt: ${prompt}`)] })
     const sketch = kept(isCut ? text.slice(0, text.lastIndexOf('\n') + 1) : text)
     if (readSketch(sketch).length < 3) throw new Error('Claude answered without a drawing.')

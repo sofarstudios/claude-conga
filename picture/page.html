@@ -16,6 +16,8 @@ const strokes=d=>{const parts=d.match(/[Mm][^Mm]*/g)||[];if(parts.length<2)retur
 const oval=(x,y,a,b,r=0)=>{const n=Math.max(16,Math.ceil((a+b)*.7));return Array.from({length:n+1},(_,i)=>{const t=i/n*TAU,u=Math.cos(t)*a,v=Math.sin(t)*b;return[x+u*Math.cos(r)-v*Math.sin(r),y+u*Math.sin(r)+v*Math.cos(r)]})}
 const normals=p=>p.map((_,i)=>{const a=p[Math.max(0,i-1)],b=p[Math.min(p.length-1,i+1)],l=Math.hypot(b[0]-a[0],b[1]-a[1])||1;return[-(b[1]-a[1])/l,(b[0]-a[0])/l]})
 const items=[]
+/** A limb's two sides, from its middle line and its width at each point of it. */
+const limbOf=(o,mid,ws)=>{const n=normals(mid),L=mid.map((p,i)=>[p[0]+n[i][0]*ws[i]/2,p[1]+n[i][1]*ws[i]/2]),Q=mid.map((p,i)=>[p[0]-n[i][0]*ws[i]/2,p[1]-n[i][1]*ws[i]/2]);return Object.assign(o,{mid,n,ws,L,Q,pts:[...L,...Q.slice().reverse()]})}
 for(const it of SKETCH){try{const col=it.colour,tex=it.texture
   if(it.kind==='oval'){items.push({kind:'oval',col,tex,pts:oval(it.x,it.y,it.rx,it.ry,it.tilt)});continue}
   if(it.kind==='dots'){for(const[x,y]of it.spots)items.push({kind:'oval',col,pts:oval(x,y,it.r,it.r)});continue}
@@ -23,8 +25,7 @@ for(const it of SKETCH){try{const col=it.colour,tex=it.texture
   if(it.kind==='shape'){if(mid.length>3)items.push({kind:'shape',col,tex,pts:mid});continue}
   if(mid.length<3)continue
   if(it.kind==='line'){items.push({kind:'line',col,mid,width:it.width});continue}
-  const n=normals(mid),ws=mid.map((_,i)=>it.width+(it.end-it.width)*i/(mid.length-1)),L=mid.map((p,i)=>[p[0]+n[i][0]*ws[i]/2,p[1]+n[i][1]*ws[i]/2]),Q=mid.map((p,i)=>[p[0]-n[i][0]*ws[i]/2,p[1]-n[i][1]*ws[i]/2])
-  items.push({kind:'limb',col,tex,mid,n,ws,width:Math.max(it.width,it.end),L,Q,pts:[...L,...Q.slice().reverse()]})}}catch{}}
+  items.push(limbOf({kind:'limb',col,tex,width:Math.max(it.width,it.end)},mid,mid.map((_,i)=>it.width+(it.end-it.width)*i/(mid.length-1))))}}catch{}}
 const box=o=>{const p=o.pts??o.mid,xs=p.map(q=>q[0]),ys=p.map(q=>q[1]);o.b=[Math.min(...xs),Math.min(...ys),Math.max(...xs),Math.max(...ys)];o.cx=(o.b[0]+o.b[2])/2;o.cy=(o.b[1]+o.b[3])/2;o.rx=Math.max(1,(o.b[2]-o.b[0])/2);o.ry=Math.max(1,(o.b[3]-o.b[1])/2)}
 // Each has its own luck, so that it comes out the same whatever else is drawn.
 items.forEach((o,i)=>{box(o);o.seed=(first+i*7919)%2147483646+1})
@@ -32,6 +33,8 @@ items.forEach((o,i)=>{box(o);o.seed=(first+i*7919)%2147483646+1})
 let shown=items
 /** How far a fold reaches into the canvas, at its top and at its bottom. */
 let FOLD=110
+/** The rows in which the strip gives way to the new drawing: enough to hide a step in a line, too few to see through. */
+const BLEND=22
 // ---------- where a limb runs into a body of its own colour the two are one: no line is drawn across the join
 const within=(p,x,y)=>{let hit=false;for(let i=0,j=p.length-1;i<p.length;j=i++){const[a,b]=p[i],[d,e]=p[j];if(b>y!==e>y&&x<(d-a)*(y-b)/(e-b)+a)hit=!hit}return hit}
 function findJoins(){
@@ -193,7 +196,7 @@ function runs(img,y){
   for(let x=1;x<=img.w;x++)if(x===img.w||apart(at(x),at(x-1))>10){if(x-from>=4)out.push([from,x,hex(at((from+x)>>1))]);from=x}
   // Join neighbours that only a soft edge kept apart.
   return out.reduce((all,r)=>{const p=all.at(-1);if(p&&far(p[2],r[2])<=10)p[1]=r[1];else all.push(r);return all},[]).slice(0,60)}
-/** The parts narrow enough to be a limb, each with its lean: where the same colour sat `up` higher. */
+/** The parts narrow enough to be a limb, each with its path down through the strip, `up` rows of it. */
 function limbs(img,y,up){
   const parts=[]
   for(const run of runs(img,y).filter(r=>far(r[2],PAPER)>5)){
@@ -202,30 +205,39 @@ function limbs(img,y,up){
     if(p&&run[0]-p.at(-1)[1]<=6&&run[1]-p[0][0]<=img.w*.16)p.push(run);else parts.push([run])}
   const found=parts.map(p=>({from:p[0][0],to:p.at(-1)[1],colour:p.reduce((w,r)=>r[1]-r[0]>w[1]-w[0]?r:w)[2]}))
     .filter(p=>p.to-p.from>=8).sort((a,b)=>(b.to-b.from)-(a.to-a.from)).slice(0,10).sort((a,b)=>a.from-b.from)
-  const above=up>0?runs(img,y-up):[]
-  for(const p of found){
-    const mid=(p.from+p.to)/2,was=above.filter(r=>far(r[2],p.colour)<=24&&Math.abs(Math.log2((r[1]-r[0])/(p.to-p.from)))<1).map(r=>(r[0]+r[1])/2).sort((a,b)=>Math.abs(a-mid)-Math.abs(b-mid))[0]
-    p.lean=was===undefined||Math.abs(mid-was)>up*1.2?null:+((mid-was)/up).toFixed(2)} // null: not clear
+  for(const p of found){ // followed up through the strip, row by row, for as long as it is there
+    const mid=(p.from+p.to)/2;let[a,b]=[p.from,p.to];p.path=[[mid,y+1]]
+    for(let v=y-3;v>=y-up;v-=3){
+      const on=runs(img,v).filter(r=>far(r[2],p.colour)<=24&&r[0]<b&&r[1]>a).sort((q,r)=>Math.min(r[1],b)-Math.max(r[0],a)-Math.min(q[1],b)+Math.max(q[0],a))[0]
+      if(!on||Math.abs(Math.log2((on[1]-on[0])/(b-a)))>(p.path.length>1?.45:1))break
+      [a,b]=on;p.path.unshift([(a+b)/2,v<=y-up+3?y-up:v])}
+    const low=p.path.at(-1),high=p.path.find(q=>low[1]-q[1]<=45)??low
+    p.lean=low[1]-high[1]<12?0:(low[0]-high[0])/(low[1]-high[1])}
   return found}
 /** Things that touch are one mass. */
 const masses=(img,y)=>{const out=[];for(const r of runs(img,y).filter(r=>far(r[2],PAPER)>5)){const m=out.at(-1);if(m&&r[0]-m.at(-1)[1]<=6)m.push(r);else out.push([r])}return out.map(m=>({from:m[0][0],to:m.at(-1)[1],runs:m}))}
 /** Limbs, and blocks: a body the edge cut through, too wide to be a limb, handed over by its two sides and what is inside it. */
 function handoffs(img){
-  const foot=masses(img,img.h-1),head=masses(img,0)
+  const foot=masses(img,img.h-1)
   const blocks=foot.filter(m=>m.to-m.from>img.w*.12).map(m=>{
     const size=new Map();for(const[a,b,col]of m.runs)size.set(col,(size.get(col)??0)+b-a)
     const colour=[...size].sort((a,b)=>b[1]-a[1])[0][0]
-    // Its sides at the top of the strip, if it is the same body there.
-    const over=head.filter(t=>t.from<m.to&&t.to>m.from),up=over.length===1&&Math.max(Math.abs(over[0].from-m.from),Math.abs(over[0].to-m.to))<=img.h*2?over[0]:m
-    return{from:m.from,to:m.to,colour,top:[up.from,up.to],inside:m.runs.filter(q=>q[2]!==colour&&q[1]-q[0]>=8).map(([from,to,col])=>({from,to,colour:col}))}})
-  return[...blocks,...limbs(img,img.h-1,img.h>>1).filter(p=>!blocks.some(b=>p.from<b.to&&p.to>b.from))].sort((a,b)=>a.from-b.from)}
+    // Its two sides, followed up through the strip until it ends or something of another width sits on it.
+    let top=[m.from,m.to,img.h-1]
+    for(let v=img.h-4;v>=0;v-=3){
+      const on=masses(img,v).find(t=>Math.abs(t.from-top[0])<=10&&Math.abs(t.to-top[1])<=10)
+      if(!on)break
+      top=[on.from,on.to,v<3?0:v]}
+    if(img.h-top[2]<12)top=[m.from,m.to,img.h-12]
+    return{from:m.from,to:m.to,colour,top,inside:m.runs.filter(q=>q[2]!==colour&&q[1]-q[0]>=8).map(([from,to,col])=>({from,to,colour:col}))}})
+  return[...blocks,...limbs(img,img.h-1,img.h-1).filter(p=>!blocks.some(b=>p.from<b.to&&p.to>b.from))].sort((a,b)=>a.from-b.from)}
 /** A hand-off in words, its start given outright: where it enters at the top of the strip, where it leaves, and its width square to its path. */
 function inWords(p,tall){
   const mid=Math.round((p.from+p.to)/2),name=nameOf(p.colour)
-  if(p.top)return`a ${name} BLOCK, ${p.to-p.from}px wide: left side M${p.top[0]} 0L${p.from} ${tall}, right side M${p.top[1]} 0L${p.to} ${tall}`
-    +'; it turns into the main thing, its sides pinching or swinging out by y=400'+(p.inside.length?`; inside it ${p.inside.map(q=>`${nameOf(q.colour)} from x ${q.from} to ${q.to}`).join(', ')}`:'')
-  if(p.lean===null)return`${name}, ${p.to-p.from}px across, passes through ${mid} ${tall}; take its direction from the strip`
-  return`${name}, ${Math.round((p.to-p.from)/Math.hypot(1,p.lean))}px wide, starts M${Math.round(mid-p.lean*tall)} 0L${mid} ${tall}`}
+  if(p.top)return`a ${name} BLOCK, ${p.to-p.from}px wide: left side M${p.top[0]} ${p.top[2]}L${p.from} ${tall}, right side M${p.top[1]} ${p.top[2]}L${p.to} ${tall}`
+    +(p.inside.length?`; inside it ${p.inside.map(q=>`${nameOf(q.colour)} from x ${q.from} to ${q.to}`).join(', ')}`:'')
+  const n=p.path.length,way=(n<3?[[p.path[0][0],Math.max(0,tall-12)],p.path.at(-1)]:[p.path[0],p.path[n>>1],p.path.at(-1)]).map(q=>q.map(Math.round).join(' '))
+  return`${name}, ${Math.round((p.to-p.from)/Math.hypot(1,p.lean))}px wide, starts M${way.join('L')}`}
 /** The tiles that a piece touches, cut again with it on them. */
 async function tiles(top,art){
   const last=given.lastTile&&load('lastTile'),files={}
@@ -242,18 +254,44 @@ function newInStrip(plain){
   const g=sheet(W,plain.h),found=[]
   for(const o of items){
     if(o.b[1]>=plain.h)continue
-    if(o.pts){ // it carries on if it reaches the fold and is mostly where the strip has that colour already
+    if(o.pts){ // it carries on if it is mostly where the strip has that colour already
       g.fillStyle='#fff';g.fillRect(0,0,W,plain.h);fill(g,o.pts,'#000')
       const d=g.getImageData(0,0,W,plain.h).data,col=unhex(HEX[o.col]);let all=0,same=0
       for(let i=0;i<W*plain.h;i++)if(d[i*4]<128){all++;if(apart(col,plain.rgb.subarray(i*3,i*3+3))<=10)same++}
-      if(o.b[1]<=6&&same>all*.5)continue}
+      if(same>all*.5)continue}
     const top=o.b[1],low=plain.h,least=10
     if(top<least){for(const p of new Set([...(o.pts??[]),...(o.mid??[])]))if(p[1]<low)p[1]=least+(p[1]-top)*(low-least)/(low-top);box(o)}
     found.push(o)}
   return found}
-/** The sketch, inked: what carries on from the strip is faded in from it, and what is new there lies whole on top. */
+/** A limb that picks up a part only at the fold, or a little under it, is led back up along that part, so that nothing is missing between them. */
+function leadBack(plain){
+  let isChanged=false
+  for(const part of handoffs(plain).filter(p=>p.path))for(const o of items){
+    if(o.kind!=='limb'||far(HEX[o.col],part.colour)>24)continue
+    for(const isEnd of[false,true]){
+      const mid=isEnd?o.mid.slice().reverse():o.mid,ws=isEnd?o.ws.slice().reverse():o.ws,[x,y]=mid[0]
+      const at=part.path.reduce((a,q)=>Math.abs(q[1]-y)<Math.abs(a[1]-y)?q:a)
+      if(y>plain.h+60||y<part.path[0][1]+8||Math.abs(x-at[0])>Math.max(30,o.width*.5)||mid.at(-1)[1]<plain.h)continue
+      const lead=part.path.filter(q=>q[1]<y-6);if(!lead.length)continue
+      // It comes over to the limb's own line little by little, so there is no step.
+      const off=x-at[0],n=lead.length,led=lead.map((q,i)=>[q[0]+off*(i+1)/(n+1),q[1]])
+      limbOf(o,[...led,...mid],[...led.map(()=>ws[0]),...ws]);box(o);isChanged=true
+      break}}
+  if(isChanged)findJoins()}
+/** 1 where the strip is kept whole: things that end inside it, with nothing new over them. They used to fade away with it. */
+function keptWhole(strip,plain,art){
+  const h=strip.h,g=sheet(W,h),dim=(isIn,grow)=>{ // a soft-edged map, `grow` px wider all round
+    const d=g.createImageData(W,h);for(let i=0;i<W*h;i++){d.data[i*4+3]=isIn(i)?255:0}
+    const flat=sheet(W,h);flat.putImageData(d,0,0);g.clearRect(0,0,W,h);g.filter=`blur(${grow/2}px)`;g.drawImage(flat.canvas,0,0);g.filter='none'
+    const m=g.getImageData(0,0,W,h).data;return i=>Math.min(1,m[i*4+3]/40)}
+  const paper=unhex(PAPER),isThing=(p,i)=>apart(paper,p.rgb.subarray(i*3,i*3+3))>5
+  const goesOn=i=>{const x=i%W;for(let y=h-1;y>=h-3;y--)if(isThing(plain,y*W+x))return true;return false}
+  const thing=dim(i=>isThing(plain,i),14),over=dim(i=>isThing(art,i),10),on=dim(goesOn,8)
+  return i=>thing(i)*(1-over(i))*(1-on(i))}
+/** The sketch, inked: the strip stays as it was but for its last few rows, where what carries on takes over, and what is new there lies whole on top. */
 function drawn(strip,plain){
-  if(strip)FOLD=strip.h
+  let kept=()=>0
+  if(strip){FOLD=strip.h;leadBack(plain);shown=items;flat();kept=keptWhole(strip,plain,pixels(c,W,strip.h))}
   const added=strip?newInStrip(plain):[];inkIn(items)
   const art=pixels(c)
   if(art.rgb.every((v,i)=>v===art.rgb[i%3]))throw new Error('The page drew nothing.')
@@ -263,8 +301,11 @@ function drawn(strip,plain){
     const g=sheet(W,strip.h);g.fillStyle='#000';g.fillRect(0,0,W,strip.h);g.lineJoin=g.lineCap='round';g.strokeStyle='#fff'
     for(const o of added){if(o.pts)fill(g,o.pts,'#fff');g.lineWidth=o.pts?8:o.width+1;trace(g,o.pts??o.mid);if(o.pts)g.closePath();g.stroke()}
     over=pixels(g,W,strip.h).rgb}
-  if(strip)for(let y=0;y<strip.h;y++){const t=(y+.5)/strip.h,a=t*t*(3-2*t);for(let i=y*W*3;i<(y+1)*W*3;i++){const m=over?over[i]/255:0;art.rgb[i]=Math.round((strip.rgb[i]*(1-a)+under.rgb[i]*a)*(1-m)+art.rgb[i]*m)}}
+  let a0=0
+  if(strip)for(let y=0;y<strip.h;y++){const t=Math.max(0,1-(strip.h-y-.5)/BLEND),fade=t*t*(3-2*t);for(let i=y*W*3;i<(y+1)*W*3;i++){const a=i%3?a0:fade*(1-kept(i/3));a0=a;const m=over?over[i]/255:0;art.rgb[i]=Math.round((strip.rgb[i]*(1-a)+under.rgb[i]*a)*(1-m)+art.rgb[i]*m)}}
   return art}
+/** The last `tall` rows of a picture that was handed in. */
+const foot=(name,tall)=>{const p=load(name);return crop(p,p.h-tall,tall)}
 // ---------- the jobs: each answers with the files to keep
 const jobs={
   /** A new turn: the bottom of the piece above, as it looks and in flat colours, and a bare canvas that begins with it. */
@@ -274,12 +315,12 @@ const jobs={
     flat();const plain=crop(pixels(c),H-tall,tall);bare.rgb.set(strip.rgb)
     return{'strip.png':await png(strip),'strip-plain.png':await png(plain),...await both('v0',bare),'edges.txt':handoffs(plain).map((p,i)=>`${i+1}. ${inWords(p,tall)}`).join('\n')}},
   /** A version of the piece being drawn. */
-  async draw({name}){return both(name,drawn(load('strip'),load('plain')))},
+  async draw({name,stripHeight:tall}){return both(name,given.above?drawn(foot('above',tall),foot('foot',tall)):drawn(load('strip'),load('plain')))},
   /** A piece laid on the end of the line, `top` down from its start, over the strip it already fades out of. Only the tiles it touches are cut again. */
   async join({top}){return tiles(top,load('piece'))},
   /** Both at once, for a piece someone else drew: its strip is cut from the piece above, if that is here, and its own foot is kept in flat colours for the next. */
   async add({top,stripHeight:tall,name}){
-    const cut=k=>{const p=load(k);return crop(p,p.h-tall,tall)},art=given.above?drawn(cut('above'),cut('foot')):drawn()
+    const art=given.above?drawn(foot('above',tall),foot('foot',tall)):drawn()
     shown=items;flat()
     return{[`${name}.png`]:await png(art),[`${name}-foot.png`]:await png(crop(pixels(c),H-240,240)),...await tiles(top,art)}},
   /** For the check: the colours at some points of a picture. */

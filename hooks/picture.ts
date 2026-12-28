@@ -11,7 +11,7 @@ const NAMES = ['Google Chrome', 'Chromium', 'Microsoft Edge', 'Brave Browser']
 const LINUX = ['google-chrome', 'google-chrome-stable', 'chromium', 'chromium-browser', 'microsoft-edge', 'brave-browser']
 
 let chrome: string | undefined
-async function findChrome($: EngineInterface) {
+export async function findChrome($: EngineInterface) {
   if (chrome) return chrome
   const own = /^\/Users\/[^/]+/.exec(await dataDir($))?.[0]
   const places = [
@@ -112,10 +112,17 @@ export async function join($: EngineInterface, dir: string, version: number, str
   }
 }
 
-/** What is known of a line: its pieces here, how tall they are together, and how many came before the first of them. */
-export type Book = { pieces: { top: number; stripHeight: number }[]; height: number; before?: number }
+/** What is known of a line: its pieces here, how tall they are together, how many came before the first of them, and how often the server has changed a drawing. */
+export type Book = { pieces: { top: number; stripHeight: number }[]; height: number; before?: number; edits?: number }
 export async function bookOf($: EngineInterface, dir: string): Promise<Book> {
   return await $.fs.exists(`${dir}/line.json`) ? JSON.parse(await $.fs.read(`${dir}/line.json`)) : { pieces: [], height: 0 }
+}
+
+/** Inks what someone else is drawing, carrying on from the newest piece here, only to look at: nothing is kept. */
+export async function inkLive($: EngineInterface, dir: string, sketch: string, stripHeight: number): Promise<{ small: string; full: string }> {
+  const above = `${dir}/pieces/${String((await bookOf($, dir)).pieces.length).padStart(4, '0')}`
+  const files = await inChrome($, { job: 'draw', name: 'live', stripHeight, above: await bytes($, `${above}.png`), foot: await bytes($, `${above}-foot.png`) }, sketch)
+  return { small: files['live-small.png'].base64, full: files['live-full.png'].base64 }
 }
 
 /** Inks someone's piece and joins it to the line in `dir`, in one go. */

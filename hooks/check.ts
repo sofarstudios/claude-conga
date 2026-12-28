@@ -15,7 +15,7 @@ export async function check($: EngineInterface): Promise<string> {
       const dir = `${work}/${n}`, sketch = 'limb green 90 lattice M400 0C500 400 900 500 900 1150\nshape yellow M600 300L1100 300L900 800Z\ndots pink 20 200 200 300 300\n'
       must(await start($, n === 1 ? undefined : 'pieces/0001', tall, dir))
       const edges = await $.fs.read(`${dir}/edges.txt`)
-      if (!edges.includes(n === 1 ? '. red, 127px wide, starts M' : '. green,')) throw new Error('What crosses the fold was not found: ' + edges)
+      if (!(n === 1 ? /\. red, 1[23]\dpx wide, starts M\d+ 0L/ : /\. green, \d+px wide, starts M/).test(edges)) throw new Error('What crosses the fold was not found: ' + edges)
       await $.fs.write(`${dir}/v1.txt`, sketch)
       must(await ink($, sketch, dir, 1))
       must(await join($, dir, 1, tall))

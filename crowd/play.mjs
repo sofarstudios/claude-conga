@@ -32,6 +32,9 @@ fs.mkdirSync(dir, { recursive: true })
 const now = new Map(), feed = [] // what each person is up to, and what has happened
 const checks = [], startedAt = Date.now(); let state = 'playing'
 const base = (asked.at ?? await startHost({ turnMs: ms(config.turnMs), graceMs: ms(90_000), placeMs: ms(30_000), startMs: ms(60_000), slackMs: ms(10_000), awayMs: ms(AWAY), maxLines })).replace(/\/$/, '')
+/** A real server gives each player a key and knows them by its first half; the stand-in goes by name. */
+const keys = new Map(), holders = new Map(), idOf = name => keys.get(name)?.split('.')[0] ?? name
+if (asked.at) for (const { name } of people.slice(0, size)) keys.set(name, (await (await fetch(base + '/keys', { method: 'POST' })).json()).key)
 const say = (who, kind, text, line) => {
   const e = { n: feed.length + 1, seconds: Math.round((Date.now() - startedAt) / 1000), kind, player: who.name, line, text }
   feed.push(e); fs.appendFileSync(path.join(dir, 'events.jsonl'), JSON.stringify(e) + '\n')
@@ -39,8 +42,11 @@ const say = (who, kind, text, line) => {
 }
 
 async function call(method, route, body) {
-  const res = await fetch(base + route, { method, headers: { 'Content-Type': 'application/json' }, body: body && JSON.stringify(body), signal: AbortSignal.timeout(180_000) })
-  return { status: res.status, ...(await res.json().catch(() => ({}))) }
+  const name = body?.player ?? holders.get(route.split('/')[2])
+  const res = await fetch(base + route, { method, headers: { 'Content-Type': 'application/json', ...(keys.has(name) && { 'X-Conga-Key': keys.get(name) }) }, body: body && JSON.stringify(body), signal: AbortSignal.timeout(180_000) })
+  const said = { status: res.status, ...(await res.json().catch(() => ({}))) }
+  if (said.ticket) holders.set(said.ticket, name)
+  return said
 }
 
 // What the players saw, to hold the server to afterwards.
@@ -65,7 +71,7 @@ async function checkIn(ticket, held, game) {
 async function untilFree(who, line) {
   const from = Date.now(), most = ms(AWAY + 15_000) + 500
   while (Date.now() - from < most) {
-    if ((await call('GET', `/lines/${line}`)).taken !== who.name) return expect('A line left behind is free within 45 seconds', true)
+    if ((await call('GET', `/lines/${line}`)).taken !== idOf(who.name)) return expect('A line left behind is free within 45 seconds', true)
     await pause(2000)
   }
   expect('A line left behind is free within 45 seconds', false, `${who.name}, line ${line}`)
@@ -215,7 +221,7 @@ do { after = await call('GET', '/lines'); if (after.lines.every(l => !l.taken)) 
 
 const check = (what, wrong, note = '') => checks.push({ what, isRight: !wrong.length, wrong: wrong.slice(0, 5), note })
 const were = new Map((before.lines ?? []).map(l => [l.id, l.pieces.length])), spots = seen.receipts.map(r => `${r.line}/${r.n}`)
-check('Every shared piece is on its line, in the player’s own place', seen.receipts.filter(r => r.n !== r.after + 1 || after.lines.find(l => l.id === r.line)?.pieces[r.n - 1]?.player !== r.who).map(r => `${r.who}, line ${r.line} piece ${r.n}`), `${spots.length} pieces`)
+check('Every shared piece is on its line, in the player’s own place', seen.receipts.filter(r => r.n !== r.after + 1 || after.lines.find(l => l.id === r.line)?.pieces[r.n - 1]?.player !== idOf(r.who)).map(r => `${r.who}, line ${r.line} piece ${r.n}`), `${spots.length} pieces`)
 check('No piece is lost, doubled or uninvited', new Set(spots).size === spots.length && (asked.at || after.lines.reduce((n, l) => n + l.pieces.length - (were.get(l.id) ?? 0), 0) === spots.length) ? [] : ['the counts differ'])
 const clash = []
 for (const a of seen.turns) for (const b of seen.turns) if (a !== b && a.line === b.line && b.from >= a.from && b.from < a.to - 50) clash.push(`${a.who} and ${b.who}, line ${a.line}`)

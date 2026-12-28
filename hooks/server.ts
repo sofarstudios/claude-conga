@@ -29,25 +29,63 @@ export async function enter($: EngineInterface, name: string) {
 export const roomFrom = (words: string) => { const n = /^(?:conga-|#)?(\d{1,6})$/i.exec(words.trim())?.[1]; return n && `CONGA-${Number(n)}` }
 
 export type Said = { status: number; error?: string; [k: string]: any }
-export async function call($: EngineInterface, method: string, path: string, body?: object, where: string | undefined = room): Promise<Said> {
+export async function ask($: EngineInterface, method: string, path: string, body: object | undefined, where: string | undefined, headers: Record<string, string>): Promise<Said> {
   try {
     const { status, text } = await $.http.fetch(`${await server($)}${where ? `/rooms/${where}` : ''}${path}`, {
-      method, timeoutMs: 15_000, ...(body && { headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) }),
+      method, timeoutMs: 15_000, headers: { ...headers, ...(body && { 'Content-Type': 'application/json' }) }, ...(body && { body: JSON.stringify(body) }),
     })
     return { ...JSON.parse(text), status }
   } catch { return { status: 0, error: 'The conga line could not be reached.' } }
 }
 
-let me: Promise<string> | undefined
-/** Tells players apart, and says nothing about who they are. */
-export function player($: EngineInterface): Promise<string> {
-  return (me ??= (async () => {
-    const kept = await $.store.get('player').catch(() => undefined)
-    if (typeof kept === 'string') return kept
-    const made = 'p' + [0, 1, 2].map(() => Math.random().toString(36).slice(2, 10)).join('')
-    await $.store.set('player', made).catch(() => {})
-    return made
+export async function call($: EngineInterface, method: string, path: string, body?: object, where: string | undefined = room): Promise<Said> {
+  if (method === 'GET') return ask($, method, path, body, where, {})
+  const key = await myKey($), said = await ask($, method, path, body, where, { 'X-Conga-Key': key })
+  // A key this server does not know, as from another server: a new one, once.
+  return said.status === 401 && key ? ask($, method, path, body, where, { 'X-Conga-Key': await myKey($, key) }) : said
+}
+
+let keeping: Promise<string> | undefined, current = ''
+/** This copy's own key, from the server the first time. It tells players apart, lets nobody pass for another, and says nothing about who they are. */
+function myKey($: EngineInterface, refused?: string): Promise<string> {
+  if (refused && refused === current) keeping = undefined
+  return (keeping ??= (async () => {
+    const at = await server($), kept = await $.store.get('key').catch(() => undefined) as { at: string; key: string } | undefined
+    if (kept?.at === at && kept.key !== refused) return (current = kept.key)
+    const { key } = await ask($, 'POST', '/keys', undefined, undefined, {})
+    if (typeof key !== 'string') { keeping = undefined; return '' }
+    await $.store.set('key', { at, key }).catch(() => {})
+    return (current = key)
   })())
+}
+
+/** For the maker, whose copy has the password in server/.admin: takes a drawing down, or puts it back. */
+export function adminFile($: EngineInterface) { return `${$.plugin.root}/server/.admin` }
+export async function takeDown($: EngineInterface, words: string): Promise<string> {
+  const [, n, number, isBlocked, isUndone] = /^(\d+|last)(?:\s+(?:conga-)?(\d+))?(?:\s+(block)|\s+(undo))?$/i.exec(words.trim()) ?? []
+  if (!n) return 'Say which drawing: /conga-remove 12, or /conga-remove last. Add a line\'s number for another line, as in 12 5412. Add block to shut out whoever sent it, or undo to put it back.'
+  const where = number ? `CONGA-${Number(number)}` : room
+  const said = await ask($, 'POST', '/remove', { n: n.toLowerCase() === 'last' ? 'last' : Number(n), isBlocked: !!isBlocked, isUndone: !!isUndone }, where, { 'X-Conga-Admin': (await $.fs.read(adminFile($))).trim() })
+  if (said.status !== 200) return `Nothing was changed: ${said.error}`
+  if (where === room) void sync($)
+  return isUndone ? `Drawing ${said.n} in ${where} is back, and its player may draw.` : `Drawing ${said.n} in ${where} is down, with a curtain in its place.${isBlocked ? ' Its player can no longer draw.' : ''} To put it back: /conga-remove ${said.n}${number ? ` ${number}` : ''} undo`
+}
+
+/** The name the player gave, kept on this computer and sent nowhere; empty until they have. */
+export let playerName = ''
+let isNameRead = false
+export async function readName($: EngineInterface) {
+  if (isNameRead) return playerName
+  const kept = await $.store.get('name').catch(() => undefined)
+  if (!isNameRead && typeof kept === 'string') playerName = kept
+  isNameRead = true
+  return playerName
+}
+export const tidyName = (text: string) => [...text.replace(/[\p{C}\s]+/gu, ' ').trim()].slice(0, config.nameLetters).join('').trim()
+export async function keepName($: EngineInterface, text: string) {
+  playerName = tidyName(text)
+  isNameRead = true
+  await $.store.set('name', playerName).catch(() => {})
 }
 
 const onlyShapes = (sketch: string) => sketch.split('\n').filter(row => readSketch(row).length).join('\n')
@@ -63,12 +101,12 @@ export async function share($: EngineInterface, ticket: string, sketch: string, 
 }
 
 /** Shows those looking on what Claude has drawn so far. False when the server cannot, so that it is not asked again. */
-export async function showLive($: EngineInterface, ticket: string, sketch: string, where: string) {
-  return (await call($, 'POST', `/turns/${ticket}/sketch`, { sketch: onlyShapes(sketch) }, where)).status !== 404
+export async function showLive($: EngineInterface, ticket: string, sketch: string, where: string, isDone = false) {
+  return (await call($, 'POST', `/turns/${ticket}/sketch`, { sketch: onlyShapes(sketch), isDone }, where)).status !== 404
 }
 
-/** What someone else is drawing now: `isTaken` as soon as they have the turn, the sketch once Claude draws. */
-export type Live = { isTaken: boolean; sketch?: string; stripHeight?: number }
+/** What someone else is drawing now: `isTaken` as soon as they have the turn, the sketch once Claude draws, `isDone` when Claude has stopped. */
+export type Live = { isTaken: boolean; sketch?: string; isDone?: boolean; stripHeight?: number }
 
 let syncing: Promise<string | undefined> = Promise.resolve(undefined)
 /** Brings this computer's copy of the line up to date, inking each new piece here. Gives back what went wrong, if anything did. `onPiece` hears of each new piece once it can be shown. */
@@ -83,9 +121,10 @@ async function fetchNew($: EngineInterface, isWanted: () => boolean, onPiece: ()
   const total = line.pieces.length as number
   let book = await bookOf($, dir), held = (book.before ?? 0) + book.pieces.length
   // Too far behind, or another line altogether: only the newest pieces are worth the wait.
-  if (held > total || total - held > config.piecesToFetch) {
+  // Or a drawing was taken down: what is here still shows it.
+  if (held > total || total - held > config.piecesToFetch || (book.edits ?? 0) !== (line.edits ?? 0)) {
     for (const old of ['pieces', 'tiles']) await clear($, `${dir}/${old}`)
-    book = { pieces: [], height: 0, before: Math.max(0, total - config.piecesToFetch) }
+    book = { pieces: [], height: 0, before: Math.max(0, total - config.piecesToFetch), edits: line.edits ?? 0 }
     held = book.before!
     await $.fs.write(`${dir}/line.json`, JSON.stringify(book))
   }
@@ -100,5 +139,5 @@ async function fetchNew($: EngineInterface, isWanted: () => boolean, onPiece: ()
       onPiece()
     }
   }
-  onLive({ isTaken: !!line.taken, sketch: line.live?.sketch || undefined, stripHeight: line.live?.stripHeight })
+  onLive({ isTaken: !!line.taken, sketch: line.live?.sketch || undefined, isDone: line.live?.isDone === true, stripHeight: line.live?.stripHeight })
 }

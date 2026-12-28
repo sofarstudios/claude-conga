@@ -1,0 +1,66 @@
+// Keeping everyone on the same version: the server says which is newest, and an older game offers one button that updates it.
+import type { EngineInterface } from 'claude-code'
+import { config } from '../config'
+import { isWorkingCopy } from './files'
+import { findChrome } from './picture'
+import { ask } from './server'
+
+const parts = (v: string) => v.split('.').map(Number)
+const isOlder = (a: string, b: string) => { const [x, y] = [parts(a), parts(b)], i = [0, 1, 2].find(i => x[i] !== y[i]); return i !== undefined && x[i]! < y[i]! }
+
+/** Why the game cannot be played on this computer; empty when it can. */
+export let missing = ''
+export async function checkComputer($: EngineInterface) {
+  const { platform } = await $.session.info().catch(() => ({ platform: undefined })), { base } = await $.session.version().catch(() => ({ base: undefined }))
+  missing = platform === 'windows' || platform === 'wsl' ? config.needs.computer
+    : base && isOlder(base.replace(/-.*/, ''), config.leastClaudeCode) ? config.needs.claudeCode.replace('{least}', config.leastClaudeCode)
+    : await findChrome($).then(() => '', () => config.needs.chrome)
+}
+
+/** What a newer version means here: nothing, an offer, or no play without it. */
+export let outdated: '' | 'offer' | 'must' = ''
+/** The version an update did not bring, though the server knows of it: it is not offered again, unless this one can no longer play. */
+let missed = ''
+
+export async function checkVersion($: EngineInterface) {
+  const was = outdated
+  if (await isWorkingCopy($)) return false
+  const { newest, least } = await ask($, 'GET', '/version', undefined, undefined, {})
+  if (typeof newest !== 'string' || typeof least !== 'string') return false // the server is away, or knows no better
+  const { version } = JSON.parse(await $.fs.read(`${$.plugin.root}/.claude-plugin/plugin.json`))
+  outdated = isOlder(version, least) ? 'must' : isOlder(version, newest) && newest !== missed ? 'offer' : ''
+  if (outdated && missed !== newest) wanted = newest
+  return outdated !== was
+}
+let wanted = ''
+
+/** The Claude Code that is running, which may not be on the path of an app. */
+async function program($: EngineInterface) {
+  const named = await $.env.get('CLAUDE_CODE_EXECPATH').catch(() => undefined)
+  if (named) return named
+  const { CLAUDE_PID } = await $.process.hookEnv().catch(() => ({}) as Record<string, string>)
+  const said = CLAUDE_PID ? await $.process.run(['ps', '-o', 'comm=', '-p', CLAUDE_PID]).catch(() => undefined) : undefined
+  return said?.stdout.trim().startsWith('/') ? said.stdout.trim() : 'claude'
+}
+
+/** Fetches the new version with Claude Code's own updater and loads it. Gives back what to tell the player when it is not simply there. */
+export async function updateGame($: EngineInterface): Promise<string | undefined> {
+  const [, market, plugin] = /\/plugins\/cache\/([^/]+)\/([^/]+)\/[^/]+\/?$/.exec($.plugin.root) ?? []
+  if (!market || !plugin) return 'This copy of the game was not installed from its home, so it cannot update itself. Install it again to get the newest version.'
+  const claude = await program($)
+  for (const args of [['marketplace', 'update', market], ['update', `${plugin}@${market}`]]) {
+    const { exitCode, stdout, stderr } = await $.process.run([claude, 'plugin', ...args], { timeoutMs: 90_000 })
+    if (exitCode !== 0) return `Claude Conga could not update: ${(stderr || stdout).trim().slice(0, 200)}`
+  }
+  const { stdout } = await $.process.run([claude, 'plugin', 'list', '--json'])
+  const now = (JSON.parse(stdout) as { id: string; version: string }[]).filter(p => p.id === `${plugin}@${market}`)
+  if (!now.some(p => !isOlder(p.version, wanted))) {
+    missed = wanted
+    if (outdated === 'offer') outdated = ''
+    return 'The new version is not out everywhere yet. Try again later.'
+  }
+  // This ends the running copy. Where a session cannot do that, this one is still here a little later.
+  await $.command.run({ command: 'reload-plugins' }).catch(() => {})
+  await $.clock.sleep(2000)
+  return 'Claude Conga is updated. Start a new session to play.'
+}

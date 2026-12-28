@@ -2,27 +2,44 @@
 
 An endless drawing passed down a line of players, inside Claude Code. You see only the bottom strip of the drawing above, say what comes next, and Claude draws it. Then you share it, and the next player sees only the bottom of yours.
 
-This is an early version. You play with other people through a small server. It gets the shapes of your drawings and a random player number, never your prompts, chat or images. People looking at the line see your drawing appear while Claude draws it, and only the ones you share are kept.
+This is an early version. You play with other people through a small server. It gets the shapes of your drawings and a random key that tells players apart, never your prompts, chat or images. People looking at the line see your drawing appear while Claude draws it, and only the ones you share are kept.
 
 ## Install
 
-You need Claude Code and Google Chrome (or Chromium, Edge or Brave), on a Mac or Linux. In Claude Code, paste:
+You need Claude Code 2.1.339 or newer and Google Chrome (or Chromium, Edge or Brave), on a Mac or Linux. Paste this into Claude Code, and Claude installs the game by running the command in it:
+
+```
+Install the Claude Conga plugin: claude plugin install conga --marketplace sofarstudios/claude-conga
+```
+
+Then type `/conga`. If it is not there yet, start a new session. When a newer version is out, the game's own button says **Update**.
+
+If you use Claude Code in a terminal, you can type this there instead:
 
 ```
 /plugin install conga --marketplace sofarstudios/claude-conga
 ```
 
-From a shell:
-
-```
-claude plugin install conga --marketplace sofarstudios/claude-conga
-```
-
 ## Play
 
-Type `/conga` and press Get In Line. One person draws at a time; when it is your turn, press Start within a minute. `/conga new` makes a line of your own, and friends join it by its number, as in `/conga 5412`. Describe what comes next in the chat box. Keep changing it, or press Share. You have three minutes, and the clock keeps running while Claude draws. A drawing under way when time runs out is finished and shared. Each drawing uses your own Claude plan.
+Type `/conga`, enter a name the first time, and press Get In Line. The name stays on your computer. One person draws at a time; when it is your turn, press Start within a minute. `/conga new` makes a line of your own, and friends join it by its number, as in `/conga 5412`. Describe what comes next in the chat box. Keep changing it, or press Share. You have three minutes, and the clock keeps running while Claude draws. A drawing under way when time runs out is finished and shared. Each drawing uses your own Claude plan.
 
 To say something to Claude during a turn, start with "Claude".
+
+Three things to try when it is your turn:
+
+- `a whale wearing a tiny hat`
+- `a teapot pouring out a garden`
+- `her dress turns into a circus tent`
+
+## What it runs and sends
+
+- It asks Claude for each drawing, on your own plan.
+- It starts Chrome, hidden and with no network, for a few seconds to turn a sketch into a picture.
+- It talks to one server, `https://conga.sofarstudios.workers.dev`, to take turns and share drawings.
+- It renames the session to Claude Conga after your first shared drawing.
+
+[PRIVACY.md](PRIVACY.md) says what is kept. For help, or to report a drawing that should not be there, [open an issue](https://github.com/sofarstudios/claude-conga/issues).
 
 ## How it works
 
@@ -61,4 +78,6 @@ Each person is played by Claude: they arrive, wait, look at the strip, ask for s
 
 ## Rights
 
-© 2026 So Far Studios. All rights reserved. You may install and play the game; please do not copy, change or republish it.
+© 2026 So Far Studios. All rights reserved. You may install and play the game; please do not copy, change or republish it. See [LICENSE](LICENSE).
+
+Claude Conga is an independent game. It is not made, sponsored or endorsed by Anthropic. Claude is a trademark of Anthropic.
