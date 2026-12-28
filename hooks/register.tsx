@@ -1125,7 +1125,7 @@ export const register: Register = on => {
       landing = true
     }
     $.ui.invalidate('ui.render')
-    await $.command.register({ name: 'conga', description: 'Play Claude Conga', argumentHint: config.command.hint, immediate: true })
+    await $.command.register({ name: 'conga', description: config.command.about, argumentHint: config.command.hint, immediate: true })
     if (await server($)) await enter($, room)
     if (await isWorkingCopy($)) {
       await $.command.register({ name: 'conga-bench', description: 'Time four Claude Conga drawings (uses your plan)' })
