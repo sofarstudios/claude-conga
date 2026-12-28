@@ -52,7 +52,8 @@ export const config = {
   nameNoMs: 2500,
   nameRefused: 'That name is not available. Try another',
   nameLeast: 3,
-  /** The button for those waiting in line. */
+  /** The big button for those waiting in line. */
+  startOwn: 'Start Your Own Line',
   /** The game bar's button in any line but everyone's, and the two rows it puts in the chat. The link opens the website, which passes the number on. */
   invite: 'Invite Friends',
   /** Next to it, also in private lines only: it says how to change the line's look. */

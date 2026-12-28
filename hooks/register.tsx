@@ -514,9 +514,9 @@ async function carryOn($: EngineInterface, held: Held) {
 }
 
 /** Asks the server for a turn: it is theirs at once if nobody is drawing, or they wait in line. */
-async function getInLine($: EngineInterface, pictureWidthPx: number) {
+async function getInLine($: EngineInterface, pictureWidthPx: number, isOwn = false) {
   if (waiting) return
-  if (await pickUp($)) return
+  if (!isOwn && await pickUp($)) return
   const mine = waiting = { stripHeight: stripFor(pictureWidthPx) } as NonNullable<typeof waiting>
   const trouble = await askTurn($, mine)
   if (trouble) { if (waiting === mine) waiting = undefined; if (!isRefused) snag = trouble[0]!.toUpperCase() + trouble.slice(1); return tell($, trouble) }
@@ -653,6 +653,16 @@ async function changeStyle($: EngineInterface, said: string) {
   return done.replace('{number}', numberOf(room)).replace('{name}', to.name)
 }
 
+/** Leaves this line for a new one, where nobody is ahead. If none can be made, they keep their place. */
+async function ownLine($: EngineInterface, pictureWidthPx: number) {
+  const made = await call($, 'POST', '/rooms', undefined, '')
+  if (!made.room) return tell($, made.error ?? 'No new line could be made.')
+  leaveLine($)
+  madeHere.add(made.room)
+  await enter($, made.room)
+  await getInLine($, pictureWidthPx, true)
+}
+
 /** Says in the chat how friends can come: a row with the command, then one with the link, which is copied too. A row's id holds all it needs, so it can be drawn again after a reload. */
 async function invite($: EngineInterface, surface: string, to: string) {
   const link = linkTo(await server($), to)
@@ -674,22 +684,26 @@ let isStarting = false
 let startLook: 'rest' | 'loading' = 'rest'
 /** The words on the button that was pressed: they stay until it says Loading. */
 let pressedWords: string = config.startButton
+/** Their place in the line they are leaving for one of their own: the lobby stays as it is until the new one is there. */
+let leaving: typeof waiting
 let scrollCount = 0
 /** A press that is waited for gets a spinner from the app, so Start is not; a second press meanwhile does nothing. */
-async function startOnce($: EngineInterface, pictureWidthPx: number) {
+async function startOnce($: EngineInterface, pictureWidthPx: number, isOwn = false) {
   if (isStarting) return
   if (chatTurn && !waiting?.offer) return tell($, config.chatBusy)
   isStarting = true
   snag = ''
   endUpdateNews()
-  pressedWords = waiting?.offer ? config.startReady : config.startButton
+  leaving = isOwn && waiting ? { ...waiting } : undefined
+  pressedWords = isOwn ? config.startOwn : waiting?.offer ? config.startReady : config.startButton
   startLook = 'loading'
   $.ui.invalidate('ui.render')
   isParty = true
   // A panel left open for days has not heard of a newer version: then the button turns into Update.
   const isOld = !waiting && !!(await server($)) && await checkVersion($).catch(() => false) && !!outdated
-  if (!isOld) await (waiting?.offer ? takeTurn($, waiting) : await server($) ? getInLine($, pictureWidthPx) : startTurn($, pictureWidthPx)).catch((error: unknown) => tell($, 'Could not start: ' + String(error)))
+  if (!isOld) await (isOwn ? ownLine($, pictureWidthPx) : waiting?.offer ? takeTurn($, waiting) : await server($) ? getInLine($, pictureWidthPx) : startTurn($, pictureWidthPx)).catch((error: unknown) => tell($, 'Could not start: ' + String(error)))
   isStarting = false
+  leaving = undefined
   startLook = 'rest'
   $.ui.invalidate('ui.render')
 }
@@ -1435,7 +1449,8 @@ export const register: Register = on => {
       const isOld = !!outdated && !waiting && (!isStarting || pressedWords === config.startUpdate)
       const isStuck = !!missing && !waiting && !isStarting
       const words = isStuck ? config.startAgain : isOld ? (isStarting ? config.startUpdating : config.startUpdate) : startLook === 'loading' ? config.startLoading : isStarting ? pressedWords : waiting?.offer ? config.startReady : config.startButton
-      const inLine = waiting && !waiting.offer && !isStarting ? (waiting.isElsewhere ? config.elsewhere : aheadWords(waiting.ahead)) : '' // then there is nothing to press
+      const inLine = waiting && !waiting.offer && !isStarting ? (waiting.isElsewhere ? config.elsewhere : aheadWords(waiting.ahead)) : '' // then the only thing to press is a line of their own
+      const own = leaving ? config.startLoading : config.startOwn, pressOwn = () => { if (!isStarting && waiting && !waiting.offer) void startOnce($, pictureWidthPx, true) }
       const under = isStuck ? missing : waiting || isStarting ? '' : snag
       const tag = isShared && room !== EVERYONE && !inLine && !under ? numberOf(room) : '' // the line everyone is in needs none
       // Asked for once: with a name kept, the field never shows again.
@@ -1462,13 +1477,14 @@ export const register: Register = on => {
           <Text bold>{`${config.emblem} ${config.name}`}</Text>
           {isNameless && <Box width={28}><Input key="name" value={typedName} placeholder={isRefused ? config.nameNo : config.nameField} onInput={text => typeName($, text)} onSubmit={text => { typeName($, text); void press() }} /></Box>}
           {inLine && <Text>{inLine}</Text>}
-          {!inLine && !isNaming && <Button key="start" label={words} variant="primary" onPress={pressNow} />}
+          {(inLine || leaving) && <Button key="own" label={own} onPress={pressOwn} />}
+          {!inLine && !leaving && !isNaming && <Button key="start" label={words} variant="primary" onPress={pressNow} />}
           {tag && <Text>{tag}</Text>}
           {under && <Text>{under}</Text>}
         </Box>
       )
       const { Svg } = $.ui.resolve(e), place = nightLayout(width, height), up = (px: number) => Math.round((px / cell.height) * 10) / 10
-      const step: Step = waiting?.isQueued ? 2 : hasPlayed && !isStuck && !isOld ? 1 : 0
+      const step: Step = leaving || waiting?.isQueued ? 2 : hasPlayed && !isStuck && !isOld ? 1 : 0
       isInRoom = true
       if (step === 0) warmMusic($)
       const { from } = toStep($, step, isStill), first = words === config.startButton ? config.playButton : words
@@ -1504,9 +1520,9 @@ export const register: Register = on => {
       }
       const { play } = place
       // The lobby says how long the line is, and who is holding it up. Each change comes into view anew.
-      const queued = step === 2 ? waiting : undefined, { lobby } = config
-      const big = !queued ? [] : queued.offer || isStarting ? lobby.turn : queued.isElsewhere ? lobby.elsewhere : (!queued.ahead ? lobby.next : queued.ahead === 1 ? lobby.one : lobby.more).map(row => row.replace('{n}', String(queued.ahead)))
-      const small = !queued || queued.isElsewhere ? '' : queued.offer || isStarting ? playerName : drawing(queued.by)
+      const queued = step === 2 ? leaving ?? waiting : undefined, { lobby } = config, isOwnShown = !!queued && !queued.offer && (!isStarting || !!leaving)
+      const big = !queued ? [] : queued.offer || (isStarting && !leaving) ? lobby.turn : queued.isElsewhere ? lobby.elsewhere : (!queued.ahead ? lobby.next : queued.ahead === 1 ? lobby.one : lobby.more).map(row => row.replace('{n}', String(queued.ahead)))
+      const small = !queued || queued.isElsewhere ? '' : queued.offer || (isStarting && !leaving) ? playerName : drawing(queued.by)
       return (
         <Box width="100%" height={rows} overflow="hidden" backgroundColor={config.startScreen.background}>
           {measure($, e)}
@@ -1528,6 +1544,13 @@ export const register: Register = on => {
             </Box>
           )}
           {step === 1 && who()}
+          {isOwnShown && (
+            <Box key="own-box" position="absolute" top={up(place.own.top)} left={0} width="100%" flexDirection="column" alignItems="center">
+              <Button key="own" label={own} plain onPress={pressOwn}>
+                <Svg source={(source => from === undefined ? source : fading(source, 'in', config.goMs * 0.6))(clubButton(own, place.own.width, place.own.height, leaving ? 'loading' : 'rest', config.startScreen.button, place.pen))} alt={own} width={place.own.width} height={place.own.height} />
+              </Button>
+            </Box>
+          )}
           {(step === 0 || (step === 2 && waiting?.offer && !isStarting)) && (
             <Box key="play" position="absolute" top={up(play.top)} left={0} width="100%" flexDirection="column" alignItems="center">
               <Button key="start" label={first} plain onPress={pressNow}>
