@@ -539,6 +539,7 @@ async function ownLine($: EngineInterface, pictureWidthPx: number) {
   const made = await call($, 'POST', '/rooms', undefined, '')
   if (!made.room) return tell($, made.error ?? 'No new line could be made.')
   leaveLine($)
+  madeHere.add(made.room)
   await enter($, made.room)
   await getInLine($, pictureWidthPx, true)
 }
@@ -557,6 +558,8 @@ async function invite($: EngineInterface, surface: string, to: string) {
 const inviteWords = (row: 'tell' | 'link', to: string, link: string) => config.invited[row].replace('{number}', numberOf(to)).replace('{link}', link)
 const linkTo = (at: string, to: string) => `${at}/${numberOf(to)}`
 
+/** The lines made here. Any other empty one was asked for by a number that may be wrong. */
+const madeHere = new Set<string>()
 let isStarting = false
 /** How the start button looks: it says Loading from the press on. */
 let startLook: 'rest' | 'loading' = 'rest'
@@ -1007,6 +1010,7 @@ export const register: Register = on => {
         const made = await call($, 'POST', '/rooms', undefined, '')
         if (!made.room) return { text: made.error ?? 'No new line could be made.' }
         to = made.room as string
+        madeHere.add(to)
         said = `New conga line created at /conga ${numberOf(to)}.`
       }
       if (to !== room) leaveLine($)
@@ -1236,7 +1240,7 @@ export const register: Register = on => {
       })()
       const hint = e.surface === 'desktop' && !mine.isDrawing && !mine.shown && (mine.isFirst || !(await drawnIn($)).includes(mine.room ?? 'alone')) && (() => {
         const { Svg } = $.ui.resolve(e)
-        const words = mine.isFirst ? config.firstHere : config.firstTime
+        const words = mine.isFirst ? (mine.room && mine.room !== EVERYONE && !madeHere.has(mine.room) ? config.firstByNumber.map(line => line.replace('{number}', numberOf(mine.room!))) : config.firstHere) : config.firstTime
         const top = mine.isFirst ? 0 : Math.ceil((frame.rows * mine.stripHeight) / 1080), space = (frame.rows - top) * cell.height
         const width = Math.round(Math.min(e.props.bodyColumns * cell.width, (space * 600) / 290) * 0.75)
         return (

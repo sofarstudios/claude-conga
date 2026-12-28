@@ -94,6 +94,8 @@ export const config = {
   firstTime: ['Continue this drawing.', 'Describe what comes next in the', 'Claude Code prompt.'],
   /** The same, for whoever is first in a line: there is nothing to carry on from. */
   firstHere: ["You're the first one here!", "It's a brand new drawing.", 'Type what to draw.'],
+  /** The same in an empty line they came to by its number, which may be a wrong one. */
+  firstByNumber: ['Line {number} is empty so far.', 'Invited? Check the number.', 'If not, type what to draw.'],
   /** The start screen's background and lettering. */
   startScreen: { background: '#1a1430', ink: '#ffffff', button: { orange: '#e2683a' } },
   /** Words on it. */
