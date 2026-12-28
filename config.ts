@@ -51,6 +51,8 @@ export const config = {
   invite: 'Invite Friends',
   invited: { tell: 'Tell your friends to type `/conga {number}` in Claude Code.', link: "Don't have Claude Conga? Share [this link]({link})." },
   inviteCopied: 'Link copied',
+  /** In place of how many are ahead, while the player's own turn in another window holds up this one. */
+  elsewhere: 'You have a turn open in another window',
   /** When a drawing was shared, but the line could not be fetched to show it in. */
   notShown: 'Your drawing is shared, but the line could not be shown just now',
   /** When a drawing is sent too late: the turn is over, and the next person may be drawing. */

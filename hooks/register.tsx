@@ -114,9 +114,9 @@ type Turn = {
   stop?: AbortController
 }
 let turn: Turn | undefined
-/** In line on the server. With an offer it is this player's turn, once they press Start. */
+/** In line on the server; `isElsewhere` while another window of theirs has the turn. With an offer it is this player's turn, once they press Start. */
 type Offer = { isFirst: boolean; ticket: string; stripHeight: number; dir: string; startBy: number; ready: Promise<Made> }
-let waiting: { ahead?: number; by?: string; stripHeight: number; offer?: Offer } | undefined
+let waiting: { isElsewhere?: boolean; ahead?: number; by?: string; stripHeight: number; offer?: Offer } | undefined
 /** What is kept of a turn on the server, so that it can be picked up again after the app was closed. */
 type Held = { seenAt?: number; ticket: string; room: string; at: string; dir?: string; stripHeight?: number; endsAt?: number; shown?: number; tries?: number; drawn?: string; isFirst?: boolean }
 /** The piece just submitted, on show until the next turn. `unsent` is its turn until the server has the drawing: should that fail, it can be sent again. */
@@ -446,6 +446,7 @@ async function askTurn($: EngineInterface, mine: NonNullable<typeof waiting>): P
     void backToYourName($)
     return config.nameRefused
   }
+  if (mine.isElsewhere !== (said.status === 409)) { mine.isElsewhere = said.status === 409; $.ui.invalidate('ui.render') }
   if (said.status === 409) return 'you already have a turn in this line, perhaps in another window. It frees up within a few minutes.'
   if (said.status !== 200 && said.status !== 202) return said.error ?? 'the conga line did not answer.'
   if (said.status === 200) {
@@ -1088,7 +1089,7 @@ export const register: Register = on => {
     // A turn that comes at once is taken for them, so while it starts there is nothing to press but Open.
     if (!mine && inLine && !isStarting) return (
       <Box flexDirection="row" gap={2} alignItems="center">
-        <Client key="bar" module="./bar.tsx" flexGrow={1} height={1} props={{ ball: config.gameBar.ball, endsAt: inLine.offer?.startBy ?? null, pausedMs: null, call: config.startCall, isDrawing: false, label: inLine.offer ? yourTurn() : news || `${drawing(inLine.by)}. ${aheadWords(inLine.ahead)}` }} />
+        <Client key="bar" module="./bar.tsx" flexGrow={1} height={1} props={{ ball: config.gameBar.ball, endsAt: inLine.offer?.startBy ?? null, pausedMs: null, call: config.startCall, isDrawing: false, label: inLine.offer ? yourTurn() : news || (inLine.isElsewhere ? config.elsewhere : `${drawing(inLine.by)}. ${aheadWords(inLine.ahead)}`) }} />
         {opening}
         {inviting}
         <Button key="leave" label={inLine.offer ? config.gameBar.pass : config.gameBar.leave} onPress={() => leaveLine($)} />
@@ -1278,7 +1279,7 @@ export const register: Register = on => {
       const isOld = !!outdated && !waiting && (!isStarting || pressedWords === config.startUpdate)
       const isStuck = !!missing && !waiting && !isStarting
       const words = isStuck ? config.startAgain : isOld ? (isStarting ? config.startUpdating : config.startUpdate) : startLook === 'loading' ? config.startLoading : isStarting ? pressedWords : waiting?.offer ? config.startReady : config.startButton
-      const inLine = leaving ?? (waiting && !waiting.offer && !isStarting ? aheadWords(waiting.ahead) : '') // then the only thing to press is a line of their own
+      const inLine = leaving ?? (waiting && !waiting.offer && !isStarting ? (waiting.isElsewhere ? config.elsewhere : aheadWords(waiting.ahead)) : '') // then the only thing to press is a line of their own
       const own = leaving && startLook === 'loading' ? config.startLoading : config.startOwn, pressOwn = () => { if (!isStarting && waiting && !waiting.offer) void startOnce($, pictureWidthPx, true) }
       const under = isStuck ? missing : waiting || isStarting ? '' : snag
       const tag = isShared && room !== EVERYONE && !inLine && !under ? numberOf(room) : '' // the line everyone is in needs none
