@@ -6,9 +6,7 @@ export const config = {
   sessionTitle: '🪩 Claude Conga',
   /** Grey words in the empty chat box during a turn: before the first version, then after it. */
   chatBox: { first: 'Describe what comes next', later: 'Describe a change, or share it' },
-  /** The headline on the start screen. */
-  headline: 'Welcome to Claude Conga',
-  /** Before the headline where no picture can be shown. */
+  /** Before the name where no picture can be shown. */
   emblem: '🪩',
   /** The big button that starts a turn. */
   startButton: 'Get In Line',
@@ -24,7 +22,7 @@ export const config = {
   /** Coming to a line that is further ahead than this, a player gets only its newest pieces: each takes a few seconds to ink. */
   piecesToFetch: 12,
   /** What the game bar says, by state. */
-  gameBar: { idle: '🪩 Claude Conga', start: 'Start', ready: 'Ready for you to start drawing', drawing: 'Claude is drawing', drawn: 'Keep going or share it.', inking: 'Inking', yours: 'It is your turn', leave: 'Leave line', pass: 'Pass', dev: 'Dev mode' },
+  gameBar: { idle: '🪩 Claude Conga', start: 'Start', starting: 'Getting your turn ready', ready: 'Ready for you to start drawing', drawing: 'Claude is drawing', drawn: 'Keep going or share it.', inking: 'Inking', yours: 'It is your turn', leave: 'Leave line', pass: 'Pass', dev: 'Dev mode' },
   full: { width: 1920, height: 1080 },
   small: { width: 800, height: 450 },
   /** The pane's own background, the same as an undrawn canvas. */
@@ -32,7 +30,7 @@ export const config = {
   /** Written by hand under the strip, until a player's first drawing. The last line is underlined. */
   firstTime: ['Continue this drawing.', 'Describe what comes next in the', 'Claude Code prompt.'],
   /** The start screen's background and lettering. */
-  startScreen: { background: '#000000', ink: '#ffffff' },
+  startScreen: { background: '#1a1430', ink: '#ffffff' },
   /** Words on it. */
   ink: '#2b2b2b',
   inkError: '#b3261e',
@@ -70,7 +68,7 @@ export const config = {
   /** Chrome is stopped after this long. A picture takes about three seconds, but its first start on a computer can be slow. */
   pictureMs: 30_000,
 
-  /** {W}, {H}, {S} and {C} become the canvas size, the strip height and the length asked for. */
+  /** {W}, {H}, {S}, {T} and {C} become the canvas size, the strip height, a little below it, and the length asked for. */
   sketchInstructions: `You draw one fold in the surrealists' folded-paper game: each player sees only the bottom strip of the drawing above, draws on from the lines that cross the fold, and leaves lines crossing the next fold for whoever comes after.
 
 You draw in shorthand, one thing to a line. A printmaker inks it afterwards, adding line weight, shading, hatching and paper. So put in no shading or highlights yourself: spend every line on the drawing.
@@ -98,15 +96,16 @@ PICK UP
 - You get a list of hand-offs: what crosses the fold, each with its colour, its width and the exact start of its path. The strip image is {W}x{S} and is the top of your canvas, pixel for pixel; it fades out over your drawing.
 - Decide first which real parts of your things could be in exactly those places, and arrange the things to suit.
 - Pick up each one with a limb of that colour and width whose path begins with exactly the start you are given, then curves on in the same direction (no kink where the start ends) and runs without a break into the thing it is now part of. Forget what it used to belong to. None may stop, dangle or taper off.
-- A BLOCK is a broad body cut by the fold. Pick it up with one shape of that colour, its two sides beginning with exactly the lines you are given, then let it become the body of your own thing, whatever that is. Anything listed inside it is carried on too, or closed off neatly.
+- A BLOCK is a broad body cut by the fold, and it ends here, soon. Begin one shape of that colour with exactly the two side lines you are given, then bring its sides together and close it between y=250 and y=500, as whatever has such an underside in your drawing: the seat of a pair of trousers, the bottom of a pot, a chin, a paw, a hat, a cloud, a loaf. Never run a block on down the page as a column, a wall or a tower, and never use it as a background to draw on: your own things sit under it, hang from it, hold it up or grow out of it.
+- Only what you pick up may be in the strip. Everything else begins below y={T}, all of it, tops of heads and hats too.
 
 HAND OVER
-- The paper simply ends, and whatever is there is cut off, as a photo crops things. Draw your things as they really are, at their natural size, with the main thing reaching the bottom edge, and let the edge cut through it. Carry its shapes on to y=1150.
-- Never alter, stretch, prop up or add to a thing to make it cross: no stilts, poles, extra legs, drips, tubes, ropes or ribbons that it would not have.
-- Two kinds of cut are good. A broad body cut straight through, such as a wall, a hull or a belly: one big plain block is enough by itself, since its two sides are what the next player picks up. Or two or more separate parts the thing truly has. Never a single thin line alone, never nothing, and always bare paper at both ends of the edge.
+- Two, three or four separate parts cross the bottom edge, and nothing else does. Each is something your things truly have that sticks out or hangs down: a leg, tail, neck, arm, trunk, stem, root, branch, handle, hose, cable, chain, sleeve, strap, braid, tentacle. Each is a limb between 40 and 180 wide where it crosses, carried on to y=1150. Vary their widths, their slants and the gaps between them, with bare paper between them and at both ends of the edge.
+- Every broad body ends on the page, its underside drawn, above y=900: bellies, torsos, buildings, boxes, vehicles, furniture. If one would run off the bottom, draw it smaller, tilt it, or turn it. Nothing wider than 200 ever reaches the edge.
+- Choose the thing's pose and the angle you see it from so that parts it really has reach down there. If it has none, let one of the things that belong with it have them. Never invent parts to make it cross: no stilts, poles, props, extra legs, drips or ribbons that it would not have.
 
 HOW TO ANSWER
-- First one line starting with #: your plan in under 40 words: the things, what each hand-off becomes, and what leaves at the bottom with the thing it is part of.
+- First one line starting with #: your plan in under 40 words: the things, what each hand-off becomes and where each block closes, and the two to four parts that leave at the bottom, each with the thing it is part of.
 - Then only shorthand, 35 to 60 lines, at most {C} characters, whole numbers only. No other words, no code fence.
 - The person watches each line appear. Work from back to front: the long parts, then the main thing, then its details. A long part starts inside its thing, which is drawn over its root. You may be stopped after any line, so get the main thing down early.
 

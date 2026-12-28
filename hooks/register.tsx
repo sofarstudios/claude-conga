@@ -1,7 +1,7 @@
 import { atom, read, update } from 'claude-code'
 import type { EngineInterface, Register } from 'claude-code'
 import { config } from '../config'
-import { clubButton, clubLayout, clubScene } from './club'
+import { BANDS, clubButton, clubLayout } from './club'
 import { handNote, tileBox, tilesToLoad, type Cell, type Tile } from './layout'
 import { pencil, readSketch } from './sketch'
 import { draw, type Attached } from './draw'
@@ -45,6 +45,9 @@ function measure($: EngineInterface, e: any) {
       <Box position="absolute" top={0} left={0} width={10} height={RULER.rows} flexDirection="column">
         <Svg source={blank(1, RULER.heightPx)} alt=" " width={1} height={RULER.heightPx} />
         <Client key="ruler-y" module="./ruler.tsx" flexGrow={1} width={2} props={{ loadedAt }} />
+      </Box>
+      <Box position="absolute" top={0} left={0} width={1} height={1}>
+        <Client key="pulse" module="./pulse.tsx" width={1} height={1} props={null} />
       </Box>
     </Box>
   )
@@ -120,13 +123,12 @@ async function drawWaiting($: EngineInterface, stopped: AbortSignal | undefined)
   const mine = turn
   if (!mine) return 'That turn is over, so this was not drawn.'
   const batch = mine.waiting.splice(0)
-  if (!batch.length) return mine.shown ? `Already in version ${mine.shown}.` : 'Nothing to draw.'
+  if (!batch.length) return mine.shown ? 'Already in your drawing.' : 'Nothing to draw.'
   const version = ++mine.tries
   const images = batch.flatMap(b => b.images)
   const stop = mine.stop = new AbortController()
   if (stopped?.aborted) stop.abort()
   stopped?.addEventListener('abort', () => stop.abort())
-  const since = await $.clock.now()
   mine.isDrawing = true
   if (mine.ticket) void call($, 'POST', `/turns/${mine.ticket}/keep`, undefined, mine.room) // it may end a little late
   void $.store.set('hasDrawn', true).catch(() => {}) // the first-time note has done its job
@@ -159,8 +161,8 @@ async function drawWaiting($: EngineInterface, stopped: AbortSignal | undefined)
   $.ui.invalidate('ui.render')
   await note($, { timings, lastError: drawn.ok ? null : drawn.error })
   const said = drawn.ok
-    ? `Version ${version} is ready (${Math.round(((await $.clock.now()) - since) / 1000)} seconds).`
-    : `${drawn.error}${mine.shown ? ` Version ${mine.shown} is still there.` : ''}`
+    ? 'Your drawing is ready.'
+    : `${drawn.error}${mine.shown ? ' Your last drawing is still there.' : ''}`
   if (mine.isTimeUp) $.clock.after(0, () => timeUp($, mine))
   return said
 }
@@ -283,8 +285,8 @@ async function takeTurn($: EngineInterface, mine: NonNullable<typeof waiting>) {
 }
 
 let isStarting = false
-/** How the start button looks: pressed for a blink, then loading with this many dots. */
-let startLook: 'rest' | 'pressed' | number = 'rest'
+/** How the start button looks: pressed for a blink, then loading. */
+let startLook: 'rest' | 'pressed' | 'loading' = 'rest'
 let scrollCount = 0
 /** A press that is waited for gets a spinner from the app, so Start is not; a second press meanwhile does nothing. */
 async function startOnce($: EngineInterface, pictureWidthPx: number) {
@@ -292,13 +294,11 @@ async function startOnce($: EngineInterface, pictureWidthPx: number) {
   isStarting = true
   startLook = 'pressed'
   $.ui.invalidate('ui.render')
-  const next = () => {
+  $.clock.after(150, () => {
     if (!isStarting) return
-    startLook = typeof startLook === 'number' ? (startLook + 1) % 4 : 1
+    startLook = 'loading'
     $.ui.invalidate('ui.render')
-    $.clock.after(350, next)
-  }
-  $.clock.after(150, next)
+  })
   await (waiting?.offer ? takeTurn($, waiting) : await server($) ? getInLine($, pictureWidthPx) : startTurn($, pictureWidthPx)).catch((error: unknown) => $.ui.toast('Claude Conga could not start a turn: ' + String(error)))
   isStarting = false
   startLook = 'rest'
@@ -347,10 +347,50 @@ async function show($: EngineInterface) {
 /** What /conga does, and the game bar's Start: the panel opens on the turn under way, or on the start screen. */
 async function openGame($: EngineInterface) {
   finished = undefined
+  startWidth = undefined
   const opened = await show($)
   if (opened.isPlaced) await update($, isPlaying, () => true, { lasts: 'transcript' })
   $.ui.invalidate('ui.render')
   return opened.isPlaced ? undefined : `${config.name} could not open: ${opened.reason}`
+}
+
+/** The picture's width on the start screen, while that is what the panel shows. */
+let startWidth: number | undefined
+
+/** Whether the desktop app has the panel on screen, by its pulse. */
+let isUp = false
+let beats = 0
+function beat($: EngineInterface) {
+  const mine = ++beats
+  if (!isUp) $.ui.invalidate('ui.render')
+  isUp = true
+  $.clock.after(1600, () => {
+    if (mine !== beats) return
+    isUp = false
+    $.ui.invalidate('ui.render')
+  })
+}
+/** Set when the button was pressed before the start screen was drawn, as after a reload: the turn starts once it is. */
+let wantsStart = false
+
+/** Whether the panel is open on the start screen: then the game bar's button is Get In Line too. */
+async function isAtStart($: EngineInterface, surface: string) {
+  if (turn || finished) return false
+  if (surface === 'desktop') return isUp
+  return startWidth !== undefined && (await $.ui.panes().catch(() => [])).some(p => p.id === PANE && p.isShown)
+}
+
+/** The game bar's button: Start opens the panel on the start screen, and there it is Get In Line. */
+async function pressStart($: EngineInterface, surface: string) {
+  if (isStarting) return
+  const isHere = await isAtStart($, surface), before = startWidth
+  const trouble = await openGame($) // even when it is open: the side panel around it may be hidden
+  if (!trouble && isHere) {
+    const width = before ?? startWidth
+    if (width === undefined) wantsStart = true
+    else void startOnce($, width)
+  }
+  if (trouble) $.ui.toast(trouble)
 }
 
 let isNamed = !config.sessionTitle
@@ -453,11 +493,15 @@ async function nextUp($: EngineInterface, pictureWidthPx: number) {
   const newest = pieces.at(-1)
   const from = newest && `pieces/${newest.name.replace(/\.png$/, '')}`
   const stripHeight = stripFor(pictureWidthPx)
-  return { from, stripHeight, key: `${from} ${newest?.mtimeMs} ${stripHeight}` }
+  const page = await $.fs.stat(`${$.plugin.root}/picture/page.html`).catch(() => undefined)
+  return {
+    from, stripHeight, key: [from, newest?.mtimeMs, stripHeight, config.inkStyle, page?.mtimeMs].join(' '),
+    readyDir: `${await dataDir($)}/ahead/${from?.replace(/\W/g, '-') ?? 'starter'}-${stripHeight}`,
+  }
 }
 
 /** A turn made ready while the start screen shows, so that the button need not wait for it. */
-let ahead: { key: string; dir: string; done: Promise<Made> } | undefined
+let ahead: { key: string; done: Promise<Made> } | undefined
 let aheadAsks = 0
 
 /** Waits until the start screen has settled: measuring the panel changes the strip's height. */
@@ -466,35 +510,44 @@ function askAhead($: EngineInterface, pictureWidthPx: number) {
   $.clock.after(500, () => { if (ask === aheadAsks) void prepareAhead($, pictureWidthPx).catch(() => {}) })
 }
 
+/** The folder's `ready` file holds the key of what is in it, so a session that was asleep, or another one, can use it too. */
+async function isReady($: EngineInterface, dir: string, key: string) {
+  return (await $.fs.read(`${dir}/ready`).catch(() => '')) === key
+}
+
 async function prepareAhead($: EngineInterface, pictureWidthPx: number) {
-  const { from, stripHeight, key } = await nextUp($, pictureWidthPx)
-  if (turn || finished || isStarting || ahead?.key === key) return
-  const dir = `${await dataDir($)}/ahead/${from?.replace(/\W/g, '-') ?? 'starter'}-${stripHeight}`
-  const mine = ahead = { key, dir, done: (async () => {
+  const { from, stripHeight, key, readyDir: dir } = await nextUp($, pictureWidthPx)
+  if (turn || finished || isStarting || ahead?.key === key || await isReady($, dir, key)) return
+  const mine = ahead = { key, done: (async () => {
+    await $.fs.remove(`${dir}/ready`).catch(() => {})
     await $.fs.write(`${dir}/turn.json`, JSON.stringify({ from, stripHeight }))
-    return start($, from, stripHeight, dir)
+    const made = await start($, from, stripHeight, dir)
+    if (made.ok) await $.fs.write(`${dir}/ready`, key)
+    return made
   })().catch(error => ({ ok: false as const, error: String(error) })) }
   if (!(await mine.done).ok && ahead === mine) ahead = undefined
 }
 
 /** Moves what was made ready into the turn's own folder; false when there is nothing that fits. */
-async function takeAhead($: EngineInterface, key: string, dir: string) {
+async function takeAhead($: EngineInterface, key: string, readyDir: string, dir: string) {
   const mine = ahead?.key === key ? ahead : undefined
   ahead = undefined
-  if (!mine || !(await mine.done).ok) return false
+  await mine?.done
+  if (!(await isReady($, readyDir, key))) return false
   try {
-    for (const f of await $.fs.list(mine.dir)) await $.fs.rename(`${mine.dir}/${f.name}`, `${dir}/${f.name}`)
-    void clear($, mine.dir)
+    await $.fs.remove(`${readyDir}/ready`) // it is this turn's now, and no other session's
+    for (const f of await $.fs.list(readyDir)) await $.fs.rename(`${readyDir}/${f.name}`, `${dir}/${f.name}`)
+    void clear($, readyDir)
     return true
   } catch { return false }
 }
 
 /** Starts a turn from the newest piece, or from the starter when there is none. */
 async function startTurn($: EngineInterface, pictureWidthPx: number) {
-  const { from, stripHeight, key } = await nextUp($, pictureWidthPx)
+  const { from, stripHeight, key, readyDir } = await nextUp($, pictureWidthPx)
   const now = await $.clock.now()
   const dir = `${await dataDir($)}/turns/${now}`
-  if (!(await takeAhead($, key, dir))) {
+  if (!(await takeAhead($, key, readyDir, dir))) {
     await $.fs.write(`${dir}/turn.json`, JSON.stringify({ from, stripHeight }))
     const ready = await start($, from, stripHeight, dir)
     if (!ready.ok) return void $.ui.toast('Claude Conga could not start a turn: ' + ready.error)
@@ -518,7 +571,9 @@ export const register: Register = on => {
   const measured: { width?: number; height?: number } = {}
   let scrolls = 0 // moves the person made that the app told us about
   const pixels = new Map<string, string>()
-  let club: { key: string; scene: string } | undefined // the start screen, drawn once for each size of pane
+  let isStill = false // the person asks for less motion
+  let bands: string[] | undefined // what moves over it
+  let scenery: string | undefined // the start screen's picture; empty if it could not be read
 
   on('session.start', async ($, e, next) => {
     loadedAt = await $.clock.now()
@@ -630,8 +685,8 @@ export const register: Register = on => {
     // Once the game is open in a session the bar never leaves: between turns it offers the next one.
     if (!mine) return (
       <Box flexDirection="row" gap={2} alignItems="center">
-        <Client key="bar" module="./bar.tsx" flexGrow={1} height={1} props={{ endsAt: null, pausedMs: null, lastCallMs: config.lastCallMs, isDrawing: false, label: config.gameBar.idle }} />
-        <Button key="open" label={config.gameBar.start} variant="primary" onPress={async () => { const trouble = await openGame($); if (trouble) $.ui.toast(trouble) }} />
+        <Client key="bar" module="./bar.tsx" flexGrow={1} height={1} props={{ endsAt: null, pausedMs: null, lastCallMs: config.lastCallMs, isDrawing: isStarting, label: isStarting ? config.gameBar.starting : config.gameBar.idle }} />
+        {!isStarting && <Button key="open" label={await isAtStart($, e.surface) ? config.startButton : config.gameBar.start} variant="primary" onPress={() => pressStart($, e.surface)} />}
       </Box>
     )
     return (
@@ -657,6 +712,14 @@ export const register: Register = on => {
     )
   })
 
+  on('ui.close', { id: PANE }, async ($, e, next) => {
+    const closed = await next(e)
+    startWidth = undefined
+    isUp = false
+    $.ui.invalidate('ui.render')
+    return closed
+  })
+
   on('ui.scroll', { requestId: PANE }, async ($, e, next) => {
     if (e.origin.kind === 'person') {
       scrolls += 1
@@ -673,6 +736,12 @@ export const register: Register = on => {
   })
 
   on('ui.message', { requestId: PANE }, async ($, e, next) => {
+    if (e.element === 'pulse') {
+      const { isStill: said } = e.data as { isStill: boolean }
+      if (said !== isStill) { isStill = said; $.ui.invalidate('ui.render') }
+      beat($)
+      return next(e)
+    }
     const { columns, rows } = e.data as { columns: number; rows: number }
     if (e.element === 'ruler-x' && columns < RULER.columns) measured.width = RULER.widthPx / (RULER.columns - columns)
     if (e.element === 'ruler-y' && rows < RULER.rows) measured.height = RULER.heightPx / (RULER.rows - rows)
@@ -756,29 +825,41 @@ export const register: Register = on => {
     }
     if ((!isFull || waiting) && !finished) {
       const isShared = !!(await server($))
+      if (startWidth === undefined) $.clock.after(50, () => $.ui.invalidate('ui.render')) // the bar's button changes with the panel
+      startWidth = pictureWidthPx
+      if (wantsStart) {
+        wantsStart = false
+        $.clock.after(0, () => { void startOnce($, pictureWidthPx) })
+      }
       if (!isStarting && !isShared) askAhead($, pictureWidthPx)
       const rows = Math.max(3, e.props.scroll.bodyRows)
-      const words = typeof startLook === 'number' ? config.startLoading : waiting?.offer ? config.startReady : waiting ? config.startWaiting : config.startButton
+      const words = startLook === 'loading' ? config.startLoading : waiting?.offer ? config.startReady : waiting ? config.startWaiting : config.startButton
       const under = !isShared ? '' : waiting?.offer ? `${room}: ${config.gameBar.yours.toLowerCase()}` : waiting ? `${room}: ${aheadWords(waiting.ahead)}` : room
       const press = () => { if (!waiting || waiting.offer) void startOnce($, pictureWidthPx) }
       if (e.surface !== 'desktop') return (
         <Box width="100%" height={rows} flexDirection="column" gap={1} alignItems="center" justifyContent="center">
-          <Text bold>{`${config.emblem} ${config.headline}`}</Text>
+          <Text bold>{`${config.emblem} ${config.name}`}</Text>
           <Button key="start" label={words} variant="primary" onPress={press} />
           {under && <Text>{under}</Text>}
         </Box>
       )
       const { Svg } = $.ui.resolve(e)
-      // A little wider and taller than the pane, so that no edge shows.
-      const OVER = 2, width = Math.round((e.props.bodyColumns + OVER * 2) * cell.width), height = Math.round((rows + 1) * cell.height)
-      const place = clubLayout(width, height, cell), key = `${width}x${height}`
-      if (club?.key !== key) club = { key, scene: clubScene(config.headline, width, height, place) }
+      scenery ??= await $.fs.read(`${$.plugin.root}/starter/room.png`, { as: 'bytes' }).then(f => f.base64, () => '')
+      bands ??= await Promise.all(Array.from({ length: BANDS }, (_, i) => $.fs.read(`${$.plugin.root}/starter/room-${i + 1}.svg`))).catch(() => [])
+      const place = clubLayout(e.props.bodyColumns, rows, cell), { columns, rows: tall, left } = place.picture
       return (
         <Box width="100%" height={rows} overflow="hidden" backgroundColor={config.startScreen.background}>
           {measure($, e)}
-          <Box key="club" position="absolute" top={0} left={-OVER} width={e.props.bodyColumns + OVER * 2} height={rows + 1}>
-            <Svg source={club.scene} alt={config.headline} width={width} height={height} />
-          </Box>
+          {scenery && (
+            <Box key="room" position="absolute" top={0} left={left} width={columns} height={tall}>
+              <Image source={{ png: scenery }} columns={columns} rows={tall} alt={config.name} />
+            </Box>
+          )}
+          {!isStill && bands.map((band, i) => (
+            <Box key={`band-${i}`} position="absolute" top={0} left={left} width={columns} height={tall}>
+              <Svg source={band} alt=" " width={Math.round(columns * cell.width)} height={Math.round(tall * cell.height)} />
+            </Box>
+          ))}
           <Box position="absolute" top={place.above} left={0} width="100%" justifyContent="center">
             <Button key="start" label={words === config.startLoading ? config.startButton : words} plain onPress={press}>
               <Svg source={clubButton(words, place.button.width, place.button.height, startLook)} alt={words} width={place.button.width} height={place.button.height} />

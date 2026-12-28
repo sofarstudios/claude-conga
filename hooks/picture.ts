@@ -86,7 +86,7 @@ export function start($: EngineInterface, from: string | undefined, stripHeight:
 
 /** Inks a sketch and joins it to its strip, as version `version` of the turn. */
 export function ink($: EngineInterface, sketch: string, dir: string, version: number) {
-  return make($, dir, async () => inChrome($, { job: 'draw', name: `v${version}`, strip: await bytes($, `${dir}/strip.png`) }, sketch))
+  return make($, dir, async () => inChrome($, { job: 'draw', name: `v${version}`, strip: await bytes($, `${dir}/strip.png`), plain: await bytes($, `${dir}/strip-plain.png`) }, sketch))
 }
 
 /** Joins a finished version to the conga line: one tall picture kept as even 16:9 tiles, so they stack without gaps at any size. */
@@ -126,6 +126,7 @@ export function add($: EngineInterface, dir: string, sketch: string, stripHeight
     const files = await inChrome($, {
       job: 'add', top, stripHeight, name: `pieces/${name(n + 1)}`,
       above: n ? await bytes($, `${dir}/pieces/${name(n)}.png`) : undefined,
+      foot: n ? await bytes($, `${dir}/pieces/${name(n)}-foot.png`) : undefined,
       lastTile: top % H ? await bytes($, `${dir}/tiles/${name(Math.floor(top / H) + 1)}-full.png`) : undefined,
     }, sketch)
     // The book goes last, so that a piece cut short is simply made again.

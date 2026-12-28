@@ -36,7 +36,7 @@ export async function draw($: EngineInterface, job: Job): Promise<Drawn> {
     effort: config.effort as 'low',
     maxTokens: config.maxTokens,
     timeoutMs: config.drawMs,
-    system: config.sketchInstructions.replaceAll('{W}', `${config.full.width}`).replaceAll('{H}', `${config.full.height}`).replaceAll('{S}', `${job.stripHeight}`).replaceAll('{C}', `${config.sketchCharacters}`),
+    system: config.sketchInstructions.replaceAll('{W}', `${config.full.width}`).replaceAll('{H}', `${config.full.height}`).replaceAll('{S}', `${job.stripHeight}`).replaceAll('{T}', `${job.stripHeight + 15}`).replaceAll('{C}', `${config.sketchCharacters}`),
     prompt: [{ role: 'user', content }],
   }, job.signal ? { signal: job.signal } : undefined)
   let text = ''

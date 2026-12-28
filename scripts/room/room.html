@@ -1,0 +1,30 @@
+<!doctype html><!-- Makes the start screen's pictures with the website's own code (room.js, from claude-conga-site). Open it from a local web server.
+  The canvas is starter/room.png. The text under it is a list of the starter/room-<n>.svg files: the same room cut into bands, each holding three frames
+  by a hand that shakes differently, shown in turn like on the website. The app draws a picture still but an SVG moving, up to 131072 characters each.
+  The sizes are ROOM in hooks/club.ts. -->
+<meta charset="utf-8"><style>body{margin:0}canvas{display:block}</style>
+<script type="module">
+import { sketchRoom } from './room.js'
+const W = 1190, H = 2200, SHARP = 1.5, QUALITY = 0.78, MOST = 126000, OVER = 2 // bands overlap, so that no seam shows
+const frames = [0, 1, 2].map(i => { const c = document.createElement('canvas'); sketchRoom(c, W, H, { r: 128, ballY: 186, sign: 70, signY: 360 }, { x: 448, y: 460, w: 294, h: 66, isOnlyRoom: true }, i, SHARP); return c })
+document.body.append(frames[0])
+const LOOK = '.f{visibility:hidden;animation:f .9s step-end infinite}.f1{animation-delay:-.6s}.f2{animation-delay:-.3s}@keyframes f{0%{visibility:visible}33.33%{visibility:hidden}}@media(prefers-reduced-motion:reduce){.f{animation:none}.f0{visibility:visible}}'
+async function band(top, tall) {
+  const images = await Promise.all(frames.map(async (from, i) => {
+    const c = document.createElement('canvas'); c.width = from.width; c.height = tall * SHARP
+    c.getContext('2d').drawImage(from, 0, -top * SHARP)
+    const bytes = new Uint8Array(await (await new Promise(r => c.toBlob(r, 'image/webp', QUALITY))).arrayBuffer())
+    let text = ''; for (const b of bytes) text += String.fromCharCode(b)
+    return `<image class="f f${i}" x="0" y="${top}" width="${W}" height="${tall}" preserveAspectRatio="none" href="data:image/webp;base64,${btoa(text)}"/>`
+  }))
+  return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${W} ${H}"><style>${LOOK}</style>${images.join('')}</svg>`
+}
+const files = []
+for (let top = 0; top < H;) {
+  let tall = Math.min(600, H - top), made = await band(top, tall)
+  while (made.length > MOST) { tall -= 20; made = await band(top, tall) }
+  files.push(made)
+  top = top + tall >= H ? H : top + tall - OVER
+}
+const said = document.createElement('pre'); said.textContent = JSON.stringify(files); document.body.append(said)
+</script>
