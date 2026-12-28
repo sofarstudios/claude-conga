@@ -124,6 +124,21 @@ export function clubTag(text: string, buttonHeight: number) {
   return { source, width, height }
 }
 
+/** Where a player is in line, said big in the title's own letters, and under it who is drawing. A dark edge keeps them clear of the lights. */
+export function clubPlace(lines: string[], small: string, width: number, height: number) {
+  const words = [...lines, ...(small ? [small] : [])].map(text => ({ text, made: lettered(text, true) }))
+  const each = ({ text, made }: (typeof words)[number]) => (made ? made.width / made.high : text.length * 0.95), big = words.slice(0, lines.length)
+  const high = Math.min(height * 0.2, (width * 0.86) / Math.max(...big.map(each))), low = small ? Math.min(high * 0.42, height * 0.075, (width * 0.86) / each(words.at(-1)!)) : 0
+  let y = (height - (high * (1 + 1.62 * (lines.length - 1)) + (small ? high * 0.95 + low : 0))) / 2
+  return `<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}" viewBox="0 0 ${width} ${height}">` + words.map((word, i) => {
+    const isSmall = i >= lines.length, tall = isSmall ? low : high, wide = each(word) * tall, top = y, edge = tall * (isSmall ? 0.4 : 0.3)
+    y += i === lines.length - 1 ? high * 1.95 : high * 1.62
+    return word.made
+      ? `<g transform="translate(${n((width - wide) / 2)} ${n(top)}) scale(${(tall / word.made.high).toFixed(4)})" fill="#fff" stroke="#1a1430" stroke-width="${n((edge * word.made.high) / tall)}" stroke-linejoin="round" paint-order="stroke">${word.made.body}</g><g transform="translate(${n((width - wide) / 2)} ${n(top)}) scale(${(tall / word.made.high).toFixed(4)})" fill="#fff">${word.made.body}</g>`
+      : `<text x="${n(width / 2)}" y="${n(top + tall)}" text-anchor="middle" font-family="system-ui, sans-serif" font-weight="800" font-size="${n(tall * 1.4)}" fill="#fff" stroke="#1a1430" stroke-width="${n(edge)}" stroke-linejoin="round" paint-order="stroke">${word.text.replace(/&/g, '&amp;').replace(/</g, '&lt;')}</text>`
+  }).join('') + '</svg>'
+}
+
 /** Words where the button would be, plain, so that nobody tries to press them. A dark edge keeps them clear of the lights. */
 export function clubWords(text: string, width: number, height: number) {
   const size = Math.max(14, Math.min(24, height * 0.4, (width * 0.9) / (text.length * 0.55)))

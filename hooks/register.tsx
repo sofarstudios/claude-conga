@@ -2,7 +2,7 @@ import { atom, read, update } from 'claude-code'
 import type { EngineInterface, Register } from 'claude-code'
 import type { AtLine, Playing } from '../types'
 import { config } from '../config'
-import { clubButton, clubField, clubHead, clubTag, clubWords, NAME_FIT } from './club'
+import { clubButton, clubField, clubHead, clubPlace, clubTag, clubWords, NAME_FIT } from './club'
 import { handNote, hazeRows, hazeSvg, tileBox, tilesToLoad, type Cell, type Tile } from './layout'
 import { pencil, readSketch, type Item } from './sketch'
 import { isPlayingMusic, isSoundOn, isTrackOn, pressSound, pressTrack, startMusic, stopMusic, TRACKS, warmMusic } from './music'
@@ -1493,6 +1493,10 @@ export const register: Register = on => {
         )
       }
       const { play } = place
+      // The lobby says how long the line is, and who is holding it up. Each change comes into view anew.
+      const queued = step === 2 ? waiting : undefined, { lobby } = config
+      const big = !queued ? [] : queued.offer || isStarting ? lobby.turn : queued.isElsewhere ? lobby.elsewhere : (!queued.ahead ? lobby.next : queued.ahead === 1 ? lobby.one : lobby.more).map(row => row.replace('{n}', String(queued.ahead)))
+      const small = !queued || queued.isElsewhere ? '' : queued.offer || isStarting ? playerName : drawing(queued.by)
       return (
         <Box width="100%" height={rows} overflow="hidden" backgroundColor={config.startScreen.background}>
           {measure($, e)}
@@ -1508,6 +1512,11 @@ export const register: Register = on => {
             )
           })()}
           {from === 1 && step === 2 && who(true)}
+          {!!big.length && (
+            <Box key={`place-${big.join(' ')}-${small}`} position="absolute" top={up(place.line.top)} left={0}>
+              <Svg source={fading(clubPlace(big, small, place.line.width, place.line.height), 'in', from === undefined ? 0 : config.goMs * 0.6)} alt={[...big, small].join(' ').trim()} width={place.line.width} height={place.line.height} />
+            </Box>
+          )}
           {step === 1 && who()}
           {(step === 0 || (step === 2 && waiting?.offer && !isStarting)) && (
             <Box key="play" position="absolute" top={up(play.top)} left={0} width="100%" flexDirection="column" alignItems="center">

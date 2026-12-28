@@ -61,6 +61,8 @@ export const config = {
   inviteCopied: 'Link copied',
   /** To Get In Line while Claude is in the middle of an answer in the same chat. */
   chatBusy: 'Claude is still answering in this chat. Get in line when it is done',
+  /** The lobby, big: where they are in line. {n} is how many are ahead. */
+  lobby: { next: ['You are', 'next'], one: ['1 person', 'ahead of you'], more: ['{n} people', 'ahead of you'], turn: ['Your turn'], elsewhere: ['Your turn is open', 'in another window'] },
   /** In place of how many are ahead, while the player's own turn in another window holds up this one. */
   elsewhere: 'You have a turn open in another window',
   /** When a drawing was shared, but the line could not be fetched to show it in. */

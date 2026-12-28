@@ -35,6 +35,7 @@ export function nightLayout(width: number, height: number) {
     at, u,
     play: { ...button, top: playTop },
     who: { top: playTop - button.height - gap - headHigh, gap },
+    line: { top: 176 * u + spare * 0.12, width, height: Math.round(300 * u) }, // in the lobby: where they are in line, between the ball and the button
     head: { width: button.width, height: headHigh },
     field: button,
     pen: Math.max(1, Math.round(14 * u) / 10),
@@ -58,8 +59,8 @@ export function blurSvg(source: string, width: number, height: number, way: 'sti
 }
 
 /** A picture that dissolves into view where it is, or out of it. */
-export const fading = (source: string, way: 'in' | 'out') =>
-  source.replace('>', `><style>svg{animation:fade ${Math.round(config.goMs * (way === 'in' ? 0.7 : 0.45))}ms linear both}@keyframes fade{${way === 'in' ? 'from' : 'to'}{opacity:0}}</style>`)
+export const fading = (source: string, way: 'in' | 'out', waitMs = 0) =>
+  source.replace('>', `><style>svg{animation:fade ${Math.round(config.goMs * (way === 'in' ? 0.7 : 0.45))}ms linear ${waitMs}ms both}@keyframes fade{${way === 'in' ? 'from' : 'to'}{opacity:0}}</style>`)
 
 // ---------- the buttons over everything: a white line by a hand that is never quite still
 const LINE = '.f{visibility:hidden;animation:f .9s step-end infinite}.f1{animation-delay:-.6s}.f2{animation-delay:-.3s}@keyframes f{0%{visibility:visible}34%{visibility:hidden}}'
