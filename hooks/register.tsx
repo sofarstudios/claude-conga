@@ -760,7 +760,14 @@ async function send($: EngineInterface, mine: Turn, done: NonNullable<typeof fin
   done.isJoining = false
   done.error = undefined
   if (!added.canRetry) done.unsent = undefined
-  if (!added.ok) {
+  if (added.isTooLate) { // nothing to do with the drawing any more: back to the start, to play again
+    tell($, config.tooLate)
+    if (finished === done) {
+      finished = undefined
+      startWidth = undefined
+      await update($, isAtLine, () => false)
+    }
+  } else if (!added.ok) {
     done.error = added.error
     tell($, 'Could not share: ' + added.error)
   } else if (added.notShown) {
@@ -781,7 +788,7 @@ function getReady($: EngineInterface, mine: Turn) {
 }
 
 /** `notShown` is why the line could not be shown with the piece in it, though it was shared. */
-type Added = Made & { canRetry?: boolean; notShown?: string }
+type Added = Made & { canRetry?: boolean; isTooLate?: boolean; notShown?: string }
 
 /** Sends the piece, then brings the line up to date with it and everyone else's. */
 async function shareOut($: EngineInterface, mine: Turn): Promise<Added> {
@@ -790,7 +797,7 @@ async function shareOut($: EngineInterface, mine: Turn): Promise<Added> {
   if (!said.status || said.status >= 500) return { ok: false, canRetry: true, error: said.error ?? 'it was not accepted.' }
   if (said.status === 200 || said.status === 410 || said.status === 404) dropHeld($)
   else letGo($, mine.ticket!, mine.room) // it will never be accepted, so nobody need wait for it
-  if (said.status === 410 || said.status === 404) return { ok: false, error: config.tooLate }
+  if (said.status === 410 || said.status === 404) return { ok: false, isTooLate: true, error: config.tooLate }
   if (said.status !== 200) return { ok: false, error: said.error ?? 'it was not accepted.' }
   const early = ready?.version === mine.shown ? await ready.piece : undefined
   const trouble = early && await joinReady($, early) ? undefined : await sync($)

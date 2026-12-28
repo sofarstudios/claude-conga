@@ -69,7 +69,7 @@ export const config = {
   /** When a drawing was shared, but the line could not be fetched to show it in. */
   notShown: 'Your drawing is shared, but the line could not be shown just now',
   /** When a drawing is sent too late: the turn is over, and the next person may be drawing. */
-  tooLate: 'The line has moved on. Get in line again to draw the next piece.',
+  tooLate: 'The line has moved on. Press Play to draw again',
   /** How long news stays in the game bar. */
   newsMs: 6000,
   /** The button when others were ahead and it is this player's turn. */
