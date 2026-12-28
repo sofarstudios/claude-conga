@@ -50,9 +50,11 @@ export function player($: EngineInterface): Promise<string> {
   })())
 }
 
+const onlyShapes = (sketch: string) => sketch.split('\n').filter(row => readSketch(row).length).join('\n')
+
 /** Sends a drawing: its shapes only, never Claude's plan, which can repeat what the person typed. */
 export async function share($: EngineInterface, ticket: string, sketch: string, where: string): Promise<Said> {
-  const send = () => call($, 'POST', `/turns/${ticket}/piece`, { sketch: sketch.split('\n').filter(row => readSketch(row).length).join('\n') }, where)
+  const send = () => call($, 'POST', `/turns/${ticket}/piece`, { sketch: onlyShapes(sketch) }, where)
   const said = await send()
   if (said.status) return said
   const again = await send()
@@ -60,13 +62,21 @@ export async function share($: EngineInterface, ticket: string, sketch: string, 
   return again.status === 410 && /already shared/.test(again.error ?? '') ? { status: 200 } : again
 }
 
-let syncing: Promise<string | undefined> = Promise.resolve(undefined)
-/** Brings this computer's copy of the line up to date, inking each new piece here. Gives back what went wrong, if anything did. */
-export function sync($: EngineInterface, isWanted = () => true): Promise<string | undefined> {
-  return (syncing = syncing.then(() => fetchNew($, isWanted)).catch(error => String((error as Error)?.message ?? error)))
+/** Shows those looking on what Claude has drawn so far. False when the server cannot, so that it is not asked again. */
+export async function showLive($: EngineInterface, ticket: string, sketch: string, where: string) {
+  return (await call($, 'POST', `/turns/${ticket}/sketch`, { sketch: onlyShapes(sketch) }, where)).status !== 404
 }
 
-async function fetchNew($: EngineInterface, isWanted: () => boolean) {
+/** What someone else is drawing now: `isTaken` as soon as they have the turn, the sketch once Claude draws. */
+export type Live = { isTaken: boolean; sketch?: string; stripHeight?: number }
+
+let syncing: Promise<string | undefined> = Promise.resolve(undefined)
+/** Brings this computer's copy of the line up to date, inking each new piece here. Gives back what went wrong, if anything did. `onPiece` hears of each new piece once it can be shown. */
+export function sync($: EngineInterface, isWanted = () => true, onPiece = () => {}, onLive = (_: Live) => {}): Promise<string | undefined> {
+  return (syncing = syncing.then(() => fetchNew($, isWanted, onPiece, onLive)).catch(error => String((error as Error)?.message ?? error)))
+}
+
+async function fetchNew($: EngineInterface, isWanted: () => boolean, onPiece: () => void, onLive: (live: Live) => void) {
   const dir = await lineDir($), where = room, line = await call($, 'GET', '/lines/1', undefined, where)
   if (line.status === 404) return // nobody has drawn here yet
   if (line.status !== 200) return line.error ?? 'The line could not be read.'
@@ -87,6 +97,8 @@ async function fetchNew($: EngineInterface, isWanted: () => boolean) {
       const made = await add($, dir, piece.sketch, piece.stripHeight)
       if (!made.ok) return made.error
       held++
+      onPiece()
     }
   }
+  onLive({ isTaken: !!line.taken, sketch: line.live?.sketch || undefined, stripHeight: line.live?.stripHeight })
 }

@@ -1,7 +1,7 @@
 {
   "name": "conga",
   "displayName": "Claude Conga",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "description": "An endless drawing passed down a line of players, drawn with Claude beside the chat",
   "types": "./types/index.d.ts",
   "author": { "name": "So Far Studios", "url": "https://github.com/sofarstudios" },

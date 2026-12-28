@@ -2,7 +2,7 @@
 
 An endless drawing passed down a line of players, inside Claude Code. You see only the bottom strip of the drawing above, say what comes next, and Claude draws it. Then you share it, and the next player sees only the bottom of yours.
 
-This is an early version. You play with other people through a small server. It gets the shapes of the drawings you share and a random player number, never your prompts, chat or images.
+This is an early version. You play with other people through a small server. It gets the shapes of your drawings and a random player number, never your prompts, chat or images. People looking at the line see your drawing appear while Claude draws it, and only the ones you share are kept.
 
 ## Install
 

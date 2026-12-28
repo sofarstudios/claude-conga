@@ -11,9 +11,10 @@
 //   POST   /turns/:ticket/here                            still at it, said every 10 seconds: after 30 of silence the next person may have the end
 //   DELETE /turns                { player }               leaves the queue
 //   POST   /turns/:ticket/keep                            Claude is drawing: hold the turn past its end
+//   POST   /turns/:ticket/sketch { sketch }               what Claude has drawn so far, for those looking on; never saved
 //   POST   /turns/:ticket/piece  { sketch }               shares it
 //   DELETE /turns/:ticket                                 gives the turn back
-//   GET    /lines, /lines/:id                             pieces, height and who has the end
+//   GET    /lines, /lines/:id                             pieces, height, who has the end, and as `live` the drawing under way
 //   POST   /rooms                                         a new room: { room: 'CONGA-5412' }
 //   GET    /lines/:id/sketches?after=0                    the shorthand itself, 50 pieces at a time
 import { DurableObject } from 'cloudflare:workers'
@@ -49,6 +50,9 @@ async function body(req) {
   return said
 }
 
+/** Only lines the shorthand knows are kept: comments, which can echo the prompt, go no further. */
+const rowsOf = sketch => (typeof sketch === 'string' ? sketch.split('\n').filter(row => readSketch(row).length) : [])
+
 const shape = line => ({
   id: line.id, pieces: line.pieces, taken: line.turn?.player ?? null,
   height: line.pieces.reduce((h, p, i) => h + config.full.height - (i ? p.stripHeight : 0), 0),
@@ -60,6 +64,7 @@ export class Room extends DurableObject {
     this.sql = ctx.storage.sql
     this.sql.exec('CREATE TABLE IF NOT EXISTS sketches (line TEXT, n INTEGER, sketch TEXT, PRIMARY KEY (line, n))')
     this.sql.exec('CREATE TABLE IF NOT EXISTS state (id INTEGER PRIMARY KEY, json TEXT)')
+    this.live = new Map() // drawings under way, by ticket: only in memory, as they are nobody's until shared
     this.saved = this.sql.exec('SELECT json FROM state').toArray()[0]?.json
     const speed = Number(env.SPEED) || 1, kind = ctx.id.equals(env.ROOMS.idFromName(EVERYONE)) ? 'everyone' : 'room' // SPEED: a fast clock, for a quick crowd
     this.rules = makeRules({ turnMs: config.turnMs / speed, graceMs: 90_000 / speed, placeMs: 30_000 / speed, startMs: 60_000 / speed, slackMs: 10_000 / speed, awayMs: 30_000 / speed, ...rulesFor[kind] }, Date.now, this.saved && JSON.parse(this.saved))
@@ -96,13 +101,19 @@ export class Room extends DurableObject {
     if (call === 'POST /turns' && c === 'start') { const t = rules.start(b); return [200, { msLeft: t.endsAt - Date.now() - rules.slackMs }] }
     if (call === 'POST /turns' && c === 'here') { const t = rules.here(b); return [200, { msLeft: Math.max(t.endsAt, t.heldUntil) - Date.now() }] }
     if (call === 'POST /turns' && c === 'keep') { const t = rules.keep(b); return [200, { msLeft: Math.max(t.endsAt, t.heldUntil) - Date.now() }] }
+    if (call === 'POST /turns' && c === 'sketch') {
+      const turn = rules.here(b)
+      this.live.clear() // there is one line, so one drawing under way
+      this.live.set(turn.ticket, rowsOf(said.sketch).join('\n'))
+      return [200, {}]
+    }
     if (call === 'POST /turns' && c === 'piece') return this.takePiece(b, said)
     if (call === 'DELETE /turns' && b) { rules.leave(b); return [200, {}] }
     if (call === 'GET /lines') {
       rules.sweep()
       if (!b) return [200, { lines: rules.lines.map(shape), waiting: rules.queue.length }]
       const line = rules.lines.find(l => l.id === b)
-      if (line && !c) return [200, shape(line)]
+      if (line && !c) return [200, { ...shape(line), live: line.turn && this.live.has(line.turn.ticket) ? { sketch: this.live.get(line.turn.ticket), stripHeight: line.turn.stripHeight } : null }]
       if (line && c === 'sketches') {
         const rows = this.sql.exec('SELECT n, sketch FROM sketches WHERE line = ? AND n > ? ORDER BY n LIMIT 50', b, Number(url.searchParams.get('after')) || 0).toArray()
         return [200, { pieces: rows.map(({ n, sketch }) => ({ ...line.pieces[n - 1], sketch })) }]
@@ -122,8 +133,7 @@ export class Room extends DurableObject {
 
   takePiece(ticket, { sketch }) {
     this.rules.find(ticket)
-    // Only lines the shorthand knows are kept: comments, which can echo the prompt, go no further.
-    const kept = typeof sketch === 'string' ? sketch.split('\n').filter(row => readSketch(row).length) : []
+    const kept = rowsOf(sketch)
     if (kept.length < 3) throw new Refused(422, 'That is not a drawing.')
     const { line, piece } = this.rules.share(ticket)
     this.sql.exec('INSERT INTO sketches VALUES (?, ?, ?)', line.id, piece.n, kept.join('\n'))

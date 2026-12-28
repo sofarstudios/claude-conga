@@ -3,11 +3,11 @@ import type { EngineInterface, Register } from 'claude-code'
 import { config } from '../config'
 import { BANDS, clubButton, clubLayout } from './club'
 import { handNote, tileBox, tilesToLoad, type Cell, type Tile } from './layout'
-import { pencil, readSketch } from './sketch'
+import { pencil, readSketch, type Item } from './sketch'
 import { draw, type Attached } from './draw'
 import { clear, dataDir, isWorkingCopy, lineDir } from './files'
 import { join, start, startFrom, type Made } from './picture'
-import { call, enter, EVERYONE, player, room, roomFrom, server, share, sync } from './server'
+import { call, enter, EVERYONE, player, room, roomFrom, server, share, showLive, sync, type Live } from './server'
 import { check } from './check'
 
 const PANE = 'conga'
@@ -53,6 +53,17 @@ function measure($: EngineInterface, e: any) {
   )
 }
 
+/** A sketch in pencil, `top` rows down the pane. */
+function pencilled($: EngineInterface, e: any, { items, strip, top }: { items: Item[]; strip: number; top: number }, frame: { rows: number; columns: number; left: number }, cell: Cell) {
+  const { Box, Svg } = $.ui.resolve(e)
+  const height = Math.round(frame.rows * cell.height), width = Math.round((height * 16) / 9)
+  return (
+    <Box key="sketch" position="absolute" top={top} left={frame.left} width={frame.columns} height={frame.rows} justifyContent="center">
+      <Svg source={pencil(items, { width, height, strip, paper: config.blank })} alt="The drawing so far" width={width} height={height} />
+    </Box>
+  )
+}
+
 type Turn = {
   dir: string
   stripHeight: number
@@ -80,6 +91,9 @@ type Turn = {
   /** Held on the server, when playing with other people. */
   ticket?: string
   room?: string
+  /** For those looking on: the newest sketch not sent yet, and whether one is on its way or the server cannot take any. */
+  toShow?: string
+  isShowing?: boolean
   /** Stops the drawing under way. */
   stop?: AbortController
 }
@@ -94,6 +108,44 @@ let finished: { dir: string; shown: number; isJoining: boolean; error?: string }
 /** Set when a piece was just shared: the view starts at the newest piece. */
 let landing = false
 let isLanding = false
+/** What the panel drew last was the whole line, and whether its end was in view. */
+let isLineShown = false
+let isAtEnd = false
+let isWatching = false
+/** Someone else's drawing under way, shown in pencil at the end of the line. */
+let live: Live | undefined
+
+/** Looks for new pieces while the line is on screen, and stops by itself when it is not. */
+async function watch($: EngineInterface, surface: string) {
+  if (isWatching) return
+  isWatching = true
+  if (!(await server($))) return // played alone, nobody else adds to it: never asked again
+  const isOn = () => isLineShown && !turn && !waiting && !isStarting && (surface !== 'desktop' || isUp)
+  let quiet = 0
+  const look = async () => {
+    if (!isOn()) return void (isWatching = false, live = undefined) // the next time the line is drawn, this starts again
+    quiet++
+    let isTold = false
+    await sync($, isOn, () => {
+      quiet = 0
+      live = undefined // it is this piece now
+      if (!isOn()) return
+      // Someone at the end is taken to the new piece; someone looking further up is left where they are.
+      if (isAtEnd) landing = true
+      else if (!isTold) $.ui.toast('Claude Conga: a new piece was added. Scroll down to see it.')
+      isTold = true
+      $.ui.invalidate('ui.render')
+    }, now => {
+      if (now.isTaken) quiet = 0
+      if (now.sketch === live?.sketch) return void (live = now)
+      if (!live?.sketch && isAtEnd) landing = true // it takes up room below the last piece
+      live = now
+      $.ui.invalidate('ui.render')
+    })
+    $.clock.after(live?.isTaken ? config.liveMs : quiet > 60 ? config.watchMs * 6 : config.watchMs, look)
+  }
+  await look()
+}
 /** Prompts let into the chat for the game, until the chat turn that carries them starts. */
 const sent: string[] = []
 /** The chat turns the game answers, so that no model is asked. */
@@ -116,6 +168,20 @@ async function readImages($: EngineInterface, attachments: readonly { type: stri
     images.push({ mediaType, base64 })
   }
   return images
+}
+
+/** Lets those looking on see the drawing appear: the newest sketch, one at a time and not too often. */
+async function showOthers($: EngineInterface, mine: Turn, sketch: string) {
+  if (!mine.ticket) return
+  mine.toShow = sketch
+  if (mine.isShowing) return
+  mine.isShowing = true
+  mine.toShow = undefined
+  if (!(await showLive($, mine.ticket, sketch, mine.room!))) return // and isShowing stays, so no more are sent
+  $.clock.after(config.liveMs, () => {
+    mine.isShowing = false
+    if (turn === mine && mine.toShow !== undefined) void showOthers($, mine, mine.toShow)
+  })
 }
 
 /** Draws every prompt that is waiting, together, and says in a line how it went. */
@@ -145,6 +211,7 @@ async function drawWaiting($: EngineInterface, stopped: AbortSignal | undefined)
       if (lines === (mine.sketch?.lines ?? 0)) return
       mine.sketch = { text, lines }
       sketchTimes.push(lines)
+      void showOthers($, mine, text.slice(0, text.lastIndexOf('\n')))
       $.ui.invalidate('ui.render')
     },
     onInk: () => { mine.isInking = true; $.ui.invalidate('ui.render') },
@@ -154,6 +221,7 @@ async function drawWaiting($: EngineInterface, stopped: AbortSignal | undefined)
   if (turn !== mine) return 'The turn ended before this was drawn.'
   if (drawn.ok) {
     mine.drawn = drawn.sketch
+    void showOthers($, mine, drawn.sketch)
     mine.shown = version
     void keepHeld($, mine)
     timings.push({ version, model: config.model, effort: config.effort, modelMs: drawn.modelMs, inkMs: drawn.inkMs, tokens: drawn.tokens, images: images.length, isCut: drawn.isCut, characters: drawn.sketch.length, sketchSteps: sketchTimes })
@@ -752,7 +820,7 @@ export const register: Register = on => {
   on('ui.close', { id: PANE }, async ($, e, next) => {
     const closed = await next(e)
     startWidth = undefined
-    isUp = false
+    isUp = isLineShown = false
     $.ui.invalidate('ui.render')
     return closed
   })
@@ -804,6 +872,7 @@ export const register: Register = on => {
       return <Text>Claude Conga needs the desktop app or a terminal that shows pictures.</Text>
     }
     const { Box, Text, Button, Image } = $.ui.resolve(e)
+    isLineShown = false
     const isFull = e.props.placement === 'full'
     const size = isFull ? 'full' : 'small'
 
@@ -923,9 +992,16 @@ export const register: Register = on => {
     const rowsOf = (i: number) => (i === tiles.length - 1 ? Math.max(1, Math.ceil(frame.rows * lastPart)) : frame.rows)
 
     const { offset, bodyRows } = e.props.scroll
-    const total = tiles.reduce((sum, _, i) => sum + rowsOf(i), 0)
+    const drawn = tiles.reduce((sum, _, i) => sum + rowsOf(i), 0)
+    // Someone else's drawing under way: a page in pencil whose top lies over the strip it carries on from.
+    const under = e.surface === 'desktop' && state && live?.sketch && live.stripHeight
+      ? { items: readSketch(live.sketch), strip: live.stripHeight, top: Math.round(((state.height - live.stripHeight) / config.full.height) * frame.rows * 10) / 10 } : undefined
+    const total = under ? Math.max(drawn, Math.ceil(under.top + frame.rows)) : drawn
     const lowest = Math.max(0, total - bodyRows)
     const from = landing ? lowest : offset
+    isLineShown = true
+    isAtEnd = from >= lowest - 1
+    $.clock.after(0, () => { void watch($, e.surface) })
     if (landing) {
       // Held until the view is there, so a redraw meanwhile does not show the top.
       if (!isLanding) {
@@ -955,6 +1031,8 @@ export const register: Register = on => {
             )}
           </Box>
         ))}
+        {total > drawn && <Box key="room-below" width="100%" height={total - drawn} flexShrink={0} />}
+        {under && pencilled($, e, under, frame, cell)}
         {!tiles.length && <Text color={config.ink}>Nothing drawn yet.</Text>}
       </Box>
     )

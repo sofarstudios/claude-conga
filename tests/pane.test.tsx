@@ -16,7 +16,7 @@ const files = (on: any, bytes: number, opened: any[], names = three, isInstalled
   on('fs.exists', (_: any, e: any) => ({ value: !e.path.endsWith('line.json') }))
   for (const change of ['fs.copy', 'fs.rename', 'fs.remove']) on(change, (_: any, e: any) => { if (change === 'fs.remove' && e.path.endsWith('/ready')) ready = ''; return { value: undefined } })
   on('fs.stat', () => ({ value: { kind: 'file', size: 1, mtimeMs: 0, isLink: false } }))
-  on('fs.read', (_: any, e: any) => (seen.read.push(e.path), { value: e.path.endsWith('server.txt') ? seen.server ?? 'none' : e.path.endsWith('/ready') ? ready : e.path.endsWith('page.html') ? '/*GIVEN*/null' : e.as !== 'bytes' ? 'limb red 9 M0 0L9 9' : { base64: 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==' } }))
+  on('fs.read', (_: any, e: any) => (seen.read.push(e.path), { value: e.path.endsWith('server.txt') ? seen.server ?? 'none' : e.path.endsWith('/ready') ? ready : e.path.endsWith('page.html') ? '/*GIVEN*/null' : e.path.endsWith('line.json') && !names.length ? '{"pieces":[{}],"height":1080}' : e.as !== 'bytes' ? 'limb red 9 M0 0L9 9' : { base64: 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==' } }))
   on('fs.write', (_: any, e: any) => {
     seen.wrote.push(e.path)
     if (e.path.endsWith('/ready')) ready = e.data ?? e.text ?? e.content
@@ -149,7 +149,7 @@ test('with a server, a player waits in line, takes the turn when it comes, and s
   const { jobs, timers } = world(on, [], [], false, false, 'http://conga.test'), calls: string[] = [], bodies: any[] = []
   on('ui.close', () => ({ value: undefined }))
   mock.store(on)
-  let ahead = 1, letStart = () => {}
+  let ahead = 1, letStart = () => {}, live: any = null
   const starting = new Promise<void>(go => { letStart = go })
   const pieces = [{ n: 1, stripHeight: 100 }]
   on('http.fetch', async (_: any, e: any) => {
@@ -157,7 +157,7 @@ test('with a server, a player waits in line, takes the turn when it comes, and s
     calls.push(call); bodies.push(e.init?.body && JSON.parse(e.init.body))
     if (call.endsWith('/start')) await starting
     if (call.endsWith('/turns')) return ahead ? answer(202, { ahead }) : answer(200, { ticket: 't1', stripHeight: 100, msLeft: 60_000, from: 'limb red 9 M0 0L9 9' })
-    if (call.endsWith('/lines/1')) return answer(200, { pieces })
+    if (call.endsWith('/lines/1')) return answer(200, { pieces, live, taken: live && 'someone' })
     if (call.includes('/sketches')) return answer(200, { pieces: pieces.map(p => ({ ...p, sketch: 'limb red 9 M0 0L9 9' })) })
     return answer(200, { msLeft: config.turnMs })
   })
@@ -176,10 +176,37 @@ test('with a server, a player waits in line, takes the turn when it comes, and s
     expect(calls.at(-1)).toBe('POST /rooms/CONGA-5412/turns/t1/here')
     await say($, 'a whale'); await bar.redraw()
     await bar.press({ key: 'submit' }); await settle()
+    expect(calls).toContain('POST /rooms/CONGA-5412/turns/t1/sketch') // for those looking on
     const sent = bodies[calls.indexOf('POST /rooms/CONGA-5412/turns/t1/piece')].sketch
     expect(sent).toMatch(/limb red 40/)
     expect(sent.includes('a plan')).toBe(false)
     expect(jobs.at(-1)!.job).toBe('add')
+    // Someone else shares while the line is on screen: their piece is fetched and shown.
+    const next = async (ms: number) => { // the next look at the server, once the last one is over
+      const waits = () => timers.filter(t => t.ms === config.watchMs || t.ms === config.liveMs)
+      const last = waits().at(-1)!, count = waits().length
+      expect(last.ms).toBe(ms)
+      last.go()
+      for (let i = 0; i < 20 && waits().length === count; i++) await settle()
+      await ui.redraw()
+    }
+    await ui.post({ isStill: false }, { in: 'pulse' }); await ui.redraw(); for (let i = 0; i < 10; i++) await settle()
+    const before = jobs.length
+    pieces.push({ n: 2, stripHeight: 100 })
+    await next(config.watchMs)
+    expect(jobs.length).toBeGreaterThan(before)
+    // While someone else draws, their sketch shows in pencil under the line; once shared it goes.
+    live = { sketch: 'limb red 9 M0 0L9 9', stripHeight: 100 }
+    await next(config.watchMs)
+    expect(await ui.find({ key: 'sketch' })).toBeDefined()
+    live = null; pieces.push({ n: 3, stripHeight: 100 })
+    await next(config.liveMs)
+    expect(await ui.find({ key: 'sketch' })).toBe(undefined)
+    // Back on the start screen, nobody is looking, so the server is not asked.
+    await bar.redraw(); await bar.press({ key: 'open' }); await settle(); await ui.redraw()
+    const asked = calls.length
+    await next(config.watchMs)
+    expect(calls.length).toBe(asked)
   }
 })
 
