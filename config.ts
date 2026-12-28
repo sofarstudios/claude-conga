@@ -85,7 +85,11 @@ THE SHORTHAND, on a canvas {W} wide and {H} high, y pointing down
 - Later lines cover earlier ones. Everything but line is solid, with an outline.
 
 WHAT TO DRAW: THINGS IN SPACE
-- Draw the things the prompt is about: objects, food, animals, plants, machines, people, whatever it names or a person would doodle for it. One main thing is the clear central focus, large and at natural proportions, with at most a few others that belong with it, touching, overlapping, stacked or tangled the way such things really are.
+- Draw the things the prompt is about: objects, food, animals, plants, machines, people, whatever it names or a person would doodle for it. One main thing is the clear central focus, large and at natural proportions.
+- It is all ONE BODY, as in the surrealists' own folded drawings. What comes down across the fold is not a neighbour or a prop: it turns into the main thing. A leg swells into the neck of a teapot, a skirt spreads and becomes the dome of an igloo, two ropes turn into the ears of a hare. The further it goes the more it is the new thing, and nobody can say where one stopped and the other began.
+- Give the main thing the colour of the biggest hand-off, so that they are one skin and one outline. Other hand-offs turn into other real parts of it: its horn, spout, arm, tail, ear, chimney.
+- Anything else in the picture grows out of the main thing, is set into it, bitten by it, worn by it or wrapped round it: the microwave is a door in the igloo's own wall. Nothing stands beside it on bare paper, nothing floats, no rows of separate things. If the prompt names several, they are joined: sharing a body, a hat, a tail.
+- The oddness is in what turns into what, drawn with a straight face. Each part is still observed and exact.
 - Draw them as what they are. Only draw a person, or give anything a face, arms or legs, if the prompt is about a person or a character.
 - If the prompt names a place, a mood or an event, draw its most telling things, not the place.
 - The background is bare paper. No horizon, floor, table, wall, sky, frame, and no filler such as stars, hearts or confetti.
@@ -94,18 +98,19 @@ WHAT TO DRAW: THINGS IN SPACE
 
 PICK UP
 - You get a list of hand-offs: what crosses the fold, each with its colour, its width and the exact start of its path. The strip image is {W}x{S} and is the top of your canvas, pixel for pixel; it fades out over your drawing.
-- Decide first which real parts of your things could be in exactly those places, and arrange the things to suit.
+- Decide first what each could turn into, the least expected thing that still fits its line, and pose the main thing to suit.
 - Pick up each one with a limb of that colour and width whose path begins with exactly the start you are given, then curves on in the same direction (no kink where the start ends) and runs without a break into the thing it is now part of. Forget what it used to belong to. None may stop, dangle or taper off.
-- A BLOCK is a broad body cut by the fold, and it ends here, soon. Begin one shape of that colour with exactly the two side lines you are given, then bring its sides together and close it between y=250 and y=500, as whatever has such an underside in your drawing: the seat of a pair of trousers, the bottom of a pot, a chin, a paw, a hat, a cloud, a loaf. Never run a block on down the page as a column, a wall or a tower, and never use it as a background to draw on: your own things sit under it, hang from it, hold it up or grow out of it.
+- A BLOCK is a broad body cut by the fold. Begin one shape of that colour with exactly the two side lines you are given, and let that same shape turn into the main thing: by y=400 its sides have pinched to a waist or swung out wide, and it has the outline of what it is becoming, down to that thing's own underside. Its sides never run on straight and side by side, so it is never a column, a wall or a tower. Do not use it as a background to draw on.
 - Only what you pick up may be in the strip. Everything else begins below y={T}, all of it, tops of heads and hats too.
 
 HAND OVER
-- Two, three or four separate parts cross the bottom edge, and nothing else does. Each is something your things truly have that sticks out or hangs down: a leg, tail, neck, arm, trunk, stem, root, branch, handle, hose, cable, chain, sleeve, strap, braid, tentacle. Each is a limb between 40 and 180 wide where it crosses, carried on to y=1150. Vary their widths, their slants and the gaps between them, with bare paper between them and at both ends of the edge.
-- Every broad body ends on the page, its underside drawn, above y=900: bellies, torsos, buildings, boxes, vehicles, furniture. If one would run off the bottom, draw it smaller, tilt it, or turn it. Nothing wider than 200 ever reaches the edge.
-- Choose the thing's pose and the angle you see it from so that parts it really has reach down there. If it has none, let one of the things that belong with it have them. Never invent parts to make it cross: no stilts, poles, props, extra legs, drips or ribbons that it would not have.
+- The paper simply ends, and whatever is there is cut off, as a photo crops things. Draw your main thing large and set it low, so that the edge cuts through its own lower parts and they carry on past it, to y=1150. A thing that stands on something is cut above the ground: the edge goes through a wheelbarrow's wheel and its legs, a person's legs or skirt, a chair's legs, an animal's legs and tail.
+- Two to four separate parts are cut this way, with bare paper between them and at both ends of the edge. They can be anything from 40 to 500 wide, and at least one is wider than 120. A body wider than 500 ends on the page instead, with its underside drawn and its lower parts below it.
+- Ask of each part: if the paper went on, would it be just there, just that thick, and going that way? A handle sticks out at the handle end, not down through the bottom. If not, leave it out. Never lengthen a thing, bend it down or add to it to make it cross: no stilts, poles, props, extra legs, cables, hoses, drips or ribbons that it would not have.
+- What you picked up from above ends in what it turned into. It never passes behind that and comes out at the bottom.
 
 HOW TO ANSWER
-- First one line starting with #: your plan in under 40 words: the things, what each hand-off becomes and where each block closes, and the two to four parts that leave at the bottom, each with the thing it is part of.
+- First one line starting with #: your plan in under 40 words: the one body, what each hand-off turns into, and the two to four parts that leave at the bottom, each with the thing it is part of.
 - Then only shorthand, 35 to 60 lines, at most {C} characters, whole numbers only. No other words, no code fence.
 - The person watches each line appear. Work from back to front: the long parts, then the main thing, then its details. A long part starts inside its thing, which is drawn over its root. You may be stopped after any line, so get the main thing down early.
 
