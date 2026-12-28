@@ -20,7 +20,7 @@ To remove it with everything it keeps on your computer, type `/conga-uninstall`.
 
 ## Play
 
-Type `/conga`, keep the name you are dealt or type your own, and press Get In Line. Other players see the name while you draw. One person draws at a time; when it is your turn, press Start within a minute. While you wait you can press Start your own line, where you are first and the page is blank; `/conga new` makes one too. There, Invite Friends gives you a link to send; friends can also type its number, as in `/conga 5412`. Describe what comes next in the chat box. Keep changing it, or press Share. You have three minutes, and the clock keeps running while Claude draws. A drawing under way when time runs out is finished and shared. Each drawing uses your own Claude plan.
+Type `/conga`, keep the name you are dealt or type your own, and press Get In Line. Other players see the name while you draw. One person draws at a time; when it is your turn, press Start within a minute. While you wait you can press Start your own line, where you are first and the page is blank; `/conga new` makes one too. There, Invite Friends gives you a link to send; friends can also type its number, as in `/conga 5412`, and `/conga main` goes back to the main line. Describe what comes next in the chat box. Keep changing it, or press Share. You have three minutes, and the clock keeps running while Claude draws. A drawing under way when time runs out is finished and shared. Each drawing uses your own Claude plan.
 
 To say something to Claude during a turn, start with "Claude".
 

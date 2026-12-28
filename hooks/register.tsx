@@ -880,7 +880,7 @@ export const register: Register = on => {
     await noticeUpdate($).catch(() => {})
     if (await read($, isPlaying)) await playedVersion($).catch(() => {})
     $.ui.invalidate('ui.render')
-    await $.command.register({ name: 'conga', description: 'Play Claude Conga', immediate: true })
+    await $.command.register({ name: 'conga', description: 'Play Claude Conga', argumentHint: config.command.hint, immediate: true })
     await $.command.register({ name: 'conga-uninstall', description: 'Remove Claude Conga and everything it keeps on this computer' })
     if (await server($)) await enter($, room)
     if (await isWorkingCopy($)) {
@@ -903,23 +903,33 @@ export const register: Register = on => {
     return { text: await uninstallGame($) }
   })
 
+  // Rows under the app's own as /conga is typed: whole commands for its name, then the word alone after it.
+  on('prompt.autocomplete', async ($, e, next) => {
+    const { suggestions } = await next(e), before = e.text.slice(0, e.start), token = e.token.toLowerCase()
+    const isName = !before && token.length > 2 && '/conga'.startsWith(token)
+    if (isGone || !(isName || /^\/conga\s+$/i.test(before)) || !(await server($))) return { suggestions }
+    const rows = Object.entries(config.command.words).filter(([word]) => isName || (word.startsWith(token) && word !== token))
+    return { suggestions: [...suggestions, ...rows.map(([word, description]) => ({ text: isName ? `/conga ${word}` : word, description }))] }
+  })
+
   on('command.run', { command: 'conga' }, async ($, e) => {
     if (isGone) return { text: 'Claude Conga is uninstalled. Start a new session, and install it again to play.' }
     void playedVersion($).catch(() => {})
-    const words = e.args?.trim() ?? ''
+    const words = e.args?.trim().toLowerCase() ?? ''
     let said: string | undefined
     if (await server($)) {
-      let to = words ? roomFrom(words) : waiting || turn ? room : EVERYONE
-      if (/^new$/i.test(words)) {
+      const isNew = words === 'new'
+      let to = !words ? room : words === 'main' ? EVERYONE : roomFrom(words)
+      if (!to && !isNew) return { text: config.command.help }
+      if (to !== room && turn) return { text: `Finish or end your turn in ${room === EVERYONE ? 'the main line' : `line ${numberOf(room)}`} first.` }
+      if (isNew) {
         const made = await call($, 'POST', '/rooms', undefined, '')
         if (!made.room) return { text: made.error ?? 'No new line could be made.' }
-        to = made.room
-        said = `New conga line created at /conga ${numberOf(to!)}.`
+        to = made.room as string
+        said = `New conga line created at /conga ${numberOf(to)}.`
       }
-      if (!to) return { text: 'Use /conga for the line everyone is in, /conga 5412 for a line with a number, or /conga new for a line of your own.' }
-      if (to !== room && turn) return { text: `Finish or end your turn in ${room === EVERYONE ? 'the main line' : `line ${numberOf(room)}`} first.` }
       if (to !== room) leaveLine($)
-      await enter($, to)
+      await enter($, to!)
     }
     const trouble = await openGame($) ?? said
     // Nothing to say when it worked: the pane is there to see.

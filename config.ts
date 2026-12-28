@@ -2,6 +2,12 @@
 export const config = {
   /** What players see it called. The plugin's own name, `conga`, is in .claude-plugin. */
   name: 'Claude Conga',
+  /** /conga: the hint after it, the words suggested as it is typed, and what it says to a word it does not know. */
+  command: {
+    hint: '[main, new or room number]',
+    words: { main: 'Go to the main line', new: 'Start your own line' },
+    help: 'Use /conga main for the main line, /conga new for a line of your own, or /conga 5412 for a line with a number.',
+  },
   /** The session's name in the sidebar once a first piece is shared; empty leaves the name alone. */
   sessionTitle: '🪩 Claude Conga',
   /** Grey words in the empty chat box during a turn: before the first version, then after it. */
