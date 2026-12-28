@@ -19,6 +19,8 @@ export const config = {
   server: 'https://conga.conga-server.workers.dev',
   /** While in line, this often the game asks whose turn it is. The server gives a place away after 30 seconds without a word. */
   askMs: 5000,
+  /** During a turn, this often the game says the player is still there. After 30 seconds of silence the next person may have the place. */
+  hereMs: 10_000,
   /** Coming to a line that is further ahead than this, a player gets only its newest pieces: each takes a few seconds to ink. */
   piecesToFetch: 12,
   /** What the game bar says, by state. */

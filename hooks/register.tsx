@@ -212,6 +212,13 @@ async function pickUp($: EngineInterface) {
   if (!held || held.at !== await server($)) return false
   const now = await $.clock.now()
   if (held.room !== room || !held.dir || (held.endsAt ?? 0) < now + 5000) return void letGo($, held.ticket, held.room)
+  const said = await call($, 'POST', `/turns/${held.ticket}/here`)
+  if (said.status === 0) { $.ui.toast('Claude Conga: ' + said.error); return true } // the turn may still be there: nothing is thrown away
+  if (said.status !== 200) {
+    await $.store.delete('held').catch(() => {})
+    $.ui.toast('Claude Conga: your last turn went to the next person, so you are back in line.')
+    return false
+  }
   const mine: Turn = { ticket: held.ticket, room, dir: held.dir, stripHeight: held.stripHeight!, endsAt: held.endsAt!, shown: held.shown ?? 0, tries: held.tries ?? 0, drawn: held.drawn, waiting: [], alarm: 0 }
   open($, mine, mine.endsAt - now)
   return true
@@ -247,6 +254,22 @@ async function askTurn($: EngineInterface, mine: NonNullable<typeof waiting>): P
     $.clock.after(config.askMs, () => void askAgain($, mine))
   }
   $.ui.invalidate('ui.render')
+}
+
+/** Tells the server, until the turn is over, that the player is still there. A call that fails is simply made again. */
+function checkIn($: EngineInterface, mine: Turn) {
+  $.clock.after(config.hereMs, async () => {
+    if (turn !== mine) return
+    const said = await call($, 'POST', `/turns/${mine.ticket}/here`, undefined, mine.room)
+    if (turn !== mine) return
+    // Near the end the turn may be over there and not here: then sharing settles it.
+    if (said.status === 410 && !mine.isTimeUp && (await $.clock.now()) < mine.endsAt) {
+      void $.store.delete('held').catch(() => {})
+      endTurn($)
+      return void $.ui.toast('Claude Conga: we lost touch with you for a while, so the next person has your place. Get in line again any time.')
+    }
+    checkIn($, mine)
+  })
 }
 
 async function askAgain($: EngineInterface, mine: NonNullable<typeof waiting>) {
@@ -563,6 +586,7 @@ function open($: EngineInterface, mine: Turn, ms: number) {
   $.clock.after(100, () => { void $.ui.scroll({ to: 'start', in: PANE }).catch(() => {}) }) // the pane may still be at the conga line's end
   $.clock.after(200, () => suggest($))
   setAlarm($, mine, ms)
+  if (mine.ticket) checkIn($, mine)
   $.ui.invalidate('ui.render')
 }
 

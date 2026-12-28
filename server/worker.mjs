@@ -8,6 +8,7 @@
 //                                                         202 { ahead }: ask again within 30 seconds to keep the place
 //                                                         With isHeld: true, a turn waits up to a minute for /start
 //   POST   /turns/:ticket/start                           the clock starts: { msLeft }
+//   POST   /turns/:ticket/here                            still at it, said every 10 seconds: after 30 of silence the next person may have the end
 //   DELETE /turns                { player }               leaves the queue
 //   POST   /turns/:ticket/keep                            Claude is drawing: hold the turn past its end
 //   POST   /turns/:ticket/piece  { sketch }               shares it
@@ -61,7 +62,7 @@ export class Room extends DurableObject {
     this.sql.exec('CREATE TABLE IF NOT EXISTS state (id INTEGER PRIMARY KEY, json TEXT)')
     this.saved = this.sql.exec('SELECT json FROM state').toArray()[0]?.json
     const speed = Number(env.SPEED) || 1, kind = ctx.id.equals(env.ROOMS.idFromName(EVERYONE)) ? 'everyone' : 'room' // SPEED: a fast clock, for a quick crowd
-    this.rules = makeRules({ turnMs: config.turnMs / speed, graceMs: 90_000 / speed, placeMs: 30_000 / speed, startMs: 60_000 / speed, slackMs: 10_000 / speed, ...rulesFor[kind] }, Date.now, this.saved && JSON.parse(this.saved))
+    this.rules = makeRules({ turnMs: config.turnMs / speed, graceMs: 90_000 / speed, placeMs: 30_000 / speed, startMs: 60_000 / speed, slackMs: 10_000 / speed, awayMs: 30_000 / speed, ...rulesFor[kind] }, Date.now, this.saved && JSON.parse(this.saved))
   }
 
   async fetch(req) {
@@ -93,6 +94,7 @@ export class Room extends DurableObject {
     if (call === 'POST /turns' && !b) return this.takeTurn(said)
     if (call === 'DELETE /turns' && !b) { rules.quit(said.player); return [200, {}] }
     if (call === 'POST /turns' && c === 'start') { const t = rules.start(b); return [200, { msLeft: t.endsAt - Date.now() - rules.slackMs }] }
+    if (call === 'POST /turns' && c === 'here') { const t = rules.here(b); return [200, { msLeft: Math.max(t.endsAt, t.heldUntil) - Date.now() }] }
     if (call === 'POST /turns' && c === 'keep') { const t = rules.keep(b); return [200, { msLeft: Math.max(t.endsAt, t.heldUntil) - Date.now() }] }
     if (call === 'POST /turns' && c === 'piece') return this.takePiece(b, said)
     if (call === 'DELETE /turns' && b) { rules.leave(b); return [200, {}] }

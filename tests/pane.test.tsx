@@ -165,6 +165,8 @@ test('with a server, a player waits in line, takes the turn when it comes, and s
     timers.filter(t => t.ms === config.askMs).at(-1)!.go(); await settle(); await bar.redraw()
     await bar.press({ key: 'take' }); await settle()
     expect(calls).toContain('POST /rooms/CONGA-5412/turns/t1/start')
+    timers.filter(t => t.ms === config.hereMs).at(-1)!.go(); await settle()
+    expect(calls.at(-1)).toBe('POST /rooms/CONGA-5412/turns/t1/here')
     await say($, 'a whale'); await bar.redraw()
     await bar.press({ key: 'submit' }); await settle()
     const sent = bodies[calls.indexOf('POST /rooms/CONGA-5412/turns/t1/piece')].sketch
