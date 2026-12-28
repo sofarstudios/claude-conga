@@ -19,26 +19,38 @@ export const config = {
   needsUpdate: 'Claude Conga needs to be updated.',
   /** How often the closed game asks whether there is one. */
   versionMs: 10 * 60_000,
+  /** How long the desktop app gets to load a new version by itself before the player is told to start a new session. */
+  reloadMs: 20_000,
   /** The same button, over one of these, on a computer that cannot play yet. */
   startAgain: 'Try Again',
   needs: { computer: 'Claude Conga needs a Mac or Linux.', claudeCode: 'Needs Claude Code {least} or newer. Update it and restart.', chrome: 'Needs Google Chrome. Get it at google.com/chrome' },
   /** Open sessions load a newly installed plugin from this version on. Claude's drawing cannot be watched before 2.1.333. The same number is in plugin.json. */
   leastClaudeCode: '2.1.339',
-  /** In the empty field above it. A player gives a name once, before their first turn; it stays on this computer. */
+  /** In the empty field above it. A player gives a name once, before their first turn. Others see it while they draw, and the game bar says so. */
   nameField: 'Your Name',
+  /** The headline over the name field, in handwriting. */
+  nameHead: 'Grab a name and get in line!',
+  nameSeen: 'Other players will see this name',
+  /** In the field after the server refused a name, in red; the bar has the longer words. */
+  nameNo: 'Name Not Accepted',
+  /** How long it says so, before it goes back to nameField. */
+  nameNoMs: 2500,
+  nameRefused: 'That name is not available. Try another',
   nameLeast: 3,
   /** The button for those waiting in line. */
   startOwn: 'Start your own line',
   /** The game bar's button in any line but everyone's, and the two rows it puts in the chat. The link opens the website, which passes the number on. */
   invite: 'Invite Friends',
-  invited: { tell: 'Tell your friend to type `/conga {number}` in Claude Code.', link: "Don't have Claude Conga? Share [this link]({link})." },
+  invited: { tell: 'Tell your friends to type `/conga {number}` in Claude Code.', link: "Don't have Claude Conga? Share [this link]({link})." },
   inviteCopied: 'Link copied',
   /** How long news stays in the game bar. */
   newsMs: 6000,
   /** The button when others were ahead and it is this player's turn. */
   startReady: 'Start',
   /** Where the server is. Empty: there is none, and the game is played alone. */
-  server: 'https://conga.sofarstudios.workers.dev',
+  server: 'https://playconga.com',
+  /** The server's first address, still good. What a computer keeps for the server is filed under it, so that a move loses nobody's key or drawings. */
+  serverFiledAs: 'https://conga.sofarstudios.workers.dev',
   /** While in line, this often the game asks whose turn it is. The server gives a place away after 30 seconds without a word. */
   askMs: 5000,
   /** During a turn, this often the game says the player is still there. After 30 seconds of silence the next person may have the place. */
@@ -54,9 +66,11 @@ export const config = {
   /** Coming to a line that is further ahead than this, a player gets only its newest pieces: each takes a few seconds to ink. */
   piecesToFetch: 12,
   /** What the game bar says, by state. */
-  gameBar: { idle: '🪩 Claude Conga', start: 'Open', starting: 'Loading', ready: 'Ready for you to start drawing', drawing: 'Claude is drawing', drawn: 'Keep going or share it.', inking: 'Inking', yours: 'It is your turn, {name}', leave: 'Leave line', pass: 'Pass', dev: 'Dev mode' },
+  gameBar: { idle: '🪩 Claude Conga', updated: '🪩 Claude Conga updated to {version}', start: 'Open', starting: 'Loading', ready: 'Ready for you to start drawing', drawing: 'Claude is drawing', someone: '{name} is drawing', nameless: 'Someone', drawn: 'Keep going or share it.', inking: 'Inking', yours: 'It is your turn, {name}', leave: 'Leave line', pass: 'Pass', dev: 'Dev mode' },
   full: { width: 1920, height: 1080 },
   small: { width: 800, height: 450 },
+  /** How blurred the drawing above is during a turn, in the picture's own pixels: more hides more. */
+  haze: 80,
   /** The pane's own background, the same as an undrawn canvas. */
   background: '#f1e9d8',
   /** Written by hand under the strip, until a player's first drawing. The last line is underlined. */

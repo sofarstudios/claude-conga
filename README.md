@@ -1,8 +1,10 @@
 # 🪩 Claude Conga
 
+**[playconga.com](https://playconga.com)**
+
 An endless drawing passed down a line of players, inside Claude Code. You see only the bottom strip of the drawing above, say what comes next, and Claude draws it. Then you share it, and the next player sees only the bottom of yours.
 
-This is an early version. You play with other people through a small server. It gets the shapes of your drawings and a random key that tells players apart, never your prompts, chat or images. People looking at the line see your drawing appear while Claude draws it, and only the ones you share are kept.
+This is an early version. You play with other people through a small server. It gets the shapes of your drawings, the name you play under and a random key that tells players apart, never your prompts, chat or images. People looking at the line see your drawing appear while Claude draws it, and only the ones you share are kept.
 
 ## Install
 
@@ -18,7 +20,7 @@ To remove it with everything it keeps on your computer, type `/conga-uninstall`.
 
 ## Play
 
-Type `/conga`, enter a name the first time, and press Get In Line. The name stays on your computer. One person draws at a time; when it is your turn, press Start within a minute. While you wait you can press Start your own line, where you are first and the page is blank; `/conga new` makes one too. There, Invite Friends gives you a link to send; friends can also type its number, as in `/conga 5412`. Describe what comes next in the chat box. Keep changing it, or press Share. You have three minutes, and the clock keeps running while Claude draws. A drawing under way when time runs out is finished and shared. Each drawing uses your own Claude plan.
+Type `/conga`, keep the name you are dealt or type your own, and press Get In Line. Other players see the name while you draw. One person draws at a time; when it is your turn, press Start within a minute. While you wait you can press Start your own line, where you are first and the page is blank; `/conga new` makes one too. There, Invite Friends gives you a link to send; friends can also type its number, as in `/conga 5412`. Describe what comes next in the chat box. Keep changing it, or press Share. You have three minutes, and the clock keeps running while Claude draws. A drawing under way when time runs out is finished and shared. Each drawing uses your own Claude plan.
 
 To say something to Claude during a turn, start with "Claude".
 
@@ -36,13 +38,13 @@ Three things to try when it is your turn:
 - Claude Code's own `claude plugin` commands: `marketplace update`, `update` and `list` when you press Update, and `uninstall` and `marketplace remove` when you type `/conga-uninstall`.
 - `ps`, for those two only, and only if Claude Code does not say where its own program is.
 
-**Network.** One server, `https://conga.sofarstudios.workers.dev`, to take turns, share drawings and learn of a newer version. It gets the shapes of your drawing and your random key, never your prompts, chat, images, name or files.
+**Network.** One server, `https://playconga.com`, to take turns, share drawings and learn of a newer version. It gets the shapes of your drawing and your random key, never your prompts, chat, images or files. It also gets the name you play under, for others to see while you draw.
 
 **Claude.** Each drawing is one request on your own Claude plan. It holds what you typed for the drawing, any image you attached to it, your drawing so far, and the bottom strip of the drawing above. Nothing else from the conversation is in it.
 
 **Your chat.** Only during your turn, the game answers what you type in the chat box itself, in a line such as "Your drawing is ready.", without asking the chat's Claude. Those messages and answers stay in the chat, so Claude can see them later. Start with "Claude" to talk to Claude as usual. A message sent while Claude is still replying is held back with a note, and the game suggests what to type. Outside your turn, messages pass through unchanged. The game never adds, changes or approves a tool call, and never answers a permission question.
 
-**Tools and commands.** After your first shared drawing it renames the session to Claude Conga, with the desktop app's own tool for that or with `/rename`. After an update it runs `/reload-plugins`. It runs no other tool or command by itself.
+**Tools and commands.** After your first shared drawing it renames the session to Claude Conga, with the desktop app's own tool for that or with `/rename`. After an update in a terminal it runs `/reload-plugins`; the desktop app loads the new version by itself. It runs no other tool or command by itself.
 
 **Files.** It writes only to its own folder in Claude Code's plugin data: sketches, pictures, the pages Chrome opens, and a small log of how the last run went, without what you typed. Your name and key are in Claude Code's store for the plugin. It changes no settings, start-up, build or package files, and no file of the plugin itself; updating and uninstalling are done by Claude Code.
 

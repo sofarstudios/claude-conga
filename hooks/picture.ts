@@ -26,7 +26,7 @@ let count = 0
 async function run($: EngineInterface, job: Record<string, unknown>, sketch: string): Promise<Files> {
   const program = await findChrome($), page = await $.fs.read(`${$.plugin.root}/picture/page.html`)
   // Only known words and numbers get through readSketch, so nothing a sketch holds can run in the page.
-  const given = JSON.stringify({ ...job, SKETCH: readSketch(sketch), STYLE: config.inkStyle, HEX: palette, PAPER: config.blank, small: config.small }).replace(/</g, '\\u003c')
+  const given = JSON.stringify({ ...job, SKETCH: readSketch(sketch), STYLE: config.inkStyle, HEX: palette, PAPER: config.blank, small: config.small, haze: config.haze }).replace(/</g, '\\u003c')
   const dir = `${await dataDir($)}/chrome/${await $.clock.now()}-${++count}`
   try {
     await $.fs.write(`${dir}/page.html`, page.replace('/*GIVEN*/null', () => given))

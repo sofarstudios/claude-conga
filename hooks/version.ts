@@ -34,6 +34,20 @@ export async function checkVersion($: EngineInterface) {
 }
 let wanted = ''
 
+/** The version this computer just moved up to, until the player gets in line; empty the rest of the time. */
+export let updatedTo = ''
+export const endUpdateNews = () => { updatedTo = '' }
+/** Whether this is a newer version than the one last played here. A copy from before versions were kept has only the player's name. */
+export async function noticeUpdate($: EngineInterface) {
+  const { version } = JSON.parse(await $.fs.read(`${$.plugin.root}/.claude-plugin/plugin.json`)), played = await $.store.get('version') as string | undefined
+  if (played ? isOlder(played, version) : await $.store.get('name') ?? await $.store.get('shownName')) updatedTo = version
+}
+/** Only a session where the game is played counts, so the news is not used up by one where nobody sees it. */
+export async function playedVersion($: EngineInterface) {
+  const { version } = JSON.parse(await $.fs.read(`${$.plugin.root}/.claude-plugin/plugin.json`))
+  await $.store.set('version', version)
+}
+
 /** The Claude Code that is running, which may not be on the path of an app. */
 async function program($: EngineInterface) {
   const named = await $.env.get('CLAUDE_CODE_EXECPATH').catch(() => undefined)
@@ -70,8 +84,8 @@ export async function uninstallGame($: EngineInterface): Promise<string> {
   return `Claude Conga is uninstalled, and your name, key and drawings are gone from this computer. Drawings you shared stay in their lines.${left ? ` Its marketplace could not be removed: ${left}` : ''}`
 }
 
-/** Fetches the new version with Claude Code's own updater and loads it. Gives back what to tell the player when it is not simply there. */
-export async function updateGame($: EngineInterface): Promise<string | undefined> {
+/** Fetches the new version with Claude Code's own updater. The desktop app sees that and loads it by itself; a command for it would only show up in the chat. Gives back what to tell the player when it is not simply there. */
+export async function updateGame($: EngineInterface, isInApp: boolean): Promise<string | undefined> {
   const { market, plugin } = installedFrom($)
   if (!market || !plugin) return 'This copy of the game was not installed from its home, so it cannot update itself. Install it again to get the newest version.'
   const claude = await program($)
@@ -87,7 +101,8 @@ export async function updateGame($: EngineInterface): Promise<string | undefined
     return 'The new version is not out everywhere yet. Try again later.'
   }
   // This ends the running copy. Where a session cannot do that, this one is still here a little later.
-  await $.command.run({ command: 'reload-plugins' }).catch(() => {})
-  await $.clock.sleep(2000)
+  if (!isInApp) await $.command.run({ command: 'reload-plugins' }).catch(() => {})
+  await $.clock.sleep(isInApp ? config.reloadMs : 2000)
+  if (outdated === 'offer') outdated = ''
   return 'Claude Conga is updated. Start a new session to play.'
 }

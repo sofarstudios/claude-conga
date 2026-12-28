@@ -345,13 +345,22 @@ const foot=(name,tall)=>{const p=load(name);return crop(p,p.h-tall,tall)}
 // ---------- the jobs: each answers with the files to keep
 /** The foot of the piece just inked, in flat colours, for the next one to carry on from. */
 const flatFoot=async name=>{shown=items;flat();return{[`${name}-foot.png`]:await png(crop(pixels(c),H-240,240))}}
+/** The piece above, all but its strip, too blurred to make out: it comes into focus just over the fold. As small as it can be, for the panel only. */
+function hazy(art,tall){
+  const w=640,k=w/W,h=Math.round(H*k),full=sheet(),d=full.createImageData(W,H);for(let i=0,o=0;i<d.data.length;i+=4){d.data[i]=art.rgb[o++];d.data[i+1]=art.rgb[o++];d.data[i+2]=art.rgb[o++];d.data[i+3]=255}
+  full.putImageData(d,0,0)
+  const g=sheet(w,h);g.filter=`blur(${GIVEN.haze*k}px)`;g.drawImage(full.canvas,0,0,w,h);g.filter='none'
+  const clear=sheet(w,h),fold=(H-tall)*k,G=clear.createLinearGradient(0,fold-50*k,0,fold);G.addColorStop(0,'#0000');G.addColorStop(1,'#000')
+  clear.drawImage(full.canvas,0,0,w,h);clear.globalCompositeOperation='destination-in';clear.fillStyle=G;clear.fillRect(0,0,w,h);g.drawImage(clear.canvas,0,0)
+  const out=sheet(w,Math.round(fold));out.drawImage(g.canvas,0,0)
+  return{base64:out.canvas.toDataURL('image/webp',.8).split(',')[1]}}
 const jobs={
   /** A new turn: the bottom of the piece above, as it looks and in flat colours, and a bare canvas that begins with it. */
   async start({stripHeight:tall}){
-    FOLD=tall;if(!given.above)inkIn(items)
-    const strip=crop(given.above?load('above'):pixels(c),H-tall,tall),bare=SKETCH.length||given.above?pixels(sheet()):pixels(c) /* first of its line: the same paper all over */
+    FOLD=tall;shown=items;if(!given.above)SKETCH.length?inkIn(items):flat() // the first of its line begins on plain paper, like the rest of any page
+    const above=given.above?load('above'):pixels(c),strip=crop(above,H-tall,tall),bare=pixels(sheet())
     flat();const plain=crop(pixels(c),H-tall,tall);bare.rgb.set(strip.rgb)
-    return{'strip.png':await png(strip),'strip-plain.png':await png(plain),...await both('v0',bare),'edges.txt':handoffs(plain).map((p,i)=>`${i+1}. ${inWords(p,tall)}`).join('\n')}},
+    return{...(given.above||SKETCH.length)&&{'above.webp':hazy(above,tall)},'strip.png':await png(strip),'strip-plain.png':await png(plain),...await both('v0',bare),'edges.txt':handoffs(plain).map((p,i)=>`${i+1}. ${inWords(p,tall)}`).join('\n')}},
   /** A version of the piece being drawn. */
   async draw({name,stripHeight:tall,isMine}){
     const files=await both(name,given.above?drawn(foot('above',tall),foot('foot',tall)):given.strip?drawn(load('strip'),load('plain')):drawn())

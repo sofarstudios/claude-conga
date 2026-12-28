@@ -19,13 +19,21 @@ export function server($: EngineInterface): Promise<string> {
   })())
 }
 
+/** What this computer keeps for the server is filed under this, whatever address it is reached at. */
+export async function filedAs($: EngineInterface) {
+  const at = await server($)
+  return at === config.server ? config.serverFiledAs : at
+}
+
 /** Goes to a line. Each keeps its pictures apart from the others, and from what was drawn alone. */
 export async function enter($: EngineInterface, name: string) {
   room = name
-  const at = await server($)
+  const at = await filedAs($)
   if (at) setLine(`${await dataDir($)}/rooms/${at.replace(/^\w+:\/\//, '').replace(/[^\w.-]/g, '-')}/${name}`)
 }
 
+/** What players see of a line's name: only ever its number. */
+export const numberOf = (room: string) => room.replace('CONGA-', '')
 /** `CONGA-5412` from what follows /conga: 5412, #5412 or the whole name. Nothing when it is not one. */
 export const roomFrom = (words: string) => { const n = /^(?:conga-|#)?(\d{1,6})$/i.exec(words.trim())?.[1]; return n && `CONGA-${Number(n)}` }
 
@@ -51,7 +59,7 @@ let keeping: Promise<string> | undefined, current = ''
 function myKey($: EngineInterface, refused?: string): Promise<string> {
   if (refused && refused === current) keeping = undefined
   return (keeping ??= (async () => {
-    const at = await server($), kept = await $.store.get('key').catch(() => undefined) as { at: string; key: string } | undefined
+    const at = await filedAs($), kept = await $.store.get('key').catch(() => undefined) as { at: string; key: string } | undefined
     if (kept?.at === at && kept.key !== refused) return (current = kept.key)
     const { key } = await ask($, 'POST', '/keys', undefined, undefined, {})
     if (typeof key !== 'string') { keeping = undefined; return '' }
@@ -66,21 +74,28 @@ export async function forget($: EngineInterface) {
   playerName = ''; isNameRead = false; keeping = undefined; current = ''
 }
 
-/** The name the player gave, kept on this computer and sent nowhere; empty until they have. */
+/** The name others see while the player draws; empty until they have one. Under `name` older games kept one they had promised to show nobody, so that is never sent: they are asked again. */
 export let playerName = ''
 let isNameRead = false
 export async function readName($: EngineInterface) {
   if (isNameRead) return playerName
-  const kept = await $.store.get('name').catch(() => undefined)
+  const kept = await $.store.get('shownName').catch(() => undefined)
   if (!isNameRead && typeof kept === 'string') playerName = kept
   isNameRead = true
   return playerName
 }
-export const tidyName = (text: string) => fitName(text.replace(/[\p{C}\s]+/gu, ' ').trim()).trim()
+/** The server refused the name, so the field is shown again. */
+export async function dropName($: EngineInterface) {
+  playerName = ''
+  await $.store.delete('shownName').catch(() => {})
+}
+/** Letters, numbers and spaces, as on the server, which has the last word. */
+export const tidyName = (text: string) => fitName(text.normalize('NFC').replace(/\s+/g, ' ').replace(/[^\p{Script=Latin}0-9 ]/gu, '').trim()).trim()
 export async function keepName($: EngineInterface, text: string) {
   playerName = tidyName(text)
   isNameRead = true
-  await $.store.set('name', playerName).catch(() => {})
+  await $.store.set('shownName', playerName).catch(() => {})
+  await $.store.delete('name').catch(() => {})
 }
 
 const onlyShapes = (sketch: string) => sketch.split('\n').filter(row => readSketch(row).length).join('\n')
@@ -101,7 +116,7 @@ export async function showLive($: EngineInterface, ticket: string, sketch: strin
 }
 
 /** What someone else is drawing now: `isTaken` as soon as they have the turn, the sketch once Claude draws, `isDone` when Claude has stopped. */
-export type Live = { isTaken: boolean; sketch?: string; isDone?: boolean; stripHeight?: number }
+export type Live = { isTaken: boolean; by?: string; sketch?: string; isDone?: boolean; stripHeight?: number }
 
 let syncing: Promise<string | undefined> = Promise.resolve(undefined)
 /** Brings this computer's copy of the line up to date, inking each new piece here. Gives back what went wrong, if anything did. `onPiece` hears of each new piece once it can be shown. */
@@ -147,5 +162,5 @@ async function fetchNew($: EngineInterface, isWanted: () => boolean, onPiece: ()
       onPiece()
     }
   }
-  onLive({ isTaken: !!line.taken, sketch: line.live?.sketch || undefined, isDone: line.live?.isDone === true, stripHeight: line.live?.stripHeight })
+  onLive({ isTaken: !!line.taken, by: line.by || undefined, sketch: line.live?.sketch || undefined, isDone: line.live?.isDone === true, stripHeight: line.live?.stripHeight })
 }

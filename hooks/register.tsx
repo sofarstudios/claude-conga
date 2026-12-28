@@ -2,15 +2,16 @@ import { atom, read, update } from 'claude-code'
 import type { EngineInterface, Register } from 'claude-code'
 import type { Playing } from '../types'
 import { config } from '../config'
-import { BANDS, clubButton, clubField, clubLayout, clubWords, NAME_FIT } from './club'
-import { handNote, tileBox, tilesToLoad, type Cell, type Tile } from './layout'
+import { BANDS, clubButton, clubField, clubHead, clubLayout, clubTag, clubWords, NAME_FIT } from './club'
+import { handNote, hazeRows, hazeSvg, tileBox, tilesToLoad, type Cell, type Tile } from './layout'
 import { pencil, readSketch, type Item } from './sketch'
 import { draw, type Attached } from './draw'
 import { clear, dataDir, isWorkingCopy, lineDir } from './files'
 import { inkLive, join, start, startFrom, type Made, type Ready } from './picture'
-import { call, enter, EVERYONE, joinReady, keepName, playerName, readName, readyPiece, room, roomFrom, server, share, showLive, sync, tidyName, type Live } from './server'
+import { dealName } from './names'
+import { call, dropName, enter, EVERYONE, filedAs, joinReady, keepName, numberOf, playerName, readName, readyPiece, room, roomFrom, server, share, showLive, sync, tidyName, type Live } from './server'
 import { check } from './check'
-import { checkComputer, checkVersion, missing, outdated, updateGame, isGone, uninstallGame } from './version'
+import { checkComputer, checkVersion, endUpdateNews, isGone, missing, noticeUpdate, outdated, playedVersion, uninstallGame, updatedTo, updateGame } from './version'
 
 const PANE = 'conga'
 /** Most sessions are for work, so the game keeps out of one until /conga is typed there. Kept with the conversation. */
@@ -114,11 +115,11 @@ type Turn = {
 let turn: Turn | undefined
 /** In line on the server. With an offer it is this player's turn, once they press Start. */
 type Offer = { isFirst: boolean; ticket: string; stripHeight: number; dir: string; startBy: number; ready: Promise<Made> }
-let waiting: { ahead?: number; stripHeight: number; offer?: Offer } | undefined
+let waiting: { ahead?: number; by?: string; stripHeight: number; offer?: Offer } | undefined
 /** What is kept of a turn on the server, so that it can be picked up again after the app was closed. */
 type Held = { ticket: string; room: string; at: string; dir?: string; stripHeight?: number; endsAt?: number; shown?: number; tries?: number; drawn?: string; isFirst?: boolean }
 /** The piece just submitted, on show until the next turn. */
-let finished: { dir: string; shown: number; isJoining: boolean; error?: string } | undefined
+let finished: { dir: string; stripHeight: number; shown: number; isJoining: boolean; error?: string } | undefined
 /** Set when a piece was just shared: the view starts at the newest piece. */
 let landing = false
 let isLanding = false
@@ -128,6 +129,24 @@ let isSliding = false
 let isLineShown = false
 let isAtEnd = false
 let isWatching = false
+/** The drawing above a turn's page, blurred, where the panel has room for it; nothing at the start of a line. */
+type Haze = { webp: string; whole: number; shown: number }
+async function hazeOf($: EngineInterface, e: any, { dir, stripHeight }: { dir: string; stripHeight: number }, frame: { rows: number }): Promise<Haze | undefined> {
+  if (e.surface !== 'desktop' || e.props.placement === 'full') return
+  const rows = hazeRows(frame.rows, e.props.scroll.bodyRows, stripHeight, config.full.height)
+  if (!rows.shown) return
+  const webp = await $.fs.read(`${dir}/above.webp`, { as: 'bytes' }).then(f => f.base64, () => '')
+  return webp ? { webp, ...rows } : undefined
+}
+function hazed($: EngineInterface, e: any, { webp, whole }: Haze, top: number, frame: { rows: number; columns: number; left: number }, cell: Cell, clearMs = 0) {
+  const { Box, Svg } = $.ui.resolve(e), height = Math.round(whole * cell.height), width = Math.round((frame.rows * cell.height * 16) / 9)
+  return (
+    <Box key="haze" position="absolute" top={top} left={frame.left} width={frame.columns} height={whole} justifyContent="center">
+      <Svg source={hazeSvg(webp, width, height, clearMs)} alt="The drawing above, too blurred to make out" width={width} height={height} />
+    </Box>
+  )
+}
+
 /** Someone else's drawing under way, shown in pencil at the end of the line. */
 let live: Live | undefined
 /** That drawing in ink, once Claude has stopped drawing, and for how many looks the sketch has stayed as it is. */
@@ -142,7 +161,12 @@ async function watch($: EngineInterface, surface: string) {
   const isOn = () => isLineShown && !turn && !waiting && !isStarting && (surface !== 'desktop' || isUp)
   let quiet = 0
   const look = async () => {
-    if (!isOn()) return void (isWatching = false, live = undefined) // the next time the line is drawn, this starts again
+    if (!isOn()) { // the next time the line is drawn, this starts again
+      isWatching = false
+      if (live) $.ui.invalidate('ui.render') // the bar may still say that someone is drawing
+      live = undefined
+      return
+    }
     quiet++
     await sync($, isOn, () => {
       quiet = 0
@@ -155,8 +179,9 @@ async function watch($: EngineInterface, surface: string) {
       if (now.isTaken) quiet = 0
       sameFor = now.sketch === live?.sketch ? sameFor + 1 : 0
       if (!sameFor && !live?.sketch && isAtEnd) landing = true // it takes up room below the last piece
+      const isNews = (now.isTaken && drawing(now.by)) !== (!!live?.isTaken && drawing(live.by)) // the bar says whether someone is drawing
       live = now
-      if (!sameFor) $.ui.invalidate('ui.render')
+      if (!sameFor || isNews) $.ui.invalidate('ui.render')
       // Claude has stopped, so it is inked, as it is for the person drawing. An older game never says so: then it is when nothing has changed for a while.
       const { sketch, stripHeight, isDone } = now
       if (!(isDone || sameFor >= 5) || !sketch || !stripHeight || inked?.sketch === sketch) return
@@ -279,6 +304,8 @@ async function drawWaiting($: EngineInterface, stopped: AbortSignal | undefined)
   return said
 }
 const aheadWords = (ahead = 0) => (!ahead ? 'You are next in line.' : ahead === 1 ? '1 person is ahead of you.' : `${ahead} people are ahead of you.`)
+/** Who has the turn, by the name they go by. */
+const drawing = (by?: string) => config.gameBar.someone.replace('{name}', by || config.gameBar.nameless)
 /** Uses the name they gave; without one, as after an update mid-turn, it just says so. */
 const yourTurn = () => (playerName ? config.gameBar.yours.replace('{name}', playerName) : config.gameBar.yours.replace(', {name}', ''))
 const timings: Record<string, unknown>[] = []
@@ -318,13 +345,13 @@ function letGo($: EngineInterface, ticket: string, where = room) {
 }
 
 async function keepHeld($: EngineInterface, { ticket, room, dir, stripHeight, endsAt, shown, tries, drawn, isFirst }: Turn) {
-  if (ticket) await $.store.set('held', { ticket, room: room!, at: await server($), dir, stripHeight, endsAt, shown, tries, drawn, isFirst } satisfies Held).catch(() => {})
+  if (ticket) await $.store.set('held', { ticket, room: room!, at: await filedAs($), dir, stripHeight, endsAt, shown, tries, drawn, isFirst } satisfies Held).catch(() => {})
 }
 
 /** A turn left open when the app was closed or the game reloaded: carried on if there is time, and given back if not. */
 async function pickUp($: EngineInterface) {
   const held = await $.store.get('held').catch(() => undefined) as Held | undefined
-  if (!held || held.at !== await server($)) return false
+  if (!held || held.at !== await filedAs($)) return false
   const now = await $.clock.now()
   // After a restart the game is in everyone's line again; a line asked for by number is what they want now.
   if ((held.room !== room && room !== EVERYONE) || !held.dir || (held.endsAt ?? 0) < now + 5000) return void letGo($, held.ticket, held.room)
@@ -347,27 +374,43 @@ async function getInLine($: EngineInterface, pictureWidthPx: number, isOwn = fal
   if (!isOwn && await pickUp($)) return
   const mine = waiting = { stripHeight: stripFor(pictureWidthPx) } as NonNullable<typeof waiting>
   const trouble = await askTurn($, mine)
-  if (trouble) { if (waiting === mine) waiting = undefined; return tell($, trouble) }
+  if (trouble) { if (waiting === mine) waiting = undefined; if (!isRefused) snag = trouble[0]!.toUpperCase() + trouble.slice(1); return tell($, trouble) }
   // They pressed the button a moment ago, so they are here: no need to press again.
   if (mine.offer) return takeTurn($, mine)
   void sync($, () => waiting === mine && !mine.offer) // so that the line is ready to show after their turn
 }
 
+/** A refused name is said so in the field for a moment, and then it asks for another. */
+async function backToYourName($: EngineInterface) {
+  await $.clock.sleep(config.nameNoMs)
+  if (!isRefused) return
+  isRefused = false
+  $.ui.invalidate('ui.render')
+}
+
 /** One question to the server, and the next one set. Gives back why it cannot go on. */
 async function askTurn($: EngineInterface, mine: NonNullable<typeof waiting>): Promise<string | undefined> {
-  const said = await call($, 'POST', '/turns', { stripHeight: mine.stripHeight, isHeld: true })
+  const said = await call($, 'POST', '/turns', { stripHeight: mine.stripHeight, isHeld: true, ...(playerName && { name: playerName }) })
   if (waiting !== mine) { // they left the line meanwhile
     if (said.status === 200) letGo($, said.ticket)
     return
+  }
+  if (said.isNameRefused) {
+    await dropName($)
+    typedName = ''; isTyping = false; isRefused = isDealt = true
+    dealt = { name: '', count: dealt.count + 1 } // the field starts empty
+    void backToYourName($)
+    return config.nameRefused
   }
   if (said.status === 409) return 'you already have a turn in this line, perhaps in another window. It frees up within a few minutes.'
   if (said.status !== 200 && said.status !== 202) return said.error ?? 'the conga line did not answer.'
   if (said.status === 200) {
     const now = await $.clock.now(), dir = `${await dataDir($)}/turns/${now}`
     mine.offer = { isFirst: !said.from, ticket: said.ticket, stripHeight: said.stripHeight, dir, startBy: now + said.msLeft, ready: startFrom($, said.from, said.stripHeight, dir) }
-    await $.store.set('held', { ticket: said.ticket, room, at: await server($) } satisfies Held).catch(() => {})
+    await $.store.set('held', { ticket: said.ticket, room, at: await filedAs($) } satisfies Held).catch(() => {})
   } else {
     mine.ahead = said.ahead
+    mine.by = said.by || undefined
     if (finished) { // asked for from the finished drawing: now there is something to wait for, so the start screen shows it
       finished = undefined
       $.clock.after(100, () => { void $.ui.scroll({ to: 'start', in: PANE }).catch(() => {}) })
@@ -460,8 +503,8 @@ async function invite($: EngineInterface, surface: string, to: string) {
   }
   if (isCopied) tell($, config.inviteCopied)
 }
-const inviteWords = (row: 'tell' | 'link', to: string, link: string) => config.invited[row].replace('{number}', to.replace('CONGA-', '')).replace('{link}', link)
-const linkTo = (at: string, to: string) => `${at}/${to.replace('CONGA-', '')}`
+const inviteWords = (row: 'tell' | 'link', to: string, link: string) => config.invited[row].replace('{number}', numberOf(to)).replace('{link}', link)
+const linkTo = (at: string, to: string) => `${at}/${numberOf(to)}`
 
 let isStarting = false
 /** How the start button looks: it says Loading from the press on. */
@@ -475,6 +518,8 @@ let scrollCount = 0
 async function startOnce($: EngineInterface, pictureWidthPx: number, isOwn = false) {
   if (isStarting) return
   isStarting = true
+  snag = ''
+  endUpdateNews()
   leaving = isOwn ? aheadWords(waiting?.ahead) : undefined
   pressedWords = isOwn ? config.startOwn : waiting?.offer ? config.startReady : config.startButton
   startLook = 'loading'
@@ -498,13 +543,13 @@ async function askVersion($: EngineInterface) {
 }
 
 /** The button's press while a newer version is out. */
-async function pressUpdate($: EngineInterface) {
+async function pressUpdate($: EngineInterface, surface: string) {
   if (isStarting) return
   isStarting = true
   pressedWords = config.startUpdate
   startLook = 'loading'
   $.ui.invalidate('ui.render')
-  const trouble = await updateGame($).catch((error: unknown) => 'Claude Conga could not update: ' + String(error))
+  const trouble = await updateGame($, surface === 'desktop').catch((error: unknown) => 'Claude Conga could not update: ' + String(error))
   if (trouble) tell($, trouble)
   isStarting = false
   startLook = 'rest'
@@ -517,7 +562,7 @@ let joining: Promise<unknown> = Promise.resolve()
 /** Locks the latest version and joins it to the conga line. */
 async function submit($: EngineInterface, mine: Turn) {
   if (turn !== mine || !mine.shown) return
-  const done = { dir: mine.dir, shown: mine.shown, isJoining: true, error: undefined as string | undefined }
+  const done = { dir: mine.dir, stripHeight: mine.stripHeight, shown: mine.shown, isJoining: true, error: undefined as string | undefined }
   finished = done
   endTurn($)
   const adding = mine.ticket ? shareOut($, mine) : join($, mine.dir, mine.shown, mine.stripHeight)
@@ -591,14 +636,32 @@ function beat($: EngineInterface) {
 /** What is in the name field, before it is kept. */
 let typedName = ''
 let pressName: () => unknown = () => {}
-/** Whether they have clicked in the field: then its grey words are gone for good. */
+/** Whether they have clicked in the field: then its light words are gone for good. */
 let isTyping = false
+/** The server would not have the name, and the field says so until they click in it. */
+let isRefused = false
+/** The name dealt last and how many there have been, and how it is marked in the field. */
+let dealt = { name: '', count: 0 }, mark: 'beam' | 'none' | 'picked' = 'beam', isNameSeenSaid = false, isDealt = false
+/** Why they could not get in line, under the button until the next press: the bar's news is gone in seconds. */
+let snag = ''
 const isName = (text: string) => (tidyName(text).match(/[\p{L}\p{N}]/gu)?.length ?? 0) >= config.nameLeast
 function typeName($: EngineInterface, text: string) {
   if (isTyping && text === typedName) return
-  isTyping = true
+  if (!isNameSeenSaid) tell($, config.nameSeen)
+  isTyping = isNameSeenSaid = true
+  isRefused = false
+  mark = 'beam'
   typedName = text
   $.ui.invalidate('ui.render')
+}
+
+/** A name to start with: Get In Line can be pressed at once. */
+function deal() {
+  dealt = { name: dealName(), count: dealt.count + 1 }
+  typedName = dealt.name
+  isTyping = isDealt = true
+  isRefused = false
+  mark = 'none'
 }
 
 /** Whether the panel is on screen. When it is not, the game bar has a button that opens it, whatever is going on. */
@@ -814,6 +877,8 @@ export const register: Register = on => {
     // The size measured last time is right unless the text size was changed since, and then the rulers put it right.
     const kept = await $.store.get('cell').catch(() => undefined) as Cell | undefined
     if (kept?.width && kept?.height && !measured.width) cell = kept
+    await noticeUpdate($).catch(() => {})
+    if (await read($, isPlaying)) await playedVersion($).catch(() => {})
     $.ui.invalidate('ui.render')
     await $.command.register({ name: 'conga', description: 'Play Claude Conga', immediate: true })
     await $.command.register({ name: 'conga-uninstall', description: 'Remove Claude Conga and everything it keeps on this computer' })
@@ -840,6 +905,7 @@ export const register: Register = on => {
 
   on('command.run', { command: 'conga' }, async ($, e) => {
     if (isGone) return { text: 'Claude Conga is uninstalled. Start a new session, and install it again to play.' }
+    void playedVersion($).catch(() => {})
     const words = e.args?.trim() ?? ''
     let said: string | undefined
     if (await server($)) {
@@ -848,10 +914,10 @@ export const register: Register = on => {
         const made = await call($, 'POST', '/rooms', undefined, '')
         if (!made.room) return { text: made.error ?? 'No new line could be made.' }
         to = made.room
-        said = `This is ${to}. Friends join it with /conga ${to!.replace('CONGA-', '')}`
+        said = `New conga line created at /conga ${numberOf(to!)}.`
       }
       if (!to) return { text: 'Use /conga for the line everyone is in, /conga 5412 for a line with a number, or /conga new for a line of your own.' }
-      if (to !== room && turn) return { text: `Finish or end your turn in ${room} first.` }
+      if (to !== room && turn) return { text: `Finish or end your turn in ${room === EVERYONE ? 'the main line' : `line ${numberOf(room)}`} first.` }
       if (to !== room) leaveLine($)
       await enter($, to)
     }
@@ -935,7 +1001,7 @@ export const register: Register = on => {
     // A turn that comes at once is taken for them, so while it starts there is nothing to press but Open.
     if (!mine && inLine && !isStarting) return (
       <Box flexDirection="row" gap={2} alignItems="center">
-        <Client key="bar" module="./bar.tsx" flexGrow={1} height={1} props={{ endsAt: inLine.offer?.startBy ?? null, pausedMs: null, call: config.startCall, isDrawing: false, label: inLine.offer ? yourTurn() : news || aheadWords(inLine.ahead) }} />
+        <Client key="bar" module="./bar.tsx" flexGrow={1} height={1} props={{ endsAt: inLine.offer?.startBy ?? null, pausedMs: null, call: config.startCall, isDrawing: false, label: inLine.offer ? yourTurn() : news || `${drawing(inLine.by)}. ${aheadWords(inLine.ahead)}` }} />
         {opening}
         {inviting}
         <Button key="leave" label={inLine.offer ? config.gameBar.pass : config.gameBar.leave} onPress={() => leaveLine($)} />
@@ -943,12 +1009,12 @@ export const register: Register = on => {
     )
     // Between turns, with the start screen up, there is nothing to press: the button is there. Over a finished drawing there is none, so the bar has it.
     if (!mine && !isStarting && !isOpen) $.clock.after(0, () => { void askVersion($) })
-    const isUpdating = isStarting && pressedWords === config.startUpdate
+    const isUpdating = isStarting && pressedWords === config.startUpdate, isNewer = outdated && (!isOpen || finished), isSomeone = !isStarting && !news && !isNewer && !updatedTo && !!live?.isTaken
     if (!mine) return (
       <Box flexDirection="row" gap={2} alignItems="center">
-        <Client key="bar" module="./bar.tsx" flexGrow={1} height={1} props={{ endsAt: null, pausedMs: null, call: config.startCall, isDrawing: isStarting, label: isUpdating ? config.startUpdating : isStarting ? config.gameBar.starting : news ? news : outdated && (!isOpen || finished) ? config.needsUpdate : config.gameBar.idle }} />
+        <Client key="bar" module="./bar.tsx" flexGrow={1} height={1} props={{ endsAt: null, pausedMs: null, call: config.startCall, isDrawing: isStarting || isSomeone, label: isUpdating ? config.startUpdating : isStarting ? config.gameBar.starting : news ? news : isNewer ? config.needsUpdate : updatedTo ? config.gameBar.updated.replace('{version}', updatedTo) : isSomeone ? drawing(live?.by) : config.gameBar.idle }} />
         {!isStarting && inviting}
-        {!isStarting && outdated && (!isOpen || finished) ? <Button key="open" label={config.startUpdate} variant="primary" onPress={() => { void pressUpdate($) }} />
+        {!isStarting && isNewer ? <Button key="open" label={config.startUpdate} variant="primary" onPress={() => { void pressUpdate($, e.surface) }} />
           : !isStarting && isOpen && finished ? <Button key="next" label={config.startButton} variant="primary" onPress={() => { void pressNext($) }} />
           : opening}
       </Box>
@@ -982,8 +1048,8 @@ export const register: Register = on => {
   on('ui.close', { id: PANE }, async ($, e, next) => {
     const closed = await next(e)
     startWidth = undefined
-    typedName = ''
-    isTyping = false
+    typedName = snag = ''
+    isTyping = isRefused = isNameSeenSaid = isDealt = false
     isUp = isLineShown = false
     $.ui.invalidate('ui.render')
     return closed
@@ -1013,8 +1079,9 @@ export const register: Register = on => {
     }
     if (e.element === 'slide') { void land($); return next(e) }
     if (e.element === 'name') {
-      const { name, isSent } = e.data as { name: string; isSent?: boolean }
+      const { name, isSent, isPicked } = e.data as { name: string; isSent?: boolean; isPicked?: boolean }
       typeName($, name)
+      if (isPicked !== undefined) { mark = isPicked ? 'picked' : 'beam'; $.ui.invalidate('ui.render') }
       if (isSent) void pressName()
       return next(e)
     }
@@ -1050,7 +1117,7 @@ export const register: Register = on => {
     const frame = tileBox(e.props.bodyColumns, cell)
     if (!isFull) paneWidthPx = (frame.rows * cell.height * 16) / 9
     if (turn) {
-      const mine = turn
+      const mine = turn, above = await hazeOf($, e, mine, frame)
       // While Claude sketches: the bare strip, with the pencil lines so far laid over it.
       const sketch = mine.isDrawing && e.surface === 'desktop' ? mine.sketch : undefined
       const png = (await $.fs.read(`${mine.dir}/v${sketch ? 0 : mine.shown}-${size}.png`, { as: 'bytes' })).base64
@@ -1077,6 +1144,7 @@ export const register: Register = on => {
       return (
         <Box flexDirection="column" width="100%" minHeight={e.props.scroll.bodyRows} backgroundColor={config.background}>
           {e.surface === 'desktop' && measure($, e)}
+          {above && <Box key="above" width="100%" height={above.shown} flexShrink={0} overflow="hidden">{hazed($, e, above, above.shown - above.whole, frame, cell)}</Box>}
           <Box width="100%" height={frame.rows} flexShrink={0} overflow="hidden">
             <Box position="absolute" top={0} left={frame.left} width={frame.columns} height={frame.rows}>
               <Image source={{ png }} columns={frame.columns} rows={frame.rows} alt="Your piece so far" />
@@ -1091,10 +1159,12 @@ export const register: Register = on => {
     const pictureWidthPx = (frame.rows * cell.height * 16) / 9
     // Until the piece is joined, or if it could not be, it is shown by itself.
     if (!isFull && finished && (finished.isJoining || finished.error)) {
+      const above = await hazeOf($, e, finished, frame)
       const png = (await $.fs.read(`${finished.dir}/v${finished.shown}-small.png`, { as: 'bytes' })).base64
       return (
         <Box flexDirection="column" width="100%" minHeight={e.props.scroll.bodyRows} backgroundColor={config.background}>
           {e.surface === 'desktop' && measure($, e)}
+          {above && <Box key="above" width="100%" height={above.shown} flexShrink={0} overflow="hidden">{hazed($, e, above, above.shown - above.whole, frame, cell)}</Box>}
           <Box width="100%" height={frame.rows} flexShrink={0} overflow="hidden">
             <Box position="absolute" top={0} left={frame.left} width={frame.columns} height={frame.rows}>
               <Image source={{ png }} columns={frame.columns} rows={frame.rows} alt="Your finished piece" />
@@ -1114,13 +1184,16 @@ export const register: Register = on => {
       const words = isStuck ? config.startAgain : isOld ? (isStarting ? config.startUpdating : config.startUpdate) : startLook === 'loading' ? config.startLoading : isStarting ? pressedWords : waiting?.offer ? config.startReady : config.startButton
       const inLine = leaving ?? (waiting && !waiting.offer && !isStarting ? aheadWords(waiting.ahead) : '') // then the only thing to press is a line of their own
       const own = leaving && startLook === 'loading' ? config.startLoading : config.startOwn, pressOwn = () => { if (!isStarting && waiting && !waiting.offer) void startOnce($, pictureWidthPx, true) }
-      const under = isStuck ? missing : ''
+      const under = isStuck ? missing : waiting || isStarting ? '' : snag
+      const tag = isShared && room !== EVERYONE && !inLine && !under ? numberOf(room) : '' // the line everyone is in needs none
       // Asked for once: with a name kept, the field never shows again.
-      const isNameless = !isStuck && !isOld && !(await readName($)) && !waiting && !isStarting, isNaming = isNameless && !isName(typedName) // the button comes once there is a name
+      const isNameless = !isStuck && !isOld && !(await readName($)) && !waiting && !isStarting
+      if (isNameless && !isDealt && !isTyping && !isRefused) deal() // once: after a refusal the field asks for one of their own
+      const inField = isTyping ? typedName : isRefused ? config.nameNo : config.nameField, isNaming = isNameless && !isName(typedName) // the button is grey until there is a name
       const press = async () => {
         if (isStarting) return
         if (isStuck) { await checkComputer($); return $.ui.invalidate('ui.render') }
-        if (isOld) return void pressUpdate($)
+        if (isOld) return void pressUpdate($, e.surface)
         if (!playerName && !waiting) {
           if (!isName(typedName)) return
           await keepName($, typedName)
@@ -1134,9 +1207,10 @@ export const register: Register = on => {
       if (e.surface !== 'desktop') return (
         <Box width="100%" height={rows} flexDirection="column" gap={1} alignItems="center" justifyContent="center">
           <Text bold>{`${config.emblem} ${config.name}`}</Text>
-          {isNameless && <Box width={28}><Input key="name" placeholder={config.nameField} onInput={text => typeName($, text)} onSubmit={text => { typeName($, text); void press() }} /></Box>}
+          {isNameless && <Box width={28}><Input key="name" value={typedName} placeholder={isRefused ? config.nameNo : config.nameField} onInput={text => typeName($, text)} onSubmit={text => { typeName($, text); void press() }} /></Box>}
           {inLine && <Text>{inLine}</Text>}
           {inLine ? <Button key="own" label={own} onPress={pressOwn} /> : !isNaming && <Button key="start" label={words} variant="primary" onPress={pressNow} />}
+          {tag && <Text>{tag}</Text>}
           {under && <Text>{under}</Text>}
         </Box>
       )
@@ -1145,7 +1219,7 @@ export const register: Register = on => {
       signs ??= await Promise.all([1, 2].map(i => $.fs.read(`${$.plugin.root}/starter/name-${i}.svg`))).catch(() => [])
       bands ??= await Promise.all(Array.from({ length: BANDS }, (_, i) => $.fs.read(`${$.plugin.root}/starter/room-${i + 1}.svg`))).catch(() => [])
       const bodyWidth = Math.round(e.props.bodyColumns * cell.width)
-      const place = clubLayout(e.props.bodyColumns, rows, cell), { columns, rows: tall, left } = place.picture
+      const place = clubLayout(e.props.bodyColumns, rows, cell), { columns, rows: tall, left } = place.picture, pill = tag ? clubTag(tag, place.button.height) : undefined
       return (
         <Box width="100%" height={rows} overflow="hidden" backgroundColor={config.startScreen.background}>
           {measure($, e)}
@@ -1164,14 +1238,14 @@ export const register: Register = on => {
               <Svg source={sign} alt={config.name.split(' ')[i] ?? ' '} width={place.name.width} height={place.name.height} />
             </Box>
           ))}
-          <Box position="absolute" top={isNameless ? Math.max(place.nameEnd, place.above - 3) : inLine ? Math.max(place.nameEnd, place.above - 2) : place.above} left={0} width="100%" flexDirection="column" alignItems="center" gap={1}>
+          <Box position="absolute" top={isNameless ? Math.max(place.nameEnd, place.field.top) : inLine ? Math.max(place.nameEnd, place.over) : place.above} left={0} width="100%" flexDirection="column" alignItems="center" gap={1}>
             {isNameless && (
-              <Box key="name-box" width={Math.round((place.button.width / cell.width) * 10) / 10} height={Math.round((place.button.height / cell.height) * 10) / 10} flexShrink={0}>
+              <Box key="name-box" width={Math.round((place.field.width / cell.width) * 10) / 10} height={Math.round((place.field.height / cell.height) * 10) / 10} flexShrink={0}>
                 <Box position="absolute" top={0} left={0}>
-                  <Svg source={clubField(isTyping ? typedName : config.nameField, !isTyping, place.button.width, place.button.height, place.pen)} alt={isTyping ? typedName || ' ' : config.nameField} width={place.button.width} height={place.button.height} />
+                  <Svg source={clubField(inField, !isTyping, place.field.width, place.field.height, place.pen, isRefused, mark)} alt={inField || ' '} width={place.field.width} height={place.field.height} />
                 </Box>
                 <Box position="absolute" top={0} left={0} width="100%" height="100%">
-                  <Client key="name" module="./field.tsx" width="100%" height="100%" props={{ fit: NAME_FIT }} />
+                  <Client key="name" module="./field.tsx" width="100%" height="100%" props={{ dealt, fit: NAME_FIT }} />
                 </Box>
               </Box>
             )}
@@ -1179,10 +1253,17 @@ export const register: Register = on => {
             {inLine ? <Button key="own" label={config.startOwn} plain onPress={pressOwn}>
               <Svg source={clubButton(own, place.button.width, place.button.height, leaving ? startLook : 'rest', config.startScreen.button, place.pen)} alt={own} width={place.button.width} height={place.button.height} />
             </Button>
-            : !isNaming && <Button key="start" label={words === config.startLoading ? config.startButton : words} plain onPress={pressNow}>
+            : isNaming ? <Svg key="start-off" source={clubButton(config.startButton, place.button.width, place.button.height, 'off', config.startScreen.button, place.pen)} alt={config.startButton} width={place.button.width} height={place.button.height} />
+            : <Button key="start" label={words === config.startLoading ? config.startButton : words} plain onPress={pressNow}>
               <Svg source={clubButton(words, place.button.width, place.button.height, startLook, config.startScreen.button, place.pen)} alt={words} width={place.button.width} height={place.button.height} />
             </Button>}
+            {pill && <Svg key="tag" source={pill.source} alt={`Line ${tag}`} width={pill.width} height={pill.height} />}
           </Box>
+          {isNameless && place.head.height > 0 && (
+            <Box key="head" position="absolute" top={place.head.top} left={0} width="100%" justifyContent="center">
+              <Svg source={clubHead(config.nameHead, place.head.width, place.head.height)} alt={config.nameHead} width={place.head.width} height={place.head.height} />
+            </Box>
+          )}
           {under && (
             <Box position="absolute" top={place.above + place.button.height / cell.height + 0.6} left={0} width="100%" height={1} justifyContent="center">
               <Text color={config.startScreen.ink}>{under}</Text>
@@ -1219,6 +1300,7 @@ export const register: Register = on => {
     const newest = state ? (state.height / config.full.height - 1) * frame.rows : 0 // where their drawing begins
     const way = newest - Math.max(0, drawn - bodyRows)
     const slide = landing && isSliding && !isFull && !under && e.surface === 'desktop' && !isStill && way > 0 ? way : 0
+    const above = slide && finished ? await hazeOf($, e, finished, frame) : undefined // what was over their page clears as it goes
     if (landing) {
       // Held until the view is there, so a redraw meanwhile does not show the top.
       if (!isLanding) {
@@ -1252,7 +1334,7 @@ export const register: Register = on => {
         {under && pencilled($, e, under, frame, cell)}
         {!!slide && (
           <Box key="cover" position="absolute" top={0} left={0} width="100%" height={bodyRows} overflow="hidden" flexDirection="column" backgroundColor={config.background}>
-            <Client key="slide" module="./slide.tsx" props={{ rows: slide, ms: config.slideMs }} />
+            <Client key="slide" module="./slide.tsx" props={{ from: above?.shown ?? 0, rows: slide, ms: config.slideMs }} />
             <Box width="100%" height={drawn - newest} flexShrink={0}>
               {tiles.map((tile, i) => pixels.has(tile.id) && (
                 <Box key={`slide-${i}`} position="absolute" top={i * frame.rows - newest} left={0} width="100%" height={rowsOf(i)} overflow="hidden">
@@ -1261,6 +1343,7 @@ export const register: Register = on => {
                   </Box>
                 </Box>
               ))}
+              {above && hazed($, e, above, -above.whole, frame, cell, config.slideMs)}
             </Box>
           </Box>
         )}

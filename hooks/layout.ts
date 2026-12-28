@@ -33,6 +33,16 @@ export function tilesToLoad(tiles: Tile[], middle: number, budget: number): Set<
   return chosen
 }
 
+/** How much of the drawing above fits over the page of a turn, in rows: all of it but the strip, or what the panel has left. The page itself is never made smaller for it. */
+export function hazeRows(pageRows: number, bodyRows: number, stripHeight: number, pageHeight: number) {
+  const whole = pageRows * (1 - stripHeight / pageHeight), shown = Math.min(whole, bodyRows - pageRows)
+  return { whole, shown: shown < 3 ? 0 : shown }
+}
+
+/** The blurred drawing above as the panel shows it. Once shared, `clearMs` long, it goes, and the drawing itself is under it. */
+export const hazeSvg = (webp: string, width: number, height: number, clearMs = 0) =>
+  `<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}" viewBox="0 0 ${width} ${height}">${clearMs ? `<style>image{animation:c ${clearMs}ms ease-in-out forwards}@keyframes c{to{opacity:0}}</style>` : ''}<image width="${width}" height="${height}" preserveAspectRatio="none" href="data:image/webp;base64,${webp}"/></svg>`
+
 /** A note in handwriting on the bare paper, with an arrow up to the strip if there is one. Its last line is underlined. 600 by 290, drawn `width` wide. */
 export function handNote(lines: readonly string[], width: number, hasStrip = true) {
   const pen = 'fill="none" stroke="#55565c" stroke-width="3.4" stroke-linecap="round" stroke-linejoin="round"'
