@@ -2,12 +2,11 @@
 export const config = {
   /** What players see it called. The plugin's own name, `conga`, is in .claude-plugin. */
   name: 'Claude Conga',
-  /** /conga: the hint after it, the words suggested as it is typed, and what it says to a word it does not know or before it uninstalls. */
+  /** /conga: the hint after it, the words suggested as it is typed, and what it says to a word it does not know. */
   command: {
     hint: '[main, new or room number]',
     words: { main: 'Go to the main line', new: 'Start your own line' },
     help: 'Use /conga main for the main line, /conga new for a line of your own, or /conga 5412 for a line with a number.',
-    uninstall: 'This removes Claude Conga from this computer, with your name, key and saved drawings. To go ahead, type /conga uninstall yes.',
   },
   /** The session's name in the sidebar once a first piece is shared; empty leaves the name alone. */
   sessionTitle: '🪩 Claude Conga',
@@ -95,7 +94,7 @@ export const config = {
   playBar: 'Press Play to join the party',
   /** The button that changes the look of what comes next in the main line, for whoever has the turn. */
   styleButton: 'Style: {name}',
-  /** The house band. The tracks in `first` play from the first press, until the player changes them. A sound file holds `rounds` times four bars (some computers take no more than 1 MB, which is 3); it is made `aheadMs` before it starts, and the one before goes `crossMs` after that. */
+  /** The house band. It is off until the player turns it on; Sound On plays the tracks in `first`, until they choose others. A sound file holds `rounds` times four bars (some computers take no more than 1 MB, which is 3); it is made `aheadMs` before it starts, and the one before goes `crossMs` after that. */
   music: { bpm: 122, first: ['Beat', 'Congas'], gain: 0.5, rounds: 3, aheadMs: 250, crossMs: 120, on: 'Sound Off', off: 'Sound On', pads: ['#ff4fc3', '#fff04a', '#ff8a1f', '#22b4ff', '#39ff88', '#b06bff'] },
   /** How blurred the drawing above is during a turn, in the picture's own pixels: more hides more. */
   haze: 80,

@@ -16,13 +16,13 @@ claude plugin install conga --marketplace sofarstudios/claude-conga
 
 Then start a new session and type `/conga`. When a newer version is out, the game's own button says **Update**.
 
-To remove it with everything it keeps on your computer, type `/conga uninstall`; it asks first. Claude Code's own uninstall leaves your name and key behind.
+To remove it with everything it keeps on your computer, type `/conga uninstall`. It goes at once, without asking. Claude Code's own uninstall leaves your name and key behind.
 
 ## Play
 
 Type `/conga` and press Play. Keep the name you are dealt or type your own, and press Get In Line. Other players see the name while you draw. One person draws at a time; when it is your turn, press Start within a minute. Or press Start Your Own Line, where you are first and the page is blank; `/conga new` makes one too. There, Invite Friends gives you a link to send; friends can also type its number, as in `/conga 5412`, and `/conga main` goes back to the main line. Describe what comes next in the chat box. Keep changing it, or press Share. You have three minutes, and the clock keeps running while Claude draws. A drawing under way when time runs out is finished and shared. In the main line the Style button changes the look from your drawing on; the ones before it stay as they are.
 
-The music starts with Play and stops when the panel closes. The speaker button opens six pads, one for each part of the band, and Sound Off. It is made on your computer and played by Claude Code. What you choose is kept. Each drawing uses your own Claude plan.
+There is music, off until you turn it on. The speaker button opens six pads, one for each part of the band, and Sound On. It stops when the panel closes. It is made on your computer and played by Claude Code. What you choose is kept. Each drawing uses your own Claude plan.
 
 To say something to Claude during a turn, start with "Claude".
 

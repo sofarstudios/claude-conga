@@ -240,7 +240,7 @@ function corner($: EngineInterface, e: any, cell: Cell, offset: number, mine?: T
       </Box>
     ),
     <Box key="sound-box" position="absolute" top={top} left={across(wide - edge - tall)}>
-      <Button key="sound" label="Sound" plain onPress={() => { isDeckOpen = !isDeckOpen; $.ui.invalidate('ui.render') }}>
+      <Button key="sound" label="Sound" plain onPress={() => { isDeckOpen = !isDeckOpen; if (isDeckOpen) warmMusic($, true); $.ui.invalidate('ui.render') }}>
         <Svg source={soundButton(isPlayingMusic())} alt="Sound" width={tall} height={tall} />
       </Button>
     </Box>,
@@ -1131,7 +1131,7 @@ export const register: Register = on => {
     if (isGone) return { text: 'Claude Conga is uninstalled. Start a new session, and install it again to play.' }
     void playedVersion($).catch(() => {})
     const words = e.args?.trim().toLowerCase() ?? ''
-    if (/^uninstall\b/.test(words)) return words === 'uninstall yes' ? uninstall($) : { text: config.command.uninstall }
+    if (words === 'uninstall' || words === 'uninstall yes') return uninstall($) // at once: typing the word is the answer
     let said: string | undefined
     if (await server($)) {
       const isNew = words === 'new'

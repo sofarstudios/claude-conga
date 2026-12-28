@@ -61,8 +61,8 @@ function base64(bytes: Uint8Array) {
   return parts.join('')
 }
 
-/** What the player has on, kept from one time to the next. */
-export let isSoundOn = true
+/** What the player has on, kept from one time to the next. It is quiet until they turn it on. */
+export let isSoundOn = false
 let on: Track[] = [...config.music.first] as Track[]
 export const isTrackOn = (track: Track) => on.includes(track)
 let isRead = false
@@ -106,12 +106,14 @@ async function play($: EngineInterface, began?: number) {
   }
   await next()
 }
-/** Makes the first tracks while Play is on show, one at a time, so that the press itself has nothing slow to do. */
+/** Makes the first tracks while Play is on show or as the deck opens, one at a time, so that the press itself has nothing slow to do. */
 let isWarm = false
-export function warmMusic($: EngineInterface) {
-  if (isWarm) return
-  isWarm = true
-  void readSound($).then(() => on.forEach((track, i) => $.clock.after(300 + i * 400, () => { made[track] ??= band(track) })))
+export function warmMusic($: EngineInterface, isDeckUp = false) {
+  void readSound($).then(() => {
+    if (isWarm || !(isSoundOn || isDeckUp)) return
+    isWarm = true
+    on.forEach((track, i) => $.clock.after(300 + i * 400, () => { made[track] ??= band(track) }))
+  })
 }
 export async function startMusic($: EngineInterface) {
   await readSound($)
@@ -122,6 +124,7 @@ export function stopMusic() {
   hush()
 }
 export async function pressSound($: EngineInterface) {
+  await readSound($)
   isSoundOn = !isSoundOn
   keepSound($)
   if (!isSoundOn) return stopMusic()
@@ -129,10 +132,12 @@ export async function pressSound($: EngineInterface) {
   await startMusic($)
 }
 export async function pressTrack($: EngineInterface, track: Track) {
-  on = on.includes(track) ? on.filter(t => t !== track) : TRACKS.filter(t => t === track || on.includes(t))
-  if (!isSoundOn) isSoundOn = true
+  await readSound($)
+  // From silence a pad plays alone: the ones that were on before are not lit then.
+  on = !isSoundOn ? [track] : on.includes(track) ? on.filter(t => t !== track) : TRACKS.filter(t => t === track || on.includes(t))
+  isSoundOn = true
   keepSound($)
   await play($, playing?.began)
 }
 /** As on the first day, for a player who is forgotten. */
-export function forgetSound() { stopMusic(); isSoundOn = true; on = [...config.music.first] as Track[]; isRead = false }
+export function forgetSound() { stopMusic(); isSoundOn = false; on = [...config.music.first] as Track[]; isRead = false }
