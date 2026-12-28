@@ -198,6 +198,8 @@ async function watch($: EngineInterface, surface: string) {
 }
 /** Prompts let into the chat for the game, until the chat turn that carries them starts. */
 const sent: string[] = []
+/** The chat turn Claude itself is answering. Until it is over a drawing prompt cannot be taken, so nobody gets in line. */
+let chatTurn: string | undefined
 /** The chat turns the game answers, so that no model is asked. */
 const gameTurns = new Set<string>()
 /** "Claude, ..." during a turn is for the chat, not the drawing. */
@@ -566,6 +568,7 @@ let scrollCount = 0
 /** A press that is waited for gets a spinner from the app, so Start is not; a second press meanwhile does nothing. */
 async function startOnce($: EngineInterface, pictureWidthPx: number, isOwn = false) {
   if (isStarting) return
+  if (chatTurn && !waiting?.offer) return tell($, config.chatBusy)
   isStarting = true
   snag = ''
   endUpdateNews()
@@ -1045,13 +1048,17 @@ export const register: Register = on => {
       if (mine.length) {
         gameTurns.add(e.turnId)
         for (const text of mine) sent.splice(sent.indexOf(text), 1)
-      }
+      } else chatTurn = e.turnId
     }
     return next(e)
   })
 
   // The box takes a suggestion only once the chat turn is over.
   on('turn.complete', async ($, e, next) => {
+    if (e.agentId === undefined) {
+      chatTurn = undefined
+      if (news === config.chatBusy) { news = ''; $.ui.invalidate('ui.render') }
+    }
     const answer = await next(e)
     if (turn && e.agentId === undefined) $.clock.after(300, () => suggest($))
     return answer
