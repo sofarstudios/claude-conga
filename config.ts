@@ -113,8 +113,8 @@ export const config = {
   inkError: '#b3261e',
   /** Pictures drawn at once, decoded PNG bytes. The app refuses a tree over 2 MiB. */
   imageBudgetBytes: 2_000_000,
-  /** The strip, in pixels as seen in the side pane; scaled up to match on the full-size art. */
-  stripHeight: 40,
+  /** The strip, in pixels as seen in the side pane; scaled up to match on the full-size art. The server takes no more than 240 of the art's own, so in a picture under 480 wide it is a little less. */
+  stripHeight: 60,
   /** What a sketch in flat colours lies on, for measuring only: far from every colour Claude draws in. What players see is in hooks/style.ts. */
   blank: '#f1e9d8',
   /** A whole turn, Claude's drawing included. The clock never waits, except in dev mode. */
