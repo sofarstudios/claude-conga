@@ -76,7 +76,6 @@ export function soundButton(isPlaying: boolean) {
   return pill(52, 52, `<g fill="none" stroke="#fff" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M17 23.5h4.6l6.4-5.6v16.2l-6.4-5.6h-4.6Z" fill="#fff"/>${arcs}</g>`,
     isPlaying ? `.a{opacity:.8;animation:a ${beat}ms linear infinite}@keyframes a{0%{opacity:.2}12%{opacity:1}55%{opacity:.75}to{opacity:.2}}` : '.a{opacity:.22}')
 }
-export const styleButton = (text: string, width: number, isBusy: boolean) => pill(width, 52, words(text, width, 52, isBusy ? '#ffffff80' : '#fff'))
 
 /** One of the DJ's pads: lit while its track plays. */
 export const padButton = (text: string, colour: string, isOn: boolean, width: number, height: number) =>

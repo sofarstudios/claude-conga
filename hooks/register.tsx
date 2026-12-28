@@ -6,8 +6,8 @@ import { clubButton, clubField, clubHead, clubTag, clubWords, NAME_FIT } from '.
 import { handNote, hazeRows, hazeSvg, tileBox, tilesToLoad, type Cell, type Tile } from './layout'
 import { pencil, readSketch, type Item } from './sketch'
 import { isPlayingMusic, isSoundOn, isTrackOn, pressSound, pressTrack, startMusic, stopMusic, TRACKS, warmMusic } from './music'
-import { blurSvg, fading, layerSvg, nightLayout, padButton, soundButton, styleButton, type Layer, type Step } from './night'
-import { keyOf, lookOf, nextLook, setStyle, style, type Style } from './style'
+import { blurSvg, fading, layerSvg, nightLayout, padButton, soundButton, type Layer, type Step } from './night'
+import { lookOf, setStyle, style, type Style } from './style'
 import { draw, type Attached } from './draw'
 import { clear, dataDir, isWorkingCopy, lineDir } from './files'
 import { ink, inkLive, join, start, startFrom, type Made, type Ready } from './picture'
@@ -104,10 +104,8 @@ type Turn = {
   waiting: { prompt: string; images: Attached[] }[]
   /** The first of its line, on bare paper. */
   isFirst?: boolean
-  /** The look it is drawn in, and the sketch of the piece above, to make its page again in another: only where the server lets looks change. */
+  /** The look it is drawn in, if the server says. */
   look?: Style
-  from?: string | null
-  isRestyling?: boolean
   /** It comes up over the room it was waited for in; `blur` stays as it began, so that nothing starts again. */
   way?: 'coming' | 'there'
   blur?: 'in' | 'still'
@@ -124,7 +122,7 @@ type Turn = {
 }
 let turn: Turn | undefined
 /** In line on the server; `isElsewhere` while another window of theirs has the turn. With an offer it is this player's turn, once they press Start. */
-type Offer = { look?: Style; from?: string | null; isFirst: boolean; ticket: string; stripHeight: number; dir: string; startBy: number; ready: Promise<Made> }
+type Offer = { look?: Style; isFirst: boolean; ticket: string; stripHeight: number; dir: string; startBy: number; ready: Promise<Made> }
 let waiting: { isElsewhere?: boolean; ahead?: number; by?: string; stripHeight: number; offer?: Offer } | undefined
 /** What is kept of a turn on the server, so that it can be picked up again after the app was closed. */
 type Held = { seenAt?: number; ticket: string; room: string; at: string; dir?: string; stripHeight?: number; endsAt?: number; shown?: number; tries?: number; drawn?: string; isFirst?: boolean }
@@ -170,11 +168,14 @@ let seen: { step: Step; from?: Step} | undefined
 const layers: Record<string, { key: string; to: ReturnType<ReturnType<typeof nightLayout>['at']>; size: string; source: string }> = {}
 /** They pressed Play and have no name yet. */
 let hasPlayed = false
-/** The music goes with the panel, from the first press on. */
+/** The music belongs to the disco room, from the first press on: over a drawing it is quiet. */
 let isParty = false
+let isInRoom = false
 let isDeckOpen = false
 
 function leaveNight() {
+  isInRoom = isDeckOpen = false
+  stopMusic()
   seen = arrived = undefined
   for (const key of Object.keys(layers)) delete layers[key]
 }
@@ -210,12 +211,11 @@ async function roomBlur($: EngineInterface, e: any, rows: number, cell: Cell, wa
   return blur && <Box key="room-blur" position="absolute" top={top} left={0} width="100%" height={rows} overflow="hidden"><Svg source={blurSvg(blur, width, height, way, ms)} alt=" " width={width} height={height} /></Box>
 }
 
-/** The buttons in the lower corner of what the panel holds, `rows` high. They scroll with it: the app has no way to hold them still, and to put them back after each scroll made them jump. The buttons: the sound, with the DJ's deck behind it, and the look of the main line for whoever has the turn. */
-function corner($: EngineInterface, e: any, cell: Cell, rows: number, mine?: Turn) {
+/** The sound button in the disco room's lower corner, with the DJ's deck behind it. Over a drawing there is nothing. */
+function corner($: EngineInterface, e: any, cell: Cell) {
   const { Box, Svg, Button, Client } = $.ui.resolve(e), wide = e.props.bodyColumns * cell.width, edge = 14, tall = 52, up = (px: number) => px / cell.height, across = (px: number) => px / cell.width
-  const top = Math.max(e.props.scroll.bodyRows, rows) - up(tall + edge), look = config.styleButton.replace('{name}', (mine?.look ?? style).name), lookWide = Math.min(200, Math.round(wide - 2 * edge - tall - 10))
+  const top = Math.max(3, e.props.scroll.bodyRows) - up(tall + edge)
   const deckWide = Math.min(440, Math.round(wide - 2 * edge)), pad = Math.floor((deckWide - 16) / 3), deckRows = up(3 * 46 + 2 * 8 + 10)
-  const hasLook = !!mine?.look && mine.from !== undefined && mine.room === EVERYONE && !mine.isDrawing && !mine.isAskingToCancel
   return [
     isDeckOpen && (
       <Box key="deck" position="absolute" top={top - deckRows} left={across(wide - edge - deckWide)} width={across(deckWide) + 0.5} height={deckRows} overflow="hidden" flexDirection="column">
@@ -236,42 +236,12 @@ function corner($: EngineInterface, e: any, cell: Cell, rows: number, mine?: Tur
         </Button>
       </Box>
     ),
-    hasLook && (
-      <Box key="look-box" position="absolute" top={top} left={across(wide - edge - tall - 10 - lookWide)}>
-        <Button key="look" label={look} plain onPress={() => { void pressLook($, mine!) }}>
-          <Svg source={styleButton(look, lookWide, !!mine!.isRestyling)} alt={look} width={lookWide} height={tall} />
-        </Button>
-      </Box>
-    ),
     <Box key="sound-box" position="absolute" top={top} left={across(wide - edge - tall)}>
       <Button key="sound" label="Sound" plain onPress={() => { isDeckOpen = !isDeckOpen; if (isDeckOpen) warmMusic($, true); $.ui.invalidate('ui.render') }}>
         <Svg source={soundButton(isPlayingMusic())} alt="Sound" width={tall} height={tall} />
       </Button>
     </Box>,
   ]
-}
-
-/** Changes the look from this drawing on: the ones before it stay as they were made. The server tells the others, and whatever is drawn already is inked again. */
-async function pressLook($: EngineInterface, mine: Turn) {
-  if (mine.isRestyling || mine.isDrawing || turn !== mine || !mine.look) return
-  const was = mine.look, look = nextLook(was)
-  mine.isRestyling = true
-  mine.look = look
-  $.ui.invalidate('ui.render')
-  const said = await call($, 'POST', `/turns/${mine.ticket}/style`, { style: keyOf(look) }, mine.room)
-  const redo = async (to: Style) => {
-    const made = await startFrom($, mine.from ?? null, mine.stripHeight, mine.dir, to)
-    return made.ok && mine.drawn ? ink($, mine.drawn, mine.dir, mine.shown, mine.isFirst, to) : made
-  }
-  const made = said.status === 200 ? await redo(look) : { ok: false as const, error: said.error ?? 'the conga line did not answer.' }
-  if (!made.ok) {
-    mine.look = was
-    if (said.status === 200) { void call($, 'POST', `/turns/${mine.ticket}/style`, { style: keyOf(was) }, mine.room); await redo(was) }
-    tell($, 'Could not change the style: ' + made.error)
-  }
-  if (turn === mine) { setStyle(mine.look); getReady($, mine) }
-  mine.isRestyling = false
-  $.ui.invalidate('ui.render')
 }
 
 /** Someone else's drawing under way, shown in pencil at the end of the line. */
@@ -582,7 +552,7 @@ async function askTurn($: EngineInterface, mine: NonNullable<typeof waiting>): P
     const now = await $.clock.now(), dir = `${await dataDir($)}/turns/${now}`
     const look = lookOf(said.style)
     if (look) setStyle(look)
-    mine.offer = { look, from: said.from ?? null, isFirst: !said.from, ticket: said.ticket, stripHeight: said.stripHeight, dir, startBy: now + said.msLeft, ready: startFrom($, said.from, said.stripHeight, dir) }
+    mine.offer = { look, isFirst: !said.from, ticket: said.ticket, stripHeight: said.stripHeight, dir, startBy: now + said.msLeft, ready: startFrom($, said.from, said.stripHeight, dir) }
     await hold($, { ticket: said.ticket, room, at: await filedAs($) })
   } else {
     mine.ahead = said.ahead
@@ -653,13 +623,13 @@ function leaveLine($: EngineInterface) {
 
 /** The clock starts here, once the strip is ready to look at. */
 async function takeTurn($: EngineInterface, mine: NonNullable<typeof waiting>) {
-  const { ticket, dir, stripHeight, ready, isFirst, look, from } = mine.offer!, made = await ready
+  const { ticket, dir, stripHeight, ready, isFirst, look } = mine.offer!, made = await ready
   if (waiting !== mine) return
   const said = made.ok ? await call($, 'POST', `/turns/${ticket}/start`) : { status: 0, error: made.error }
   if (waiting !== mine) return
   if (said.status !== 200) { leaveLine($); return tell($, 'Could not start: ' + said.error) }
   waiting = undefined
-  open($, { ticket, room, dir, stripHeight, isFirst, look, from, endsAt: (await $.clock.now()) + said.msLeft, shown: 0, tries: 0, waiting: [], alarm: 0 }, said.msLeft)
+  open($, { ticket, room, dir, stripHeight, isFirst, look, endsAt: (await $.clock.now()) + said.msLeft, shown: 0, tries: 0, waiting: [], alarm: 0 }, said.msLeft)
   await keepHeld($, turn!)
 }
 
@@ -824,7 +794,7 @@ function beat($: EngineInterface) {
   const mine = ++beats
   if (!isUp) $.ui.invalidate('ui.render')
   isUp = true
-  if (isParty && isSoundOn && !isPlayingMusic()) void startMusic($).then(() => $.ui.invalidate('ui.render'))
+  if (isInRoom && isParty && isSoundOn && !isPlayingMusic()) void startMusic($).then(() => $.ui.invalidate('ui.render'))
   $.clock.after(1600, () => {
     if (mine !== beats) return
     isUp = false
@@ -1406,7 +1376,6 @@ export const register: Register = on => {
             {hint}
           </Box>
           <Box key="page-end" width="100%" height={e.props.scroll.bodyRows} flexShrink={0} backgroundColor={look.ground} />
-          {e.surface === 'desktop' && !isFull && corner($, e, cell, (above?.shown ?? 0) + frame.rows, mine)}
         </Box>
       )
     }
@@ -1427,7 +1396,6 @@ export const register: Register = on => {
               <Image source={{ png }} columns={frame.columns} rows={frame.rows} alt="Your finished piece" />
             </Box>
           </Box>
-          {e.surface === 'desktop' && corner($, e, cell, (above?.shown ?? 0) + frame.rows)}
         </Box>
       )
     }
@@ -1474,6 +1442,7 @@ export const register: Register = on => {
       )
       const { Svg } = $.ui.resolve(e), place = nightLayout(width, height), up = (px: number) => Math.round((px / cell.height) * 10) / 10
       const step: Step = waiting || (isStarting && pressedWords !== config.startUpdate) ? 2 : isNameless && hasPlayed ? 1 : 0
+      isInRoom = true
       if (step === 0) warmMusic($)
       const { from } = toStep($, step, isStill), first = words === config.startButton ? config.playButton : words
       const drawnLayers = await nightLayers($, e, step, ['beams', 'flecks', 'ball', ...(step < 2 || (from ?? 2) < 2 ? ['name-1', 'name-2'] as const : [])], width, height, isStill)
@@ -1520,7 +1489,7 @@ export const register: Register = on => {
               {pill && line('tag', pill.height + 24 * place.u, <Box alignItems="flex-end"><Svg source={pill.source} alt={`Line ${tag}`} width={pill.width} height={pill.height} /></Box>)}
             </Box>
           )}
-          {corner($, e, cell, 0)}
+          {corner($, e, cell)}
         </Box>
       )
     }
@@ -1602,7 +1571,6 @@ export const register: Register = on => {
           </Box>
         )}
         {!tiles.length && <Text color={style.note}>Nothing drawn yet.</Text>}
-        {e.surface === 'desktop' && !isFull && corner($, e, cell, total)}
       </Box>
     )
   })

@@ -26,9 +26,6 @@ export let style: Style = styles.classic
 
 /** A look by the name the server knows it by; nothing for one this copy has not heard of. */
 export const lookOf = (name: unknown): Style | undefined => (typeof name === 'string' && Object.hasOwn(styles, name) ? (styles as Record<string, Style>)[name] : undefined)
-export const keyOf = (look: Style) => Object.keys(styles).find(key => (styles as Record<string, Style>)[key] === look)!
-/** The one after it, round and round. */
-export const nextLook = (look: Style): Style => { const all = Object.values(styles) as Style[]; return all[(all.indexOf(look) + 1) % all.length]! }
 
 /** The look a room starts with: its own, if it is in the settings, or the one for all others. */
 export const styleOf = (room: string): Style => styles[(config.styles.rooms as Record<string, keyof typeof styles>)[room] ?? config.styles.others]
