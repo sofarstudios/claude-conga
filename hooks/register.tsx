@@ -304,7 +304,7 @@ async function drawWaiting($: EngineInterface, stopped: AbortSignal | undefined)
   if (mine.isTimeUp) $.clock.after(0, () => timeUp($, mine))
   return said
 }
-const aheadWords = (ahead = 0) => (!ahead ? 'You are next in line.' : ahead === 1 ? '1 person is ahead of you.' : `${ahead} people are ahead of you.`)
+const aheadWords = (ahead = 0) => (!ahead ? 'You are next' : ahead === 1 ? '1 person is ahead of you' : `${ahead} people are ahead of you`)
 /** Who has the turn, by the name they go by. */
 const drawing = (by?: string) => config.gameBar.someone.replace('{name}', by || config.gameBar.nameless)
 /** Uses the name they gave; without one, as after an update mid-turn, it just says so. */
@@ -642,14 +642,14 @@ let isTyping = false
 /** The server would not have the name, and the field says so until they click in it. */
 let isRefused = false
 /** The name dealt last and how many there have been, and how it is marked in the field. */
-let dealt = { name: '', count: 0 }, mark: 'beam' | 'none' | 'picked' = 'beam', isNameSeenSaid = false, isDealt = false
+let dealt = { name: '', count: 0 }, mark: 'beam' | 'none' | 'picked' = 'beam', isDealt = false
 /** Why they could not get in line, under the button until the next press: the bar's news is gone in seconds. */
 let snag = ''
 const isName = (text: string) => (tidyName(text).match(/[\p{L}\p{N}]/gu)?.length ?? 0) >= config.nameLeast
 function typeName($: EngineInterface, text: string) {
   if (isTyping && text === typedName) return
-  if (!isNameSeenSaid) tell($, config.nameSeen)
-  isTyping = isNameSeenSaid = true
+  isTyping = true
+  if (isRefused || news === config.nameRefused) news = ''
   isRefused = false
   mark = 'beam'
   typedName = text
@@ -1022,9 +1022,10 @@ export const register: Register = on => {
     // Between turns, with the start screen up, there is nothing to press: the button is there. Over a finished drawing there is none, so the bar has it.
     if (!mine && !isStarting && !isOpen) $.clock.after(0, () => { void askVersion($) })
     const isUpdating = isStarting && pressedWords === config.startUpdate, isNewer = outdated && (!isOpen || finished), isSomeone = !isStarting && !news && !isNewer && !updatedTo && !!live?.isTaken
+    const isAsked = !mine && isOpen && !finished && !!(await server($)) && !(await readName($)) // the name field is there
     if (!mine) return (
       <Box flexDirection="row" gap={2} alignItems="center">
-        <Client key="bar" module="./bar.tsx" flexGrow={1} height={1} props={{ ball: config.gameBar.ball, endsAt: null, pausedMs: null, call: config.startCall, isDrawing: isStarting || isSomeone, label: isUpdating ? config.startUpdating : isStarting ? config.gameBar.starting : news ? news : isNewer ? config.needsUpdate : updatedTo ? config.gameBar.updated.replace('{version}', updatedTo) : isSomeone ? drawing(live?.by) : config.gameBar.idle }} />
+        <Client key="bar" module="./bar.tsx" flexGrow={1} height={1} props={{ ball: config.gameBar.ball, endsAt: null, pausedMs: null, call: config.startCall, isDrawing: isStarting || (isSomeone && !isAsked), label: isUpdating ? config.startUpdating : isStarting ? config.gameBar.starting : news ? news : isNewer ? config.needsUpdate : updatedTo ? config.gameBar.updated.replace('{version}', updatedTo) : isAsked ? config.nameSeen : isSomeone ? drawing(live?.by) : config.gameBar.idle }} />
         {!isStarting && inviting}
         {!isStarting && isNewer ? <Button key="open" label={config.startUpdate} variant="primary" onPress={() => { void pressUpdate($, e.surface) }} />
           : !isStarting && isOpen && finished ? <Button key="next" label={config.startButton} variant="primary" onPress={() => { void pressNext($) }} />
@@ -1061,7 +1062,7 @@ export const register: Register = on => {
     const closed = await next(e)
     startWidth = undefined
     typedName = snag = ''
-    isTyping = isRefused = isNameSeenSaid = isDealt = false
+    isTyping = isRefused = isDealt = false
     isUp = isLineShown = false
     $.ui.invalidate('ui.render')
     return closed

@@ -37,7 +37,8 @@ export const config = {
   nameField: 'Your Name',
   /** The headline over the name field, in handwriting. */
   nameHead: 'Grab a name and get in line!',
-  nameSeen: 'Other players will see this name',
+  /** In the bar for as long as the field is there. */
+  nameSeen: 'Grab a name. Other players will see it',
   /** In the field after the server refused a name, in red; the bar has the longer words. */
   nameNo: 'Name Not Accepted',
   /** How long it says so, before it goes back to nameField. */
