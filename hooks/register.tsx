@@ -119,8 +119,8 @@ type Offer = { isFirst: boolean; ticket: string; stripHeight: number; dir: strin
 let waiting: { ahead?: number; by?: string; stripHeight: number; offer?: Offer } | undefined
 /** What is kept of a turn on the server, so that it can be picked up again after the app was closed. */
 type Held = { seenAt?: number; ticket: string; room: string; at: string; dir?: string; stripHeight?: number; endsAt?: number; shown?: number; tries?: number; drawn?: string; isFirst?: boolean }
-/** The piece just submitted, on show until the next turn. */
-let finished: { dir: string; stripHeight: number; shown: number; isJoining: boolean; error?: string } | undefined
+/** The piece just submitted, on show until the next turn. `unsent` is its turn until the server has the drawing: should that fail, it can be sent again. */
+let finished: { dir: string; stripHeight: number; shown: number; isJoining: boolean; error?: string; unsent?: Turn } | undefined
 /** Set when a piece was just shared: the view starts at the newest piece. */
 let landing = false
 let isLanding = false
@@ -339,6 +339,15 @@ function giveUp($: EngineInterface) {
   endTurn($)
 }
 
+/** Leaves the line with a drawing that could not be shared. */
+function throwAway($: EngineInterface) {
+  const mine = finished?.unsent
+  finished = undefined
+  news = ''
+  if (mine?.ticket) letGo($, mine.ticket, mine.room)
+  $.ui.invalidate('ui.render')
+}
+
 function letGo($: EngineInterface, ticket: string, where = room) {
   void call($, 'DELETE', `/turns/${ticket}`, undefined, where)
   dropHeld($)
@@ -471,8 +480,12 @@ function tell($: EngineInterface, words: string): void {
 /** Tells the server, until the turn is over, that the player is still there. A call that fails is simply made again. */
 function checkIn($: EngineInterface, mine: Turn) {
   $.clock.after(config.hereMs, async () => {
-    if (turn !== mine) return
+    if (turn !== mine && finished?.unsent !== mine) return
     const said = await call($, 'POST', `/turns/${mine.ticket}/here`, undefined, mine.room)
+    if (finished?.unsent === mine) { // sending it again settles whether it had arrived, or is too late
+      if (said.status === 410 && !finished.isJoining) return void sendAgain($)
+      return checkIn($, mine)
+    }
     if (turn !== mine) return
     // Near the end the turn may be over there and not here: then sharing settles it.
     if (said.status === 410 && !mine.isTimeUp && (await $.clock.now()) < mine.endsAt) {
@@ -597,13 +610,29 @@ let joining: Promise<unknown> = Promise.resolve()
 /** Locks the latest version and joins it to the conga line. */
 async function submit($: EngineInterface, mine: Turn) {
   if (turn !== mine || !mine.shown) return
-  const done = { dir: mine.dir, stripHeight: mine.stripHeight, shown: mine.shown, isJoining: true, error: undefined as string | undefined }
+  const done = { dir: mine.dir, stripHeight: mine.stripHeight, shown: mine.shown, isJoining: true, error: undefined as string | undefined, unsent: mine.ticket ? mine : undefined }
   finished = done
   endTurn($)
-  const adding = mine.ticket ? shareOut($, mine) : join($, mine.dir, mine.shown, mine.stripHeight)
+  await send($, mine, done)
+}
+
+/** The game bar's Try Again, over a drawing the server could not be given. */
+async function sendAgain($: EngineInterface) {
+  const done = finished
+  if (!done?.unsent || done.isJoining) return
+  done.isJoining = true
+  news = ''
+  $.ui.invalidate('ui.render')
+  await send($, done.unsent, done)
+}
+
+async function send($: EngineInterface, mine: Turn, done: NonNullable<typeof finished>) {
+  const adding: Promise<Made & { canRetry?: boolean }> = mine.ticket ? shareOut($, mine) : join($, mine.dir, mine.shown, mine.stripHeight)
   joining = adding
   const added = await adding
   done.isJoining = false
+  done.error = undefined
+  if (!added.canRetry) done.unsent = undefined
   if (!added.ok) {
     done.error = added.error
     tell($, 'Could not share: ' + added.error)
@@ -621,9 +650,13 @@ function getReady($: EngineInterface, mine: Turn) {
 }
 
 /** Sends the piece, then brings the line up to date with it and everyone else's. */
-async function shareOut($: EngineInterface, mine: Turn): Promise<Made> {
+async function shareOut($: EngineInterface, mine: Turn): Promise<Made & { canRetry?: boolean }> {
   const since = await $.clock.now(), ready = mine.ready, said = await share($, mine.ticket!, mine.drawn ?? '', mine.room!)
-  dropHeld($)
+  // Out of reach or broken there: the turn is kept, so the drawing can be sent again.
+  if (!said.status || said.status >= 500) return { ok: false, canRetry: true, error: said.error ?? 'it was not accepted.' }
+  if (said.status === 200 || said.status === 410 || said.status === 404) dropHeld($)
+  else letGo($, mine.ticket!, mine.room) // it will never be accepted, so nobody need wait for it
+  if (said.status === 410 || said.status === 404) return { ok: false, error: config.tooLate }
   if (said.status !== 200) return { ok: false, error: said.error ?? 'it was not accepted.' }
   const early = ready?.version === mine.shown ? await ready.piece : undefined
   const trouble = early && await joinReady($, early) ? undefined : await sync($)
@@ -639,7 +672,7 @@ async function show($: EngineInterface) {
 
 /** What /conga does, and the game bar's Start: the panel opens on the turn under way, or on the start screen. */
 async function openGame($: EngineInterface) {
-  finished = undefined
+  if (!finished?.unsent) finished = undefined // a drawing not shared yet stays
   startWidth = undefined
   if (!turn && !waiting) await Promise.all([checkComputer($), checkVersion($)]).catch(() => {})
   const opened = await show($)
@@ -710,9 +743,9 @@ async function isPanelUp($: EngineInterface, surface: string) {
  * until the next turn takes its place, or the start screen says how many are ahead.
  */
 async function pressNext($: EngineInterface) {
-  if (isStarting || !finished) return
+  if (isStarting || !finished || (finished.unsent && !finished.isJoining)) return
   if (finished.isJoining) await joining // until it is shared, the turn is still theirs
-  if (!turn && !waiting && finished) await startOnce($, paneWidthPx)
+  if (!turn && !waiting && finished && !finished.unsent) await startOnce($, paneWidthPx)
 }
 
 /** The game bar's Open: it shows the panel as it stands. */
@@ -900,6 +933,7 @@ function open($: EngineInterface, mine: Turn, ms: number) {
 /** Leaves whatever is going on, and then takes the game off this computer. */
 async function uninstall($: EngineInterface) {
   if (turn) giveUp($)
+  if (finished?.unsent) throwAway($)
   if (waiting) leaveLine($)
   await $.ui.close({ id: PANE }).catch(() => {}) // so that nothing writes while it goes
   await update($, isPlaying, () => false, { lasts: 'transcript' })
@@ -957,7 +991,7 @@ export const register: Register = on => {
       const isNew = words === 'new'
       let to = !words ? room : words === 'main' ? EVERYONE : roomFrom(words)
       if (!to && !isNew) return { text: config.command.help }
-      if (to !== room && turn) return { text: `Finish or end your turn in ${room === EVERYONE ? 'the main line' : `line ${numberOf(room)}`} first.` }
+      if (to !== room && (turn || finished?.unsent)) return { text: `Finish or end your turn in ${room === EVERYONE ? 'the main line' : `line ${numberOf(room)}`} first.` }
       if (isNew) {
         const made = await call($, 'POST', '/rooms', undefined, '')
         if (!made.room) return { text: made.error ?? 'No new line could be made.' }
@@ -1051,6 +1085,14 @@ export const register: Register = on => {
         {opening}
         {inviting}
         <Button key="leave" label={inLine.offer ? config.gameBar.pass : config.gameBar.leave} onPress={() => leaveLine($)} />
+      </Box>
+    )
+    if (!mine && finished?.unsent && finished.error) return ( // not while it is sent for the first time: then all is as after any Share
+      <Box flexDirection="row" gap={2} alignItems="center">
+        <Client key="bar" module="./bar.tsx" flexGrow={1} height={1} props={{ ball: config.gameBar.ball, endsAt: null, pausedMs: null, call: config.startCall, isDrawing: finished.isJoining, label: finished.isJoining ? config.gameBar.sharing : news || config.gameBar.unshared }} />
+        {opening}
+        {!finished.isJoining && <Button key="again" label={config.startAgain} variant="primary" onPress={() => { void sendAgain($) }} />}
+        {!finished.isJoining && <Button key="discard" label={config.gameBar.leave} onPress={() => throwAway($)} />}
       </Box>
     )
     // Between turns, with the start screen up, there is nothing to press: the button is there. Over a finished drawing there is none, so the bar has it.

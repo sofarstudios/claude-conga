@@ -51,6 +51,8 @@ export const config = {
   invite: 'Invite Friends',
   invited: { tell: 'Tell your friends to type `/conga {number}` in Claude Code.', link: "Don't have Claude Conga? Share [this link]({link})." },
   inviteCopied: 'Link copied',
+  /** When a drawing is sent too late: the turn is over, and the next person may be drawing. */
+  tooLate: 'The line has moved on. Get in line again to draw the next piece.',
   /** How long news stays in the game bar. */
   newsMs: 6000,
   /** The button when others were ahead and it is this player's turn. */
@@ -77,7 +79,7 @@ export const config = {
   /** Coming to a line that is further ahead than this, a player gets only its newest pieces: each takes a few seconds to ink. */
   piecesToFetch: 12,
   /** What the game bar says, by state, always with the ball in front. */
-  gameBar: { ball: '🪩', idle: 'Claude Conga', updated: 'Claude Conga updated to {version}', start: 'Open', starting: 'Loading', drawing: 'Claude is drawing', someone: '{name} is drawing', nameless: 'Someone', drawn: 'Keep going or share it.', inking: 'Inking', yours: 'Your turn, {name}!', leave: 'Leave Line', pass: 'Pass', dev: 'Dev mode' },
+  gameBar: { ball: '🪩', idle: 'Claude Conga', updated: 'Claude Conga updated to {version}', start: 'Open', starting: 'Loading', drawing: 'Claude is drawing', someone: '{name} is drawing', nameless: 'Someone', drawn: 'Keep going or share it.', inking: 'Inking', sharing: 'Sharing', unshared: 'Your drawing is not shared yet', yours: 'Your turn, {name}!', leave: 'Leave Line', pass: 'Pass', dev: 'Dev mode' },
   full: { width: 1920, height: 1080 },
   small: { width: 800, height: 450 },
   /** How blurred the drawing above is during a turn, in the picture's own pixels: more hides more. */

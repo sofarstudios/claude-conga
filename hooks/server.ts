@@ -106,11 +106,9 @@ const onlyShapes = (sketch: string) => sketch.split('\n').filter(row => readSket
 /** Sends a drawing: its shapes only, never Claude's plan, which can repeat what the person typed. */
 export async function share($: EngineInterface, ticket: string, sketch: string, where: string): Promise<Said> {
   const send = () => call($, 'POST', `/turns/${ticket}/piece`, { sketch: onlyShapes(sketch) }, where)
-  const said = await send()
-  if (said.status) return said
-  const again = await send()
-  // The first try may have landed with only its answer lost.
-  return again.status === 410 && /already shared/.test(again.error ?? '') ? { status: 200 } : again
+  const first = await send(), said = first.status ? first : await send()
+  // An earlier try may have landed with only its answer lost.
+  return said.status === 410 && /already shared/.test(said.error ?? '') ? { status: 200 } : said
 }
 
 /** Shows those looking on what Claude has drawn so far. False when the server cannot, so that it is not asked again. */
