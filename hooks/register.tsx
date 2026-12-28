@@ -259,7 +259,7 @@ async function watch($: EngineInterface, surface: string) {
   const isOn = () => isLineShown && !turn && !waiting && !isStarting && (surface !== 'desktop' || isUp)
   let quiet = 0
   const look = async () => {
-    if (isLineShown && isStarting) return void $.clock.after(config.askMs, () => void look()) // they pressed Get In Line: what is on show stays as it is until there is something else to show
+    if (isLineShown && isStarting) return void $.clock.after(config.drawingMs, () => void look()) // they pressed Get In Line: what is on show stays as it is until there is something else to show
     if (!isOn()) { // the next time the line is drawn, this starts again
       isWatching = false
       if (live) $.ui.invalidate('ui.render') // the bar may still say that someone is drawing
