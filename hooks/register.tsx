@@ -863,6 +863,17 @@ function open($: EngineInterface, mine: Turn, ms: number) {
   $.ui.invalidate('ui.render')
 }
 
+/** Leaves whatever is going on, and then takes the game off this computer. */
+async function uninstall($: EngineInterface) {
+  if (turn) giveUp($)
+  if (waiting) leaveLine($)
+  await $.ui.close({ id: PANE }).catch(() => {}) // so that nothing writes while it goes
+  await update($, isPlaying, () => false, { lasts: 'transcript' })
+  finished = undefined
+  await enter($, EVERYONE)
+  return { text: await uninstallGame($) }
+}
+
 export const register: Register = on => {
   let cell: Cell = config.fallbackCell
   const measured: { width?: number; height?: number } = {}
@@ -881,8 +892,7 @@ export const register: Register = on => {
     await noticeUpdate($).catch(() => {})
     if (await read($, isPlaying)) await playedVersion($).catch(() => {})
     $.ui.invalidate('ui.render')
-    await $.command.register({ name: 'conga', description: 'Play Claude Conga', immediate: true })
-    await $.command.register({ name: 'conga-uninstall', description: 'Remove Claude Conga and everything it keeps on this computer' })
+    await $.command.register({ name: 'conga', description: 'Play Claude Conga', argumentHint: config.command.hint, immediate: true })
     if (await server($)) await enter($, room)
     if (await isWorkingCopy($)) {
       await $.command.register({ name: 'conga-bench', description: 'Time four Claude Conga drawings (uses your plan)' })
@@ -894,33 +904,34 @@ export const register: Register = on => {
     return next(e)
   })
 
-  on('command.run', { command: 'conga-uninstall' }, async $ => {
-    if (turn) giveUp($)
-    if (waiting) leaveLine($)
-    await $.ui.close({ id: PANE }).catch(() => {}) // so that nothing writes while it goes
-    await update($, isPlaying, () => false, { lasts: 'transcript' })
-    finished = undefined
-    await enter($, EVERYONE)
-    return { text: await uninstallGame($) }
+  // Rows under the app's own as /conga is typed: whole commands for its name, then the word alone after it.
+  on('prompt.autocomplete', async ($, e, next) => {
+    const { suggestions } = await next(e), before = e.text.slice(0, e.start), token = e.token.toLowerCase()
+    const isName = !before && token.length > 2 && '/conga'.startsWith(token)
+    if (isGone || !(isName || /^\/conga\s+$/i.test(before)) || !(await server($))) return { suggestions }
+    const rows = Object.entries(config.command.words).filter(([word]) => isName || (word.startsWith(token) && word !== token))
+    return { suggestions: [...suggestions, ...rows.map(([word, description]) => ({ text: isName ? `/conga ${word}` : word, description }))] }
   })
 
   on('command.run', { command: 'conga' }, async ($, e) => {
     if (isGone) return { text: 'Claude Conga is uninstalled. Start a new session, and install it again to play.' }
     void playedVersion($).catch(() => {})
-    const words = e.args?.trim() ?? ''
+    const words = e.args?.trim().toLowerCase() ?? ''
+    if (/^uninstall\b/.test(words)) return words === 'uninstall yes' ? uninstall($) : { text: config.command.uninstall }
     let said: string | undefined
     if (await server($)) {
-      let to = words ? roomFrom(words) : waiting || turn ? room : EVERYONE
-      if (/^new$/i.test(words)) {
+      const isNew = words === 'new'
+      let to = !words ? room : words === 'main' ? EVERYONE : roomFrom(words)
+      if (!to && !isNew) return { text: config.command.help }
+      if (to !== room && turn) return { text: `Finish or end your turn in ${room === EVERYONE ? 'the main line' : `line ${numberOf(room)}`} first.` }
+      if (isNew) {
         const made = await call($, 'POST', '/rooms', undefined, '')
         if (!made.room) return { text: made.error ?? 'No new line could be made.' }
-        to = made.room
-        said = `New conga line created at /conga ${numberOf(to!)}.`
+        to = made.room as string
+        said = `New conga line created at /conga ${numberOf(to)}.`
       }
-      if (!to) return { text: 'Use /conga for the line everyone is in, /conga 5412 for a line with a number, or /conga new for a line of your own.' }
-      if (to !== room && turn) return { text: `Finish or end your turn in ${room === EVERYONE ? 'the main line' : `line ${numberOf(room)}`} first.` }
       if (to !== room) leaveLine($)
-      await enter($, to)
+      await enter($, to!)
     }
     const trouble = await openGame($) ?? said
     // Nothing to say when it worked: the pane is there to see.

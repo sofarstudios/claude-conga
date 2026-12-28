@@ -16,11 +16,11 @@ claude plugin install conga --marketplace sofarstudios/claude-conga
 
 Then start a new session and type `/conga`. When a newer version is out, the game's own button says **Update**.
 
-To remove it with everything it keeps on your computer, type `/conga-uninstall`. Claude Code's own uninstall leaves your name and key behind.
+To remove it with everything it keeps on your computer, type `/conga uninstall`; it asks first. Claude Code's own uninstall leaves your name and key behind.
 
 ## Play
 
-Type `/conga`, keep the name you are dealt or type your own, and press Get In Line. Other players see the name while you draw. One person draws at a time; when it is your turn, press Start within a minute. While you wait you can press Start your own line, where you are first and the page is blank; `/conga new` makes one too. There, Invite Friends gives you a link to send; friends can also type its number, as in `/conga 5412`. Describe what comes next in the chat box. Keep changing it, or press Share. You have three minutes, and the clock keeps running while Claude draws. A drawing under way when time runs out is finished and shared. Each drawing uses your own Claude plan.
+Type `/conga`, keep the name you are dealt or type your own, and press Get In Line. Other players see the name while you draw. One person draws at a time; when it is your turn, press Start within a minute. While you wait you can press Start your own line, where you are first and the page is blank; `/conga new` makes one too. There, Invite Friends gives you a link to send; friends can also type its number, as in `/conga 5412`, and `/conga main` goes back to the main line. Describe what comes next in the chat box. Keep changing it, or press Share. You have three minutes, and the clock keeps running while Claude draws. A drawing under way when time runs out is finished and shared. Each drawing uses your own Claude plan.
 
 To say something to Claude during a turn, start with "Claude".
 
@@ -35,7 +35,7 @@ Three things to try when it is your turn:
 **Programs.** The game starts only these, and nothing a server sends is ever run:
 
 - Google Chrome (or Chromium, Edge or Brave), hidden and with no network, for a few seconds to turn a sketch into a picture. It opens one page, `picture/page.html`, in a profile of its own that is deleted afterwards.
-- Claude Code's own `claude plugin` commands: `marketplace update`, `update` and `list` when you press Update, and `uninstall` and `marketplace remove` when you type `/conga-uninstall`.
+- Claude Code's own `claude plugin` commands: `marketplace update`, `update` and `list` when you press Update, and `uninstall` and `marketplace remove` when you type `/conga uninstall`.
 - `ps`, for those two only, and only if Claude Code does not say where its own program is.
 
 **Network.** One server, `https://playconga.com`, to take turns, share drawings and learn of a newer version. It gets the shapes of your drawing and your random key, never your prompts, chat, images or files. It also gets the name you play under, for others to see while you draw.
