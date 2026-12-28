@@ -5,7 +5,7 @@
 const GIVEN=/*GIVEN*/null
 const {SKETCH,STYLE,HEX,PAPER}=GIVEN
 const W=1920,H=1080,TAU=Math.PI*2
-let seed=[...JSON.stringify(SKETCH)].reduce((h,ch)=>(h*31+ch.charCodeAt(0))%2147483646,7)+1;const R=()=>(seed=seed*16807%2147483647)/2147483647
+const first=[...JSON.stringify(SKETCH)].reduce((h,ch)=>(h*31+ch.charCodeAt(0))%2147483646,7)+1;let seed=first;const R=()=>(seed=seed*16807%2147483647)/2147483647
 const tab=Array.from({length:4096},R),noise=t=>{const i=Math.floor(t),f=t-i,s=f*f*(3-2*f);return tab[i&4095]*(1-s)+tab[(i+1)&4095]*s}
 const lum=h=>{const v=[1,3,5].map(i=>parseInt(h.slice(i,i+2),16)/255);return .3*v[0]+.59*v[1]+.11*v[2]}
 // ---------- read the shorthand
@@ -25,9 +25,17 @@ for(const it of SKETCH){try{const col=it.colour,tex=it.texture
   if(it.kind==='line'){items.push({kind:'line',col,mid,width:it.width});continue}
   const n=normals(mid),ws=mid.map((_,i)=>it.width+(it.end-it.width)*i/(mid.length-1)),L=mid.map((p,i)=>[p[0]+n[i][0]*ws[i]/2,p[1]+n[i][1]*ws[i]/2]),Q=mid.map((p,i)=>[p[0]-n[i][0]*ws[i]/2,p[1]-n[i][1]*ws[i]/2])
   items.push({kind:'limb',col,tex,mid,n,ws,width:Math.max(it.width,it.end),L,Q,pts:[...L,...Q.slice().reverse()]})}}catch{}}
-for(const o of items)if(o.pts){const xs=o.pts.map(p=>p[0]),ys=o.pts.map(p=>p[1]);o.b=[Math.min(...xs),Math.min(...ys),Math.max(...xs),Math.max(...ys)];o.cx=(o.b[0]+o.b[2])/2;o.cy=(o.b[1]+o.b[3])/2;o.rx=Math.max(1,(o.b[2]-o.b[0])/2);o.ry=Math.max(1,(o.b[3]-o.b[1])/2)}
-// how dark a round thing is at a point, lit from the upper left
-const shade=(o,x,y)=>{const u=(x-o.cx)/o.rx,v=(y-o.cy)/o.ry;return .62*u+.62*v}
+const box=o=>{const p=o.pts??o.mid,xs=p.map(q=>q[0]),ys=p.map(q=>q[1]);o.b=[Math.min(...xs),Math.min(...ys),Math.max(...xs),Math.max(...ys)];o.cx=(o.b[0]+o.b[2])/2;o.cy=(o.b[1]+o.b[3])/2;o.rx=Math.max(1,(o.b[2]-o.b[0])/2);o.ry=Math.max(1,(o.b[3]-o.b[1])/2)}
+// Each has its own luck, so that it comes out the same whatever else is drawn.
+items.forEach((o,i)=>{box(o);o.seed=(first+i*7919)%2147483646+1})
+/** What the styles draw: all of it, unless a job leaves some out. */
+let shown=items
+/** How far a fold reaches into the canvas, at its top and at its bottom. */
+let FOLD=110
+// how dark a round thing is at a point, lit from the upper left. One that runs off the bottom has no underside here, so only its right is dark
+const shade=(o,x,y)=>{const u=(x-o.cx)/o.rx,v=(y-o.cy)/o.ry;return o.b[3]>=H-2?.95*u:.62*u+.62*v}
+// 0 at the folds, 1 away from them: hatching stays out of a fold, where the next piece would hatch it again
+const calm=y=>Math.max(0,Math.min(1,(Math.min(y,H-y)-FOLD)/90))
 // ---------- tools
 const c=document.getElementById('c').getContext('2d')
 const trace=(g,p)=>{g.beginPath();p.forEach((q,i)=>i?g.lineTo(...q):g.moveTo(...q))}
@@ -62,26 +70,27 @@ function paper(g,base,amount,specks){g.globalCompositeOperation='multiply';const
   for(let i=0;i<W*H;i++){const px=i%W,py=i/W|0,f=(soft(px/5,py/5)*.3+soft(px/38+90,py/38)*.35+tab[((px>>1)*131+(py>>1)*977+((px>>1)*(py>>1)%61)*17)&4095]*.4-.45)*amount,v=255-Math.round(Math.max(0,f*255)/5)*5-(R()<specks?60:0);d.data[i*4]=v;d.data[i*4+1]=v-1;d.data[i*4+2]=v-4;d.data[i*4+3]=255}
   x.putImageData(d,0,0);g.drawImage(im,0,0);g.globalCompositeOperation='source-over'}
 // ---------- 0. plain colours, for measuring what crosses the fold and for showing Claude
-function flat(){c.fillStyle=PAPER;c.fillRect(0,0,W,H);for(const o of items)if(o.pts)fill(c,o.pts,HEX[o.col])}
+function flat(){c.fillStyle=PAPER;c.fillRect(0,0,W,H);for(const o of shown)if(o.pts)fill(c,o.pts,HEX[o.col])}
 // ---------- 1. scratchy pen with loose washes
 function pen(){const INK='#1d1a1c';c.fillStyle=PAPER;c.fillRect(0,0,W,H)
   const wash={...HEX,yellow:'#edb94a',tan:'#d9a06c',green:'#7d9a5a',red:'#cf5a45',brown:'#94643f',dark:'#3a3f4c',orange:'#e08a4a',purple:'#8f6fa6',blue:'#5b86b5'}
-  for(const o of items){
+  for(const o of shown){seed=o.seed
     if(!o.pts){nib(c,o.mid,o.width*(o.col==='silver'?.45:.75),{shake:1.6,colour:o.col==='white'?'#fff8e8':o.width>=12?wash[o.col]:INK});continue}
     fill(c,o.pts,PAPER)
     // the wash misses the line a little and pools at its edge
     clipTo(c,o.pts.map(p=>[p[0]+1,p[1]+1]),()=>{c.save();c.translate(-6,-5);fill(c,o.pts,wash[o.col]+(o.col==='white'?'':'c8'));c.globalAlpha=.32;c.strokeStyle=wash[o.col];c.lineWidth=12;trace(c,o.pts);c.closePath();c.stroke();c.restore()})
     if(o.tex)clipTo(c,o.pts,()=>texture(o,p=>nib(c,p,3,{shake:2.2,taper:o.tex==='fur'?.4:0,colour:INK+'c0'}),(x,y,r)=>spot(c,x,y,r,INK+'c0')))
     const small=Math.min(o.rx,o.ry)<34
-    if(o.kind==='limb'){for(let i=2;i<o.mid.length-1;i+=small?3:2){const len=o.ws[i]*(.2+.4*noise(i*.23+o.width)),a=o.Q[i],n=o.n[i],down=n[1]*.7+n[0]*.5<0?1:-1,e=down>0?o.Q[i]:o.L[i];nib(c,sample(`M${e[0]} ${e[1]}l${n[0]*len*down+R()*6} ${n[1]*len*down+R()*8}`,4),2,{shake:.8,taper:.5})}}
-    else if(!small)clipTo(c,o.pts,()=>{const runs=(ang,gap,th,w)=>{const u=[Math.cos(ang),Math.sin(ang)],v=[-u[1],u[0]],L=Math.hypot(o.rx,o.ry);for(let k=-L;k<L;k+=gap){let run=[];const end=()=>{if(run.length>3)nib(c,run,w,{shake:1.3,taper:.35});run=[]};for(let t=-L;t<L;t+=6){const x=o.cx+u[0]*t+v[0]*k,y=o.cy+u[1]*t+v[1]*k;shade(o,x,y)+(noise(k*.7+t*.02+50)-.5)*.35>th?run.push([x,y]):end()}end()}};runs(-.85,9,.33,2.3);runs(-.25,10,.66,2)})
+    if(o.kind==='limb'){for(let i=2;i<o.mid.length-1;i+=small?3:2){const len=o.ws[i]*(.2+.4*noise(i*.23+o.width)),n=o.n[i],down=n[1]*.7+n[0]*.5<0?1:-1,e=down>0?o.Q[i]:o.L[i];if(calm(e[1])>R())nib(c,sample(`M${e[0]} ${e[1]}l${n[0]*len*down+R()*6} ${n[1]*len*down+R()*8}`,4),2,{shake:.8,taper:.5})}}
+    else if(!small)clipTo(c,o.pts,()=>{const runs=(ang,gap,th,w)=>{const u=[Math.cos(ang),Math.sin(ang)],v=[-u[1],u[0]],L=Math.hypot(o.rx,o.ry);for(let k=-L;k<L;k+=gap){let run=[];const end=()=>{if(run.length>3)nib(c,run,w,{shake:1.3,taper:.35});run=[]};for(let t=-L;t<L;t+=6){const x=o.cx+u[0]*t+v[0]*k,y=o.cy+u[1]*t+v[1]*k;shade(o,x,y)+(noise(k*.7+t*.02+50)-.5)*.35>th+(1-calm(y))*1.2?run.push([x,y]):end()}end()}};runs(-.85,9,.33,2.3);runs(-.25,10,.66,2)})
     nib(c,o.pts,small?4:5.5,{shake:2.2,heavy:.7,taper:0,colour:INK});if(!small)nib(c,o.pts,1.8,{shake:4.5,taper:0,colour:INK})}
+  seed=first
   for(let i=0;i<70;i++){c.fillStyle=INK;c.beginPath();c.arc(R()*W,R()*H,R()*R()*3.4,0,TAU);c.fill()}
   paper(c,0,.16,.002)}
 // ---------- 2. engraving: tone made only of lines that swell
 function engraving(){const INK='#1a1512';c.fillStyle=PAPER;c.fillRect(0,0,W,H)
   const swell=(p,dark)=>{const k=R()*4000;c.strokeStyle=INK;c.lineCap='butt';for(let i=1;i<p.length;i++){const t=dark(p[i][0],p[i][1],i)+(noise(k+i*.2)-.5)*.06;if(t<.05)continue;c.lineWidth=Math.min(6.6,.7+6.2*t);c.beginPath();c.moveTo(...p[i-1]);c.lineTo(p[i][0]+.3,p[i][1]);c.stroke()}}
-  for(const o of items){
+  for(const o of shown){seed=o.seed
     if(!o.pts){const ink=o.col==='white'?PAPER:INK;nib(c,o.mid,o.width*(o.col==='silver'?.4:.8),{shake:.3,vary:.5,taper:.4,colour:ink});continue}
     fill(c,o.pts,PAPER);const base=Math.pow(1-lum(HEX[o.col]),1.35)*1.05,depth=o.col==='white'||Math.min(o.rx,o.ry)<34?.2:.42
     if(o.kind==='limb'){for(let i=1;i<o.mid.length;i+=1){const p=[],n=o.n[i],h=o.ws[i]/2,tx=n[1],ty=-n[0];if(i%2&&o.width>30||o.width<=30){for(let s=-1;s<=1.01;s+=.1){const bow=(1-s*s)*h*.34;p.push([o.mid[i][0]+n[0]*h*s+tx*bow,o.mid[i][1]+n[1]*h*s+ty*bow])}const lit=n[0]*.6+n[1]*.75;swell(p,(x,y,j)=>{const s=-1+j*.1;return Math.max(0,base*.75+s*lit*.55+Math.abs(s)**4*.25-.08)})}}}
@@ -94,7 +103,7 @@ function engraving(){const INK='#1a1512';c.fillStyle=PAPER;c.fillRect(0,0,W,H)
 function print(){const A='#ff5a3c',B='#12499b',ink={orange:[.8,0],purple:[.5,.45],blue:[0,.78],yellow:[.42,0],brown:[.85,.55],tan:[.55,.06],green:[.1,.62],dark:[.35,1],white:[0,0],red:[1,.12],pink:[.62,0],cream:[.14,0],silver:[0,.3]}
   const make=()=>{const k=document.createElement('canvas');k.width=W;k.height=H;const g=k.getContext('2d',{willReadFrequently:true});g.fillStyle='#fff';g.fillRect(0,0,W,H);return g},pa=make(),pb=make(),line=make();line.clearRect(0,0,W,H)
   const grey=t=>{const v=Math.round(255*(1-Math.max(0,Math.min(1,t))));return`rgb(${v},${v},${v})`}
-  for(const o of items){const[a,b]=ink[o.col]
+  for(const o of shown){seed=o.seed;const[a,b]=ink[o.col]
     if(!o.pts){if(o.col==='white'){for(const g of[pa,pb])nib(g,o.mid,o.width,{shake:.4,colour:'#fff'});line.globalCompositeOperation='destination-out';nib(line,o.mid,o.width,{shake:.4});line.globalCompositeOperation='source-over'}else nib(line,o.mid,o.width*.8,{shake:.6,colour:'#000'});continue}
     line.globalCompositeOperation='destination-out';fill(line,o.pts,'#000');line.globalCompositeOperation='source-over'
     for(const[g,t,s]of[[pa,a,.25],[pb,b,.42]]){const G=g.createLinearGradient(o.b[0],o.b[1],o.b[2],o.b[3]);G.addColorStop(0,grey(t-.12*(t>0)));G.addColorStop(.5,grey(t));G.addColorStop(1,grey(t+s*(o.col==='white'?.4:1)));fill(g,o.pts,G)}
@@ -104,14 +113,14 @@ function print(){const A='#ff5a3c',B='#12499b',ink={orange:[.8,0],purple:[.5,.45
   const press=(g,col,dx,dy)=>{g.globalCompositeOperation='source-in';g.fillStyle=col;g.fillRect(0,0,W,H);g.globalCompositeOperation='destination-out';for(let i=0;i<26000;i++){g.globalAlpha=.25+R()*.6;const s=.6+R()*1.7;g.fillRect(R()*W,R()*H,s,s)}g.globalAlpha=1;c.drawImage(g.canvas,dx,dy)}
   c.fillStyle=PAPER;c.fillRect(0,0,W,H);c.globalCompositeOperation='multiply'
   const one=plate(pa,.26,10),two=plate(pb,1.31,10);two.drawImage(line.canvas,0,0);press(one,A,7,5);press(two,B,0,0);c.globalCompositeOperation='source-over';paper(c,0,.12,.001)}
-({flat,pen,engraving,print})[STYLE]()
+const inkIn=what=>{shown=what;seed=first;({flat,pen,engraving,print})[STYLE]()}
 </script>
 <script>
 // ---------- pictures as rows of red, green and blue
 const pixels=(g,w=W,h=H)=>{const d=g.getImageData(0,0,w,h).data,rgb=new Uint8Array(w*h*3);for(let i=0,o=0;i<d.length;i+=4){rgb[o++]=d[i];rgb[o++]=d[i+1];rgb[o++]=d[i+2]}return{w,h,rgb}}
 const sheet=(w=W,h=H)=>{const k=document.createElement('canvas');k.width=w;k.height=h;const g=k.getContext('2d',{willReadFrequently:true});g.fillStyle=PAPER;g.fillRect(0,0,w,h);return g}
 // Asked for before the page has loaded, so that Chrome waits for them.
-const given=Object.fromEntries(['above','strip','piece','lastTile','picture'].filter(k=>GIVEN[k]).map(k=>{const i=new Image();i.src='data:image/png;base64,'+GIVEN[k];return[k,i]}))
+const given=Object.fromEntries(['above','strip','plain','piece','lastTile','picture'].filter(k=>GIVEN[k]).map(k=>{const i=new Image();i.src='data:image/png;base64,'+GIVEN[k];return[k,i]}))
 const load=k=>{const i=given[k],g=sheet(i.naturalWidth,i.naturalHeight);g.drawImage(i,0,0);return pixels(g,i.naturalWidth,i.naturalHeight)}
 const crop=({w,rgb},y,h)=>({w,h,rgb:rgb.subarray(y*w*3,(y+h)*w*3)})
 // Area average, so thin lines survive the smaller size.
@@ -156,7 +165,7 @@ async function png({w,h,rgb},colours=128){
   return{base64:btoa(s)}}
 const both=async(name,img,colours)=>({[`${name}-full.png`]:await png(img,colours),[`${name}-small.png`]:await png(shrink(img,GIVEN.small),colours)})
 // ---------- what crosses the fold, read off a sketch in flat colours, where the paper is known exactly
-const unhex=s=>[1,3,5].map(i=>parseInt(s.slice(i,i+2),16)),apart=(a,b)=>Math.max(...a.map((v,k)=>Math.abs(v-b[k]))),far=(a,b)=>apart(unhex(a),unhex(b))
+const unhex=s=>[1,3,5].map(i=>parseInt(s.slice(i,i+2),16)),apart=(a,b)=>Math.max(Math.abs(a[0]-b[0]),Math.abs(a[1]-b[1]),Math.abs(a[2]-b[2])),far=(a,b)=>apart(unhex(a),unhex(b))
 const nameOf=col=>Object.keys(HEX).reduce((a,b)=>far(HEX[b],col)<far(HEX[a],col)?b:a)
 /** One row of pixels as runs of colour: where each shape crosses it, to the pixel. */
 function runs(img,y){
@@ -195,21 +204,44 @@ function handoffs(img){
 function inWords(p,tall){
   const mid=Math.round((p.from+p.to)/2),name=nameOf(p.colour)
   if(p.top)return`a ${name} BLOCK, ${p.to-p.from}px wide: left side M${p.top[0]} 0L${p.from} ${tall}, right side M${p.top[1]} 0L${p.to} ${tall}`
-    +(p.inside.length?`; inside it ${p.inside.map(q=>`${nameOf(q.colour)} from x ${q.from} to ${q.to}`).join(', ')}`:'')
+    +'; close it by y=500'+(p.inside.length?`; inside it ${p.inside.map(q=>`${nameOf(q.colour)} from x ${q.from} to ${q.to}`).join(', ')}`:'')
   if(p.lean===null)return`${name}, ${p.to-p.from}px across, passes through ${mid} ${tall}; take its direction from the strip`
   return`${name}, ${Math.round((p.to-p.from)/Math.hypot(1,p.lean))}px wide, starts M${Math.round(mid-p.lean*tall)} 0L${mid} ${tall}`}
-// ---------- the jobs: each answers with the files to keep. By now the sketch is inked on the canvas.
+/** Finds what is new in the strip, beside what carries on from above, and keeps it off the fold itself, where the drawing above would cut it. */
+function newInStrip(plain){
+  const g=sheet(W,plain.h),found=[]
+  for(const o of items){
+    if(o.b[1]>=plain.h)continue
+    if(o.pts){ // it carries on if it reaches the fold and is mostly where the strip has that colour already
+      g.fillStyle='#fff';g.fillRect(0,0,W,plain.h);fill(g,o.pts,'#000')
+      const d=g.getImageData(0,0,W,plain.h).data,col=unhex(HEX[o.col]);let all=0,same=0
+      for(let i=0;i<W*plain.h;i++)if(d[i*4]<128){all++;if(apart(col,plain.rgb.subarray(i*3,i*3+3))<=10)same++}
+      if(o.b[1]<=6&&same>all*.5)continue}
+    const top=o.b[1],low=plain.h,least=10
+    if(top<least){for(const p of new Set([...(o.pts??[]),...(o.mid??[])]))if(p[1]<low)p[1]=least+(p[1]-top)*(low-least)/(low-top);box(o)}
+    found.push(o)}
+  return found}
+// ---------- the jobs: each answers with the files to keep
 const jobs={
   /** A new turn: the bottom of the piece above, as it looks and in flat colours, and a bare canvas that begins with it. */
   async start({stripHeight:tall}){
+    FOLD=tall;if(!given.above)inkIn(items)
     const strip=crop(given.above?load('above'):pixels(c),H-tall,tall),bare=pixels(sheet())
     flat();const plain=crop(pixels(c),H-tall,tall);bare.rgb.set(strip.rgb)
     return{'strip.png':await png(strip),'strip-plain.png':await png(plain),...await both('v0',bare),'edges.txt':handoffs(plain).map((p,i)=>`${i+1}. ${inWords(p,tall)}`).join('\n')}},
-  /** A version: the inked sketch, faded in from the strip. */
+  /** A version: what carries on from the strip is faded in from it, and what is new there lies whole on top. */
   async draw({name}){
-    const art=pixels(c),strip=load('strip')
+    const strip=load('strip');FOLD=strip.h
+    const added=newInStrip(load('plain'));inkIn(items)
+    const art=pixels(c)
     if(art.rgb.every((v,i)=>v===art.rgb[i%3]))throw new Error('The page drew nothing.')
-    for(let y=0;y<strip.h;y++){const t=(y+.5)/strip.h,a=t*t*(3-2*t);for(let i=y*W*3;i<(y+1)*W*3;i++)art.rgb[i]=Math.round(strip.rgb[i]*(1-a)+art.rgb[i]*a)}
+    let under=art,over
+    if(added.length){
+      inkIn(items.filter(o=>!added.includes(o)));under=pixels(c,W,strip.h)
+      const g=sheet(W,strip.h);g.fillStyle='#000';g.fillRect(0,0,W,strip.h);g.lineJoin=g.lineCap='round';g.strokeStyle='#fff'
+      for(const o of added){if(o.pts)fill(g,o.pts,'#fff');g.lineWidth=o.pts?8:o.width+1;trace(g,o.pts??o.mid);if(o.pts)g.closePath();g.stroke()}
+      over=pixels(g,W,strip.h).rgb}
+    for(let y=0;y<strip.h;y++){const t=(y+.5)/strip.h,a=t*t*(3-2*t);for(let i=y*W*3;i<(y+1)*W*3;i++){const m=over?over[i]/255:0;art.rgb[i]=Math.round((strip.rgb[i]*(1-a)+under.rgb[i]*a)*(1-m)+art.rgb[i]*m)}}
     return both(name,art)},
   /** A piece laid on the end of the line, `top` down from its start, over the strip it already fades out of. Only the tiles it touches are cut again. */
   async join({top}){

@@ -7,15 +7,19 @@ const pane = (placement: 'dock' | 'full', bodyColumns: number) => ({
   props: { title: 'Claude Conga', isFocused: false, bodyColumns, placement, scroll: { offset: 0, bodyRows: 40 }, view: {} },
 }) as const
 
+/** The mark on a turn made ready ahead, kept from one test to the next when a world is told to. */
+let ready = ''
 const three = [1, 2, 3].flatMap(i => [`000${i}-full.png`, `000${i}-small.png`])
 const files = (on: any, bytes: number, opened: any[], names = three, isInstalled = false, seen: { jobs: any[]; read: string[]; wrote: string[] }) => {
   on('fs.list', (_: any, e: any) => { if (isInstalled && e.path.endsWith('/data/turns')) throw new Error('no such folder'); return listed })
   const listed = ({ value: names.map(name => ({ name, kind: 'file', size: bytes, isLink: false, mtimeMs: 0 })) })
   on('fs.exists', (_: any, e: any) => ({ value: !e.path.endsWith('line.json') }))
-  for (const change of ['fs.copy', 'fs.rename', 'fs.remove']) on(change, () => ({ value: undefined }))
-  on('fs.read', (_: any, e: any) => (seen.read.push(e.path), { value: e.path.endsWith('page.html') ? '/*GIVEN*/null' : e.as !== 'bytes' ? 'limb red 9 M0 0L9 9' : { base64: 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==' } }))
+  for (const change of ['fs.copy', 'fs.rename', 'fs.remove']) on(change, (_: any, e: any) => { if (change === 'fs.remove' && e.path.endsWith('/ready')) ready = ''; return { value: undefined } })
+  on('fs.stat', () => ({ value: { kind: 'file', size: 1, mtimeMs: 0, isLink: false } }))
+  on('fs.read', (_: any, e: any) => (seen.read.push(e.path), { value: e.path.endsWith('/ready') ? ready : e.path.endsWith('page.html') ? '/*GIVEN*/null' : e.as !== 'bytes' ? 'limb red 9 M0 0L9 9' : { base64: 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==' } }))
   on('fs.write', (_: any, e: any) => {
     seen.wrote.push(e.path)
+    if (e.path.endsWith('/ready')) ready = e.data ?? e.text ?? e.content
     if (e.path.endsWith('/page.html')) seen.jobs.push(JSON.parse(e.data ?? e.text ?? e.content))
     return { value: undefined }
   })
@@ -27,12 +31,12 @@ const settle = async () => { for (let i = 0; i < 300; i++) await Promise.resolve
 test('the panel opens on just a Start button, and the first piece carries on from the starter', async ($, on) => {
   const { asked, jobs, read } = world(on, [], [])
   const ui = await $.ui.mount(pane('dock', 90))
-  expect((await ui.findAll({ type: 'Image' })).map((i: any) => i.props.alt)).toEqual([])
+  expect((await ui.findAll({ type: 'Image' })).map((i: any) => i.props.alt)).toEqual(['Claude Conga'])
   expect((await ui.findAll({ type: 'Button' })).map((b: any) => b.props.label)).toEqual(['Get In Line'])
   await ui.press({ key: 'start' })
   expect(jobs[0].job).toBe('start')
   expect(read.some(f => f.endsWith('/starter/first.txt'))).toBe(true)
-  expect(await say($, 'a whale')).toMatch(/Version 1 is ready/)
+  expect(await say($, 'a whale')).toMatch(/Your drawing is ready/)
   expect(asked[0].promptMessages[0].content.filter((c: any) => c.type === 'image').length).toBe(1)
 })
 
@@ -80,12 +84,35 @@ test('the game bar keeps out of a session until /conga is typed, then stays, wit
   await ui.press({ key: 'start' })
   expect(await look()).toBe('Ready for you to start drawing, clock, Dev, Cancel turn')
   await bar.press({ key: 'cancel' })
-  expect(await look()).toBe(idle)
+  expect(await look()).toBe('🪩 Claude Conga, no clock, Get In Line') // as the panel says
   await ui.redraw(); await ui.press({ key: 'start' })
   await say($, 'a whale')
   expect(await look()).toBe('Keep going or share it., clock, Dev, Share, Cancel turn')
   await bar.press({ key: 'submit' })
   expect(await look()).toBe(idle)
+})
+
+test('a turn is made ready while the start screen shows', async ($, on) => {
+  const { timers, jobs } = world(on, [])
+  await $.ui.mount(pane('dock', 90))
+  timers.filter(t => t.ms === 500).at(-1)!.go(); for (let i = 0; i < 20 && !ready; i++) await settle()
+  expect([jobs.length, ready !== '']).toEqual([1, true])
+})
+
+test('a session that woke up uses the turn made ready before, and Start on the start screen gets in line', async ($, on) => {
+  const { jobs, opened, timers } = world(on, [], undefined, false, true)
+  on('ui.close', () => ({ value: undefined }))
+  await $.command.run({ command: 'conga', args: '' } as any)
+  const bar = await $.ui.mount(band), ui = await $.ui.mount(pane('dock', 90))
+  const label = async () => { await settle(); await bar.redraw(); return (await bar.find({ key: 'open' }))!.props.label }
+  await ui.post({ isStill: false }, { in: 'pulse' })
+  expect(await label()).toBe('Get In Line')
+  timers.filter(t => t.ms === 1600).at(-1)!.go() // the panel was hidden, so nothing more is heard from it
+  expect(await label()).toBe('Start')
+  await ui.post({ isStill: false }, { in: 'pulse' })
+  await bar.press({ key: 'open' }); await settle(); await bar.redraw(); await ui.redraw()
+  expect(await bar.find({ key: 'cancel' })).toBeDefined()
+  expect([jobs.length, opened.length, ready]).toEqual([0, 2, ''])
 })
 
 test('when time runs out the latest version is submitted, or the turn is a pass', async ($, on) => {
@@ -117,7 +144,8 @@ const typed = (text: string, more = {}) => ({ text, wait: false, origin: { kind:
 const PAGE = '# a plan\nlimb red 40 M100 0L200 300\nshape blue spots M200 200L400 200L300 500Z\noval tan 300 300 80 60\n'
 
 /** Stands in for the disk, Claude and Chrome. */
-const world = (on: any, answers: { text?: string; error?: string }[], names?: string[], isInstalled = false) => {
+const world = (on: any, answers: { text?: string; error?: string }[], names?: string[], isInstalled = false, isKept = false) => {
+  if (!isKept) ready = ''
   const asked: any[] = [], opened: any[] = [], toClaude: string[] = [], timers: { ms: number; go: () => void }[] = [], seen = { jobs: [] as any[], read: [] as string[], wrote: [] as string[] }
   files(on, 20_000, opened, names, isInstalled, seen)
   on('clock.now', () => ({ value: 1000 }))
@@ -154,13 +182,13 @@ test('during a turn the game answers in the chat and Claude is not asked', async
   expect(await say($, 'hello')).toBe('I am Claude')
   const ui = await $.ui.mount(pane('dock', 90))
   await ui.press({ key: 'start' })
-  expect(await say($, 'a whale')).toMatch(/Version 1 is ready/)
+  expect(await say($, 'a whale')).toMatch(/Your drawing is ready/)
   expect(asked.length).toBe(1)
   expect(asked[0].prompt).toMatch(/a whale/)
   expect(toClaude.length).toBe(1)
   expect(await say($, 'Claude, is this working?')).toBe('I am Claude')
   expect(asked.length).toBe(1)
-  expect(await say($, 'bigger')).toMatch(/Version 2 is ready/)
+  expect(await say($, 'bigger')).toMatch(/Your drawing is ready/)
 })
 
 test('a failed version keeps the last good picture, and only the chat says why', async ($, on) => {
@@ -168,7 +196,7 @@ test('a failed version keeps the last good picture, and only the chat says why',
   const ui = await $.ui.mount(pane('dock', 90))
   await ui.press({ key: 'start' })
   await say($, 'a whale')
-  expect(await say($, 'bigger')).toMatch(/drew nothing. Version 1 is still there/)
+  expect(await say($, 'bigger')).toMatch(/drew nothing. Your last drawing is still there/)
   await ui.redraw()
   // The panel holds the picture alone; the words are in the chat.
   expect(await ui.find({ type: 'Image' })).toBeDefined()

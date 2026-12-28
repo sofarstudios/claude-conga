@@ -1,9 +1,9 @@
-// Turns the start screen's words into outlines, so that nobody needs the font. Needs a Mac with Prompt installed.
+// Turns the start button's words into outlines, so that nobody needs the font. Needs a Mac with Prompt installed.
 // After changing the words here and in config.ts: swift scripts/lettering.swift > hooks/lettering.ts
 import CoreText
 import Foundation
 
-let words: [(String, String, Double)] = [("Claude Conga", "Prompt-BlackItalic", -14.0), ("Welcome to", "Prompt-SemiBoldItalic", 40.0), ("Get In Line", "Prompt-SemiBold", 30.0), ("Loading", "Prompt-SemiBold", 30.0)]
+let words: [(String, String, Double)] = [("Get In Line", "Prompt-SemiBold", 30.0), ("Loading", "Prompt-SemiBold", 30.0)]
 func n(_ v: CGFloat) -> String { String(Int(v.rounded())) }
 
 print("// Made by scripts/lettering.swift from Prompt (© 2015 Cadson Demak, SIL Open Font License 1.1). Capitals, 1000 to the em.")

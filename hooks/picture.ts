@@ -81,7 +81,7 @@ export function start($: EngineInterface, from: string | undefined, stripHeight:
 
 /** Inks a sketch and joins it to its strip, as version `version` of the turn. */
 export function ink($: EngineInterface, sketch: string, dir: string, version: number) {
-  return make($, dir, async () => inChrome($, { job: 'draw', name: `v${version}`, strip: await bytes($, `${dir}/strip.png`) }, sketch))
+  return make($, dir, async () => inChrome($, { job: 'draw', name: `v${version}`, strip: await bytes($, `${dir}/strip.png`), plain: await bytes($, `${dir}/strip-plain.png`) }, sketch))
 }
 
 /** Joins a finished version to the conga line: one tall picture kept as even 16:9 tiles, so they stack without gaps at any size. */
