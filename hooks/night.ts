@@ -1,5 +1,5 @@
 // The first minute, on the desktop: Play, the name, in line, your turn. The disco room is in layers, starter/room-*.svg, and each step has a place for every layer.
-// To go on is a ratchet, not a film: all of it moves on the press, fast, and stops dead. The maker's simulator shows the same moves.
+// All of it moves on the press, with no easing in, and comes to rest softly. The maker's simulator shows the same moves.
 import { config } from '../config'
 import { clubButton, rounded } from './club'
 
@@ -46,19 +46,19 @@ const moved = ({ x, y, k }: Place) => `translate(${n(x)}px,${n(y)}px) scale(${Ma
 /** A layer in a picture as big as the panel. Given `from`, it goes from there to its place as soon as it is shown. */
 export function layerSvg(source: string, to: Place, from: Place | undefined, width: number, height: number) {
   const [, w, h] = /viewBox="0 0 (\d+) (\d+)"/.exec(source) ?? []
-  const move = from ? `@keyframes go{from{transform:${moved(from)}}}.go{animation:go ${config.goMs}ms cubic-bezier(.12,.86,.24,1)}@media(prefers-reduced-motion:reduce){.go{animation:none}}` : ''
+  const move = from ? `@keyframes go{from{transform:${moved(from)}}}.go{animation:go ${config.goMs}ms cubic-bezier(.33,1,.68,1)}@media(prefers-reduced-motion:reduce){.go{animation:none}}` : ''
   return `<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}" viewBox="0 0 ${width} ${height}"><style>.go{transform:${moved(to)}}${move}</style><g class="go">${source.replace('<svg ', `<svg width="${w}" height="${h}" `)}</g></svg>`
 }
 
 /** The room out of focus. It comes as the room is left, stays behind the blurred drawing above, and goes when that does. One blur over another with a soft edge between has no seam, so nothing is ever joined up. */
-export function blurSvg(source: string, width: number, height: number, way: 'in' | 'still' | 'out', ms: number = config.goMs * 0.6) {
+export function blurSvg(source: string, width: number, height: number, way: 'in' | 'still' | 'out', ms: number = config.goMs * 0.7) {
   const move = way === 'still' ? '' : `<style>.o{animation:o ${Math.round(ms)}ms linear forwards}@keyframes o{from{opacity:${way === 'in' ? 0 : 1}}to{opacity:${way === 'in' ? 1 : 0}}}</style>`
   return `<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}" viewBox="0 0 ${width} ${height}">${move}<g class="o">${source.replace('<svg ', `<svg width="${width}" height="${height}" `)}</g></svg>`
 }
 
 /** Play as it goes: it only fades out, where it was. */
 export const goneButton = (text: string, width: number, height: number, pen: number) =>
-  clubButton(text, width, height, 'rest', config.startScreen.button, pen).replace('<style>', `<style>svg{animation:o ${Math.round(config.goMs * 0.6)}ms linear forwards}@keyframes o{to{opacity:0}}`)
+  clubButton(text, width, height, 'rest', config.startScreen.button, pen).replace('<style>', `<style>svg{animation:o ${config.deckMs}ms linear forwards}@keyframes o{to{opacity:0}}`)
 
 // ---------- the buttons over everything: a white line by a hand that is never quite still
 const LINE = '.f{visibility:hidden;animation:f .9s step-end infinite}.f1{animation-delay:-.6s}.f2{animation-delay:-.3s}@keyframes f{0%{visibility:visible}34%{visibility:hidden}}'
@@ -76,7 +76,6 @@ export function soundButton(isPlaying: boolean) {
     isPlaying ? `.a{opacity:.8;animation:a ${beat}ms linear infinite}@keyframes a{0%{opacity:.2}12%{opacity:1}55%{opacity:.75}to{opacity:.2}}` : '.a{opacity:.22}')
 }
 export const styleButton = (text: string, width: number, isBusy: boolean) => pill(width, 52, words(text, width, 52, isBusy ? '#ffffff80' : '#fff'))
-export const ownButton = (text: string, width: number) => pill(width, 40, words(text, width, 40))
 
 /** One of the DJ's pads: lit while its track plays. */
 export const padButton = (text: string, colour: string, isOn: boolean, width: number, height: number) =>

@@ -45,7 +45,6 @@ export const config = {
   nameRefused: 'That name is not available. Try another',
   nameLeast: 3,
   /** The button for those waiting in line. */
-  startOwn: 'Start Your Own Line',
   /** The game bar's button in any line but everyone's, and the two rows it puts in the chat. The link opens the website, which passes the number on. */
   invite: 'Invite Friends',
   invited: { tell: 'Tell your friends to type `/conga {number}` in Claude Code.', link: "Don't have Claude Conga? Share [this link]({link})." },
@@ -87,8 +86,10 @@ export const config = {
   gameBar: { ball: '🪩', idle: 'Claude Conga', updated: 'Claude Conga updated to {version}', start: 'Open', starting: 'Loading', drawing: 'Claude is drawing', someone: '{name} is drawing', nameless: 'Someone', drawn: 'Keep going or share it.', inking: 'Inking', sharing: 'Sharing', unshared: 'Your drawing is not shared yet', yours: 'Your turn, {name}!', leave: 'Leave Line', pass: 'Pass', dev: 'Dev mode' },
   full: { width: 1920, height: 1080 },
   small: { width: 800, height: 450 },
-  /** How long everything takes to move from one step of the start to the next: a ratchet, not a film. The simulator has the same. */
-  goMs: 420,
+  /** How long everything takes to move from one step of the start to the next. */
+  goMs: 950,
+  /** The small moves: the DJ's deck coming up, Play fading out. */
+  deckMs: 300,
   /** The first button of all, and what the bar says while it is there. */
   playButton: 'Play',
   playBar: 'Press Play to join the party',

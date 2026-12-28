@@ -1,4 +1,4 @@
-// Moves what is drawn under it from one height to another by growing or shrinking, on the press and to a dead stop, and says when it is there. See hooks/night.ts.
+// Moves what is drawn under it from one height to another by growing or shrinking, at once and coming to rest softly, and says when it is there. See hooks/night.ts.
 import type { ClientModule } from 'claude-code'
 const STEP = 16
 const Drop: ClientModule = (props, surface) => {
@@ -15,6 +15,6 @@ const Drop: ClientModule = (props, surface) => {
       surface.post({ isThere: true })
     })
   }
-  return <Box width={1} flexShrink={0} height={Math.round((to + (from - to) * (1 - part) ** 4) * 100) / 100} />
+  return <Box width={1} flexShrink={0} height={Math.round((to + (from - to) * (1 - part) ** 3) * 100) / 100} />
 }
 export default Drop
