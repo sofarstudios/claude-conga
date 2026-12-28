@@ -89,7 +89,7 @@ export function clubField(text: string, isHint: boolean, width: number, height: 
 
 /** The headline over the name field, in the game's handwriting, plain white. Set in whichever such font the player has, so there is room for a wide one. */
 export function clubHead(text: string, width: number, height: number) {
-  const size = Math.min(height * 0.8, width / (text.length * 0.6))
+  const size = Math.min(height * 0.62, width / (text.length * 0.6))
   return `<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}" viewBox="0 0 ${width} ${height}"><text x="${n(width / 2)}" y="${n(height / 2 + size * 0.2)}" text-anchor="middle" font-family="Bradley Hand, Segoe Print, Noteworthy, Comic Neue, cursive" font-weight="700" font-size="${n(size)}" fill="#fff" stroke="#fff" stroke-width="${n(size * 0.018)}">${text.replace(/&/g, '&amp;').replace(/</g, '&lt;')}</text></svg>`
 }
 

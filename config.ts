@@ -36,7 +36,7 @@ export const config = {
   /** In the empty field above it. A player gives a name once, before their first turn. Others see it while they draw, and the game bar says so. */
   nameField: 'Your Name',
   /** The headline over the name field, in handwriting. */
-  nameHead: 'Grab a name and get in line!',
+  nameHead: 'Your Name',
   /** In the bar for as long as the field is there. */
   nameSeen: 'Grab a name. Other players will see it',
   /** In the field after the server refused a name, in red; the bar has the longer words. */
