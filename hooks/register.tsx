@@ -944,6 +944,12 @@ function open($: EngineInterface, mine: Turn, ms: number) {
   $.ui.invalidate('ui.render')
 }
 
+/** What a command answers, with the ball and the game's name in front once, in place of the plugin's name that the app puts there. */
+const signed = (text: string) => {
+  const words = text.replace(/^conga: /, '')
+  return `${config.gameBar.ball} ${words.startsWith(config.gameBar.idle + ' ') ? '' : config.gameBar.idle + ': '}${words}`
+}
+
 /** Leaves whatever is going on, and then takes the game off this computer. */
 async function uninstall($: EngineInterface) {
   if (turn) giveUp($)
@@ -1077,6 +1083,12 @@ export const register: Register = on => {
     yield { kind: 'text', index: 0, text: answer }
     yield { kind: 'stop', stopReason: 'end_turn', usage: null }
     return { turnId: e.turnId, index: e.index, answer, toolUses: [], stopReason: 'end_turn', usage: null }
+  })
+
+  on('ui.render', { component: 'CommandOutput', props: { command: 'conga' } }, ($, e, next) => {
+    if (e.props.isErrored) return next(e)
+    const { Text } = $.ui.resolve(e)
+    return <Text wrap="wrap">{signed(e.props.text)}</Text>
   })
 
   on('ui.render', { component: 'Placed' }, async ($, e, next) => {

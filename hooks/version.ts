@@ -71,7 +71,7 @@ export async function uninstallGame($: EngineInterface): Promise<string> {
   const { market, plugin } = installedFrom($)
   if (!market || !plugin) {
     await forget($)
-    return 'Claude Conga has forgotten you: your name, your key and what you have seen. Type /conga to start as a new player. This copy runs from its own folder, so the game and the drawings saved here were left alone.'
+    return 'Claude Conga has forgotten you: your name, your key and what you have seen. The game and your saved drawings are still here. Type /conga to start as a new player.'
   }
   const claude = await program($), data = await dataDir($)
   const run = async (...args: string[]) => { const { exitCode, stdout, stderr } = await $.process.run([claude, 'plugin', ...args], { timeoutMs: 60_000 }); return exitCode === 0 ? '' : (stderr || stdout).trim().slice(0, 200) }
