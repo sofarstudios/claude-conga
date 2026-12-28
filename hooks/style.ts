@@ -17,7 +17,7 @@ export type Style = {
 }
 
 export const styles = {
-  blackLight: { name: 'Black Light', ink: 'blacklight', ground: '#0e0820', note: '#ffffff', pencil: { line: '#cdbfff', fill: 0.4 }, folder: '-black-light-2' },
+  blackLight: { name: 'Black Light', ink: 'blacklight', ground: '#0e0820', note: '#ffffff', pencil: { line: '#cdbfff', fill: 0.4 }, folder: '-black-light-3' },
   classic: { name: 'Classic', ink: 'pen', ground: '#f1e9d8', note: '#55565c', pencil: { line: '#55565c', fill: 0.28 }, folder: '' },
 } satisfies Record<string, Style>
 
