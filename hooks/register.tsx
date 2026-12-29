@@ -8,7 +8,7 @@ import { pencil, readSketch, type Item } from './sketch'
 import { deck, freshDeck, touched } from './deck'
 import { isPlayingMusic, isSoundOn, playhead, pressSound, pulse, startMusic, stopMusic, warmMusic } from './player'
 import { blurSvg, clearing, fading, glowing, hopping, layerSvg, nightLayout, type Layer, type Pulse, type Step } from './night'
-import { barSpeaker, soundKey, toolLayout } from './stage'
+import { BAR_KEY, barSpeaker, soundKey, toolLayout } from './stage'
 import { style, styles, type Style } from './style'
 import { draw, type Attached } from './draw'
 import { clear, dataDir, isWorkingCopy, lineDir } from './files'
@@ -1289,8 +1289,8 @@ export const register: Register = on => {
     const isOpen = await isPanelUp($, e.surface)
     const { Svg } = $.ui.resolve(e) as any
     const sounding = e.surface === 'desktop' && isOpen && (
-      <Button key="bar-sound" label={isPlayingMusic() ? 'Sound Off' : 'Sound On'} onPress={() => { void switchSound($) }}>
-        <Svg source={barSpeaker(isPlayingMusic())} alt="Sound" width={18} height={18} />
+      <Button key="bar-sound" label={isPlayingMusic() ? 'Sound Off' : 'Sound On'} plain onPress={() => { void switchSound($) }}>
+        <Svg source={barSpeaker(isPlayingMusic())} alt="Sound" width={BAR_KEY.w} height={BAR_KEY.h} />
       </Button>
     )
     // Share is the one that stands out, once there is something to share.

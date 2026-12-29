@@ -213,8 +213,9 @@ const speaker = (colour: string, at?: number) => `<g fill="none" stroke="${colou
 const WAVES = `<style>.v{animation:v ${60 / config.music.mix.bpm}s linear infinite}@keyframes v{0%{opacity:.3}10%{opacity:1}45%{opacity:.8}to{opacity:.3}}@media(prefers-reduced-motion:reduce){.v{animation:none}}</style>`
 /** Opens the tool from the disco room, and looks like the buttons in it. `at` is where the music is, if there is any. */
 export const soundKey = (l: ToolLayout, at?: number) => key(l.play, glass, icon(l.play, Math.round(l.icon[0]! * 1.3), 24, speaker(INK, at)), at === undefined ? '' : WAVES, l.corner)
-/** The speaker for a plain button in the bar over the chat box, 18 by 18, in the app's own black or white: strong while there is music, faint while there is none. */
-export const barSpeaker = (isOn: boolean) => svg(18, 18, `<style>g{color:#1f1e1d}@media(prefers-color-scheme:dark){g{color:#faf9f5}}</style><g opacity="${isOn ? 1 : 0.4}">${speaker('currentColor').replaceAll(' opacity=".4"', '')}</g>`, '1 1 22 22')
+/** The button in the bar over the chat box: as tall and as round as the app's own beside it, which would put a wide edge round a picture. In the app's black or white, strong while there is music, faint while there is none. */
+export const BAR_KEY = { x: 0, y: 0, w: 38, h: 28 }
+export const barSpeaker = (isOn: boolean) => key(BAR_KEY, 'fill="currentColor" fill-opacity=".07"', `<g opacity="${isOn ? 1 : 0.4}">${icon(BAR_KEY, 18, 24, speaker('currentColor').replaceAll(' opacity=".4"', ''))}</g>`, '<style>svg{color:#1f1e1d}@media(prefers-color-scheme:dark){svg{color:#faf9f5}}</style>', 8)
 export const closeKey = (l: ToolLayout) => key(l.close, glass, icon(l.close, l.icon[0]!, 24, `<path fill="none" stroke="${INK}" stroke-width="3" stroke-linecap="round" d="M5 5l14 14M19 5L5 19"/>`), '', l.corner)
 export const dropKey = (l: ToolLayout) => key(l.drop, 'fill="#000" fill-opacity=".55"', sign('Delete note', l.drop.w / 2, l.drop.h / 2 + (l.slim ? 13 : 16) * 0.3425, l.slim ? 13 : 16, INK, false, true), '', 12)
 const pips = (matrix: string, at: number[][]) => `<g transform="matrix(${matrix})">${at.map(([x, y]) => `<circle cx="${x}" cy="${y}" r=".115"/>`).join('')}</g>`

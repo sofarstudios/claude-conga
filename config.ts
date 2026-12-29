@@ -116,6 +116,8 @@ export const config = {
   nextWhile: 'Press Get In Line to go next.',
   /** The music, off until the player turns it on. `mix` is the desk it goes through, 40 is an echo and a room as they were made. A new sound takes about 2.5 seconds to make and comes in on the next bar; `aheadMs` is what it takes to hand it to the app, what played before goes `crossMs` after that, and `lagMs` is how long the app takes to be heard, so that the dancer keeps time. On a Mac a sound file holds `rounds` times four bars; other computers take no more than 1 MB, which is once at a lower rate. Change `rev` when the tunes in hooks/groove.ts change, and everyone starts from those again. */
   music: { mix: { bpm: 120, depth: 80, filter: 100, delay: 30, reverb: 40 }, gain: 0.6, rounds: 4, aheadMs: 250, crossMs: 90, lagMs: 200, rev: 2 },
+  /** How the beams on the start screen go with the kick: how much brighter at most (1 is full), how long they take to get there, and how fast they sink back. */
+  lights: { peak: 0.45, riseMs: 160, fadeMs: 320 },
   /** How blurred the drawing above is during a turn, in the picture's own pixels: more hides more. */
   haze: 80,
   /** Written by hand under the strip, until a player's first drawing. The last line is underlined. */

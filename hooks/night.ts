@@ -71,11 +71,13 @@ export const fading = (source: string, way: 'in' | 'out', waitMs = 0) =>
 export type Pulse = { kicks: string; at: number }
 const BEAT = 60_000 / config.music.mix.bpm, BAR = BEAT * 4
 const since = (at: number, long: number) => `${(-(at % long) / 1000).toFixed(3)}s`
-/** The beams once more and brighter, over themselves: there at each kick, and gone before the next. */
+/** The beams once more and brighter, over themselves: they swell with each kick and sink back until the next, never all at once, or it is a strobe. */
 export function glowing(source: string, { kicks, at }: Pulse) {
-  const hits = [...kicks].map(Number), level = (t: number) => Math.max(...hits.map((v, i) => (v ? (v / 9) * Math.exp(-(((t - i) % 16 + 16) % 16) * 1.1) : 0)))
-  const stops = hits.flatMap((v, i) => [...(v ? [[i ? i - 0.05 : 15.95, level(i - 0.05)]] : []), [i, level(i)], [i + 0.5, level(i + 0.5)]] as [number, number][]).concat([[16, level(16)]]).sort((a, b) => a[0] - b[0])
-  return source.replace('<style>', `<style>image{opacity:0;animation:p ${BAR}ms linear ${since(at, BAR)} infinite}@keyframes p{${stops.map(([t, v]) => `${n(t * 6.25)}%{opacity:${n(v)}}`).join('')}}@media(prefers-reduced-motion:reduce){image{animation:none}}`)
+  const { peak, riseMs, fadeMs } = config.lights, step = BAR / 16, hits = [...kicks].map((v, i) => [i * step, Number(v) / 9] as const).filter(([, v]) => v)
+  // Halfway up as the kick is heard.
+  const swell = (ms: number) => { const since = (ms + riseMs / 2 + BAR) % BAR; return since < riseMs ? (1 - Math.cos((Math.PI * since) / riseMs)) / 2 : Math.exp((riseMs - since) / fadeMs) }
+  const level = (ms: number) => peak * Math.max(0, ...hits.map(([from, v]) => v * swell(ms - from)))
+  return source.replace('<style>', `<style>image{opacity:0;animation:p ${BAR}ms linear ${since(at, BAR)} infinite}@keyframes p{${Array.from({ length: 65 }, (_, i) => `${n(i / 0.64)}%{opacity:${n(level((i / 64) * BAR))}}`).join('')}}@media(prefers-reduced-motion:reduce){image{animation:none}}`)
 }
 /** The flecks of light in one of their three places for each beat. */
 export const hopping = (source: string, { at }: Pulse) =>
