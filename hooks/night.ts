@@ -1,12 +1,11 @@
 // The first minute, on the desktop: Play, the name, in line, your turn. The disco room is in layers, starter/room-*.svg, and each step has a place for every layer.
 // All of it moves on the press, with no easing in, and comes to rest softly.
 import { config } from '../config'
-import { clubButton, rounded } from './club'
 
 /** 0 Play, 1 the name for whoever has none, 2 the lobby: only with a queue. With none, the button on 0 or 1 says Loading and the turn itself is next, another screen with nothing in between. */
 export type Step = 0 | 1 | 2
 type Place = { x: number; y: number; k: number; o?: number }
-export type Layer = 'beams' | 'flecks' | 'ball' | 'name-1' | 'name-2'
+export type Layer = 'beams' | 'glow' | 'flecks' | 'ball' | 'name-1' | 'name-2'
 
 /** The room's picture and the ball's own: how big they are, and where in each the ball's middle is. */
 const ROOM = { width: 1190, height: 2200, x: 595, y: 186 }, BALL = { width: 320, height: 332, x: 160, y: 186 }, SIGN = { width: 640, height: 140 }
@@ -25,7 +24,7 @@ export function nightLayout(width: number, height: number) {
   const titleTop = [246 * u + spare * 0.18, 228 * u + spare * 0.16, 200 * u + spare * 0.16], titleK = [0.65, 0.6, 0.57].map(k => k * u)
   const sign = (step: Step, line: 0 | 1): Place => ({ x: mid - (SIGN.width / 2) * titleK[step]!, y: titleTop[step]! + line * 131 * titleK[step]!, k: titleK[step]!, o: step < 2 ? 1 : 0 })
   const fleckK = beamsAt(0).k, down = [0, 9, 26] // the lights sink a little as the ball goes up
-  const at = (layer: Layer, step: Step): Place => layer === 'beams' ? beamsAt(step)
+  const at = (layer: Layer, step: Step): Place => layer === 'beams' || layer === 'glow' ? beamsAt(step)
     : layer === 'flecks' ? { ...beamsAt(0), y: beamsAt(0).y + down[step]! * u, k: fleckK }
     : layer === 'ball' ? { x: mid - BALL.x * size[step]!, y: ballAt[step]! - BALL.y * size[step]!, k: size[step]! }
     : sign(step, layer === 'name-1' ? 0 : 1)
@@ -67,17 +66,17 @@ export function clearing(room: string, haze: string, at: { x: number; y: number 
 export const fading = (source: string, way: 'in' | 'out', waitMs = 0) =>
   source.replace('>', `><style>svg{animation:fade ${Math.round(config.goMs * (way === 'in' ? 0.7 : 0.45))}ms linear ${waitMs}ms both}@keyframes fade{${way === 'in' ? 'from' : 'to'}{opacity:0}}</style>`)
 
-// ---------- the buttons over everything: a white line by a hand that is never quite still
-const LINE = '.f{visibility:hidden;animation:f .9s step-end infinite}.f1{animation-delay:-.6s}.f2{animation-delay:-.3s}@keyframes f{0%{visibility:visible}34%{visibility:hidden}}'
-function pill(width: number, height: number, inside: string, style = '') {
-  return `<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}" viewBox="0 0 ${width} ${height}"><style>${LINE}${style}@media(prefers-reduced-motion:reduce){.f,.a{animation:none!important}.f0{visibility:visible}}</style>`
-    + `<path d="${rounded(width, height, 0, 1)}" fill="#0e0820" fill-opacity=".7"/><g fill="none" stroke="#fff" stroke-width="2" stroke-linejoin="round" stroke-linecap="round">${[0, 1, 2].map(i => `<path class="f f${i}" d="${rounded(width, height, 1, 1 + i * 2.3)}"/>`).join('')}</g>${inside}</svg>`
+// ---------- in time with the music
+/** What the lights go by: how hard the kick is hit on each of a bar's sixteen steps, and where the music is as the picture is made, in ms. */
+export type Pulse = { kicks: string; at: number }
+const BEAT = 60_000 / config.music.mix.bpm, BAR = BEAT * 4
+const since = (at: number, long: number) => `${(-(at % long) / 1000).toFixed(3)}s`
+/** The beams once more and brighter, over themselves: there at each kick, and gone before the next. */
+export function glowing(source: string, { kicks, at }: Pulse) {
+  const hits = [...kicks].map(Number), level = (t: number) => Math.max(...hits.map((v, i) => (v ? (v / 9) * Math.exp(-(((t - i) % 16 + 16) % 16) * 1.1) : 0)))
+  const stops = hits.flatMap((v, i) => [...(v ? [[i ? i - 0.05 : 15.95, level(i - 0.05)]] : []), [i, level(i)], [i + 0.5, level(i + 0.5)]] as [number, number][]).concat([[16, level(16)]]).sort((a, b) => a[0] - b[0])
+  return source.replace('<style>', `<style>image{opacity:0;animation:p ${BAR}ms linear ${since(at, BAR)} infinite}@keyframes p{${stops.map(([t, v]) => `${n(t * 6.25)}%{opacity:${n(v)}}`).join('')}}@media(prefers-reduced-motion:reduce){image{animation:none}}`)
 }
-
-/** A speaker, 52 by 52, whose arcs move in time while there is music. */
-export function soundButton(isPlaying: boolean) {
-  const arcs = ['M32 22.3q3 3.7 0 7.4', 'M35.5 19.2q5.4 6.8 0 13.6', 'M39 16.2q7.7 9.8 0 19.6'].map((d, i) => `<path class="a" style="animation-delay:${i * 0.12}s" d="${d}"/>`).join('')
-  const beat = Math.round((120_000 / config.music.mix.bpm)) // it comes round every second beat
-  return pill(52, 52, `<g fill="none" stroke="#fff" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M17 23.5h4.6l6.4-5.6v16.2l-6.4-5.6h-4.6Z" fill="#fff"/>${arcs}</g>`,
-    isPlaying ? `.a{opacity:.8;animation:a ${beat}ms linear infinite}@keyframes a{0%{opacity:.2}12%{opacity:1}55%{opacity:.75}to{opacity:.2}}` : '.a{opacity:.22}')
-}
+/** The flecks of light in one of their three places for each beat. */
+export const hopping = (source: string, { at }: Pulse) =>
+  source.replace('</style>', `@media(prefers-reduced-motion:no-preference){${[0, 2, 1].map((late, i) => `.f${i}{animation-duration:${BEAT * 3}ms;animation-delay:${since(at + late * BEAT, BEAT * 3)}}`).join('')}}</style>`)

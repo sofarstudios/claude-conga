@@ -6,8 +6,9 @@ import { clubButton, clubField, clubHead, clubPlace, clubTag, clubWords, NAME_FI
 import { handNote, hazeRows, hazeSvg, tileBox, tilesToLoad, type Cell, type Tile } from './layout'
 import { pencil, readSketch, type Item } from './sketch'
 import { deck, freshDeck, touched } from './deck'
-import { isPlayingMusic, isSoundOn, startMusic, stopMusic, warmMusic } from './player'
-import { blurSvg, clearing, fading, layerSvg, nightLayout, soundButton, type Layer, type Step } from './night'
+import { isPlayingMusic, isSoundOn, playhead, pulse, startMusic, stopMusic, warmMusic } from './player'
+import { blurSvg, clearing, fading, glowing, hopping, layerSvg, nightLayout, type Layer, type Pulse, type Step } from './night'
+import { barKey, soundKey, toolLayout } from './stage'
 import { style, styles, type Style } from './style'
 import { draw, type Attached } from './draw'
 import { clear, dataDir, isWorkingCopy, lineDir } from './files'
@@ -168,7 +169,7 @@ function hazed($: EngineInterface, e: any, { webp, whole, shown }: Haze, top: nu
 }
 
 /** The start screen's pictures, read once: the room in layers, the name's two words and the room out of focus. */
-const ART = { beams: 'room-beams', flecks: 'room-flecks', ball: 'room-ball', turning: 'room-ball-turning', blur: 'room-blur', 'name-1': 'name-1', 'name-2': 'name-2' }
+const ART = { beams: 'room-beams', glow: 'room-glow', flecks: 'room-flecks', ball: 'room-ball', turning: 'room-ball-turning', blur: 'room-blur', 'name-1': 'name-1', 'name-2': 'name-2' }
 let art: Promise<Record<keyof typeof ART, string>> | undefined
 function readArt($: EngineInterface) {
   return (art ??= Promise.all(Object.entries(ART).map(async ([key, file]) => [key, await $.fs.read(`${$.plugin.root}/starter/${file}.svg`).catch(() => '')])).then(all => Object.fromEntries(all)))
@@ -186,10 +187,30 @@ let isInRoom = false
 /** They came to the lobby from the line, so the room dissolves into view as one. */
 let isRoomNew = false
 let isDeckOpen = false
+/** They turned the music on over a drawing: it stays on there, until the next turn. */
+let isTuneOn = false
+/** The turn that was offered while the sound tool was open, which shut it once. */
+let offered: unknown
+/** Each sound button as last drawn, or its waves would start again whenever something else changes. */
+const speakers: Record<string, { key: string; source: string }> = {}
+async function soundPicture($: EngineInterface, name: string, looks: string, draw: (at?: number) => string) {
+  const { isMoving, at } = playhead(await $.clock.now()), key = `${looks} ${isMoving}`
+  return (speakers[name]?.key === key ? speakers[name]! : (speakers[name] = { key, source: draw(isMoving ? at : undefined) })).source
+}
+function openDeck($: EngineInterface) {
+  isDeckOpen = isParty = true
+  freshDeck(); warmMusic($, true); $.ui.invalidate('ui.render')
+}
+function closeDeck($: EngineInterface) { isDeckOpen = false; $.ui.invalidate('ui.render') }
+/** The sound tool over whatever the panel shows, in the part of it that is in view. */
+async function deckOver($: EngineInterface, e: any, cell: Cell, isStill: boolean, top: number) {
+  const { Box } = $.ui.resolve(e)
+  return isDeckOpen && e.surface === 'desktop' && <Box key="tool" position="absolute" top={top} left={0} width="100%" height={Math.max(3, e.props.scroll.bodyRows)} overflow="hidden">{await deck($, e, cell, isStill, () => closeDeck($))}</Box>
+}
 
 function leaveNight() {
   hasPlayed = false
-  isInRoom = isDeckOpen = false
+  isInRoom = isDeckOpen = isTuneOn = false
   freshDeck()
   stopMusic()
   seen = undefined
@@ -207,11 +228,12 @@ function toStep($: EngineInterface, step: Step, isStill: boolean) {
   return mine
 }
 /** The room's layers for a step, each on its way there from where it was. */
-async function nightLayers($: EngineInterface, e: any, step: Step, names: Layer[], width: number, height: number, isStill: boolean) {
+async function nightLayers($: EngineInterface, e: any, step: Step, names: Layer[], width: number, height: number, isStill: boolean, beat?: Pulse) {
   const { Box, Svg } = $.ui.resolve(e), pictures = await readArt($), { at } = nightLayout(width, height), size = `${width} ${height}`
+  if (!beat) delete layers.glow // next time it starts from where the music is then
   return names.map(name => {
-    const file = name === 'ball' && step > 0 ? 'turning' : name, to = at(name, step), key = `${JSON.stringify(to)} ${size} ${file}`, was = layers[name]
-    if (was?.key !== key && pictures[file]) layers[name] = { key, to, size, source: layerSvg(pictures[file], to, was?.size === size && !isStill && JSON.stringify(was.to) !== JSON.stringify(to) ? was.to : undefined, width, height) }
+    const file = name === 'ball' && step > 0 ? 'turning' : name, to = at(name, step), key = `${JSON.stringify(to)} ${size} ${file} ${!beat ? '' : name === 'glow' ? beat.kicks : name === 'flecks' ? 'beat' : ''}`, was = layers[name]
+    if (was?.key !== key && pictures[file]) layers[name] = { key, to, size, source: layerSvg(beat && name === 'glow' ? glowing(pictures[file], beat) : beat && name === 'flecks' ? hopping(pictures[file], beat) : pictures[file], to, was?.size === size && !isStill && JSON.stringify(was.to) !== JSON.stringify(to) ? was.to : undefined, width, height) }
     const source = layers[name] && comes(layers[name]!.source, isRoomNew && step === 2)
     return source && <Box key={`layer-${name}`} position="absolute" top={0} left={0}><Svg source={source} alt={name === 'name-1' ? 'Claude' : name === 'name-2' ? 'Conga' : ' '} width={width} height={height} /></Box>
   })
@@ -231,12 +253,12 @@ async function clears($: EngineInterface, e: any, { webp, whole, shown }: Haze, 
 }
 
 /** The sound button in the disco room's lower corner. It opens the sound tool, see deck.tsx. Over a drawing there is nothing. */
-function corner($: EngineInterface, e: any, cell: Cell) {
-  const { Box, Svg, Button } = $.ui.resolve(e), edge = 14, tall = 52
+async function corner($: EngineInterface, e: any, cell: Cell, width: number, height: number) {
+  const { Box, Svg, Button } = $.ui.resolve(e), edge = 14, l = toolLayout(width, height), { w: wide, h: tall } = l.play
   return (
-    <Box key="sound-box" position="absolute" top={Math.max(3, e.props.scroll.bodyRows) - (tall + edge) / cell.height} left={e.props.bodyColumns - (edge + tall) / cell.width}>
-      <Button key="sound" label="Sound" plain onPress={() => { isDeckOpen = isParty = true; freshDeck(); warmMusic($, true); $.ui.invalidate('ui.render') }}>
-        <Svg source={soundButton(isPlayingMusic())} alt="Sound" width={tall} height={tall} />
+    <Box key="sound-box" position="absolute" top={Math.max(3, e.props.scroll.bodyRows) - (tall + edge) / cell.height} left={e.props.bodyColumns - (edge + wide) / cell.width}>
+      <Button key="sound" label="Sound" plain onPress={() => openDeck($)}>
+        <Svg source={await soundPicture($, 'room', `${width} ${height}`, at => soundKey(l, at))} alt="Sound" width={wide} height={tall} />
       </Button>
     </Box>
   )
@@ -839,7 +861,8 @@ function beat($: EngineInterface) {
   const mine = ++beats
   if (!isUp) { freshDeck(); $.ui.invalidate('ui.render') }
   isUp = true
-  if (isInRoom && isParty && isSoundOn && !isPlayingMusic()) void startMusic($).then(() => $.ui.invalidate('ui.render'))
+  if (!isInRoom) isTuneOn = isSoundOn && (isTuneOn || isPlayingMusic())
+  if (((isInRoom && isParty) || isTuneOn) && isSoundOn && !isPlayingMusic()) void startMusic($).then(() => $.ui.invalidate('ui.render'))
   $.clock.after(1600, () => {
     if (mine !== beats) return
     isUp = false
@@ -1068,6 +1091,7 @@ async function startTurn($: EngineInterface, pictureWidthPx: number) {
 function open($: EngineInterface, mine: Turn, ms: number) {
   turn?.stop?.abort()
   turn = mine
+  leaveNight() // their page is not to be found under the sound tool, and it is quiet there
   isRoomNew = false
   mine.isAfterLine = !!finished
   finished = undefined
@@ -1248,12 +1272,20 @@ export const register: Register = on => {
     const inviting = here && here !== EVERYONE && <Button key="invite" label={config.invite} onPress={() => { void invite($, e.surface, here) }} />
     const styling = inviting && <Button key="style" label={config.styleButton} onPress={() => { tell($, config.command.style.how) }} />
     const isOpen = await isPanelUp($, e.surface)
+    const { Svg } = $.ui.resolve(e) as any, isTool = isOpen && isDeckOpen
+    // Opens the sound tool over whatever the panel shows, or shuts it.
+    const sounding = e.surface === 'desktop' && (
+      <Button key="bar-sound" label="Sound" plain onPress={() => { if (isTool) return closeDeck($); openDeck($); if (!isOpen) void pressOpen($) }}>
+        <Svg source={await soundPicture($, 'bar', String(isTool), at => barKey(isTool, at))} alt="Sound" width={32} height={24} />
+      </Button>
+    )
     // Share is the one that stands out, once there is something to share.
     const opening = !isOpen && <Button key="open" label={config.gameBar.start} variant={mine?.shown ? undefined : 'primary'} onPress={() => { void pressOpen($) }} />
     // A turn that comes at once is taken for them, so while it starts there is nothing to press but Open.
     if (!mine && inLine && !isStarting) return (
       <Box flexDirection="row" gap={2} alignItems="center">
         <Client key="bar" module="./bar.tsx" flexGrow={1} height={1} props={{ ball: config.gameBar.ball, endsAt: inLine.offer?.startBy ?? null, pausedMs: null, call: config.startCall, isDrawing: false, label: inLine.offer ? yourTurn() : news || (inLine.isElsewhere ? config.elsewhere : `${drawing(inLine.by)}. ${aheadWords(inLine.ahead)}`) }} />
+        {sounding}
         {opening}
         {inviting}
         {styling}
@@ -1263,6 +1295,7 @@ export const register: Register = on => {
     if (!mine && finished?.unsent && finished.error) return ( // not while it is sent for the first time: then all is as after any Share
       <Box flexDirection="row" gap={2} alignItems="center">
         <Client key="bar" module="./bar.tsx" flexGrow={1} height={1} props={{ ball: config.gameBar.ball, endsAt: null, pausedMs: null, call: config.startCall, isDrawing: finished.isJoining, label: finished.isJoining ? config.gameBar.sharing : news || config.gameBar.unshared }} />
+        {sounding}
         {opening}
         {!finished.isJoining && <Button key="again" label={config.startAgain} variant="primary" onPress={() => { void sendAgain($) }} />}
         {!finished.isJoining && <Button key="discard" label={config.gameBar.leave} onPress={() => throwAway($)} />}
@@ -1277,6 +1310,7 @@ export const register: Register = on => {
     if (!mine) return (
       <Box flexDirection="row" gap={2} alignItems="center">
         <Client key="bar" module="./bar.tsx" flexGrow={1} height={1} props={{ ball: config.gameBar.ball, endsAt: null, pausedMs: null, call: config.startCall, isDrawing: isStarting || (isSomeone && !isAsked && !isInvited && !isNext), label: isUpdating ? config.startUpdating : isStarting ? config.gameBar.starting : news ? news : isNewer ? config.needsUpdate : isNext ? (live?.isTaken ? `${drawing(live.by)}. ${config.nextWhile}` : config.nextBar) : updatedTo ? config.gameBar.updated.replace('{version}', updatedTo) : isAsked ? config.nameSeen : isInvited ? config.playBar : isSomeone ? drawing(live?.by) : config.gameBar.idle }} />
+        {sounding}
         {!isStarting && inviting}
         {!isStarting && styling}
         {!isStarting && isNewer ? <Button key="open" label={config.startUpdate} variant="primary" onPress={() => { void pressUpdate($, e.surface) }} />
@@ -1295,6 +1329,7 @@ export const register: Register = on => {
           label: mine.isAskingToCancel ? 'Throw this drawing away?' : news ? news : mine.isDev ? config.gameBar.dev : mine.isInking ? config.gameBar.inking : mine.isDrawing ? config.gameBar.drawing : mine.shown ? config.gameBar.drawn : yourTurn(),
         }} />
         {isMaker && !mine.ticket && !mine.isAskingToCancel && <Button key="dev" label={mine.isDev ? 'Back to game' : 'Dev'} onPress={() => toggleDev($, mine)} />}
+        {!mine.isAskingToCancel && sounding}
         {opening}
         {!mine.isAskingToCancel && inviting}
         {!mine.isAskingToCancel && styling}
@@ -1326,6 +1361,7 @@ export const register: Register = on => {
   on('ui.scroll', { requestId: PANE }, async ($, e, next) => {
     if (e.origin.kind === 'person') {
       scrolls += 1
+      if (isDeckOpen) return {} // the sound tool lies over the line and stays put
       if (isSliding) return {} // while the panel moves by itself it is not moved by hand: what moves would be left behind
     }
     const moved = await next(e)
@@ -1389,7 +1425,7 @@ export const register: Register = on => {
     const width = Math.round(e.props.bodyColumns * cell.width), height = Math.round(e.props.scroll.bodyRows * cell.height)
     if (turn) {
       const mine = turn, above = await hazeOf($, e, mine, frame), look = mine.look ?? style
-      leaveNight()
+      if (isInRoom) leaveNight()
       const blur = above && await roomBlur($, e, above.shown, cell, mine.isAfterLine)
       // While Claude sketches: the bare strip, with the pencil lines so far laid over it.
       const sketch = mine.isDrawing && e.surface === 'desktop' ? mine.sketch : undefined
@@ -1427,6 +1463,7 @@ export const register: Register = on => {
             {hint}
           </Box>
           <Box key="page-end" width="100%" height={e.props.scroll.bodyRows} flexShrink={0} backgroundColor={look.ground} />
+          {await deckOver($, e, cell, isStill, e.props.scroll.offset)}
         </Box>
       )
     }
@@ -1434,7 +1471,7 @@ export const register: Register = on => {
     const pictureWidthPx = (frame.rows * cell.height * 16) / 9
     // Until the piece is joined, or if it could not be, it is shown by itself.
     if (!isFull && finished && (finished.isJoining || finished.error)) {
-      leaveNight()
+      if (isInRoom) leaveNight()
       const above = await hazeOf($, e, finished, frame)
       const png = (await $.fs.read(`${finished.dir}/v${finished.shown}-small.png`, { as: 'bytes' })).base64
       return (
@@ -1447,6 +1484,7 @@ export const register: Register = on => {
               <Image source={{ png }} columns={frame.columns} rows={frame.rows} alt="Your finished piece" />
             </Box>
           </Box>
+          {await deckOver($, e, cell, isStill, e.props.scroll.offset)}
         </Box>
       )
     }
@@ -1496,10 +1534,11 @@ export const register: Register = on => {
       const { Svg } = $.ui.resolve(e), place = nightLayout(width, height), up = (px: number) => Math.round((px / cell.height) * 10) / 10
       const step: Step = leaving || waiting?.isQueued ? 2 : hasPlayed && !isStuck && !isOld ? 1 : 0
       isInRoom = true
-      if (waiting?.offer) isDeckOpen = false // it is their turn: Start is under the tool
+      if (waiting?.offer && offered !== waiting.offer) isDeckOpen = false // it is their turn: Start is under the tool
+      offered = waiting?.offer
       if (step === 0) warmMusic($)
-      const { from } = toStep($, step, isStill), first = words === config.startButton ? config.playButton : words
-      const drawnLayers = await nightLayers($, e, step, ['beams', 'flecks', 'ball', ...(step < 2 || from !== undefined ? ['name-1', 'name-2'] as const : [])], width, height, isStill)
+      const { from } = toStep($, step, isStill), beat = isStill || isDeckOpen || from !== undefined ? undefined : pulse(await $.clock.now()), first = words === config.startButton ? config.playButton : words
+      const drawnLayers = await nightLayers($, e, step, ['beams', ...(beat ? ['glow'] as const : []), 'flecks', 'ball', ...(step < 2 || from !== undefined ? ['name-1', 'name-2'] as const : [])], width, height, isStill, beat)
       const pill = tag ? clubTag(tag, 66 * place.u) : undefined, line = (key: string, px: number, inside: unknown) => <Box key={key} width="100%" height={up(px)} flexShrink={0} justifyContent="center">{inside as any}</Box>
       // The name, its headline and Get In Line dissolve into view, and there they stay: once pressed, the button says Loading until it is their turn, or until a queue takes them to the lobby.
       const who = (isGone = false) => {
@@ -1571,13 +1610,13 @@ export const register: Register = on => {
               {pill && line('tag', pill.height + 24 * place.u, <Box alignItems="flex-end"><Svg source={pill.source} alt={`Line ${tag}`} width={pill.width} height={pill.height} /></Box>)}
             </Box>
           )}
-          {corner($, e, cell)}
-          {isDeckOpen && await deck($, e, cell, isStill, () => { isDeckOpen = false; $.ui.invalidate('ui.render') })}
+          {await corner($, e, cell, width, height)}
+          {isDeckOpen && await deck($, e, cell, isStill, () => closeDeck($))}
         </Box>
       )
     }
 
-    leaveNight()
+    if (isInRoom) leaveNight()
     // The whole conga line, after a piece is shared or full screen. A tile is cut again when a piece joins it, hence the time in its id.
     const data = await lineDir($)
     const tiles: Tile[] = (await $.fs.list(`${data}/tiles`).catch(() => []))
@@ -1665,6 +1704,7 @@ export const register: Register = on => {
           </Box>
         )}
         {!tiles.length && <Text color={style.note}>Nothing drawn yet.</Text>}
+        {await deckOver($, e, cell, isStill, from)}
       </Box>
     )
   })

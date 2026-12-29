@@ -66,6 +66,13 @@ export const isPlayingMusic = () => isWanted
 /** For the picture: the round that is heard and where it is in its four bars, or where it stopped. */
 export const playhead = (now: number) => live ? { round: live.round, key: live.key, isMoving: true, at: (now - live.began - config.music.lagMs + LOOP) % LOOP } : { round: S.round, key: '', isMoving: false, at: rest * BEAT }
 
+/** For the lights: how hard the kick is hit on each of a bar's sixteen steps in what is heard, and where it is in its four bars. A round without one gets a soft beat. */
+export function pulse(now: number) {
+  if (!live) return
+  const { lanes, levels } = JSON.parse(live.key) as Scene
+  return { kicks: (levels[0] && (lanes[0] as { k?: string } | null)?.k) || '4...4...4...4...', at: playhead(now).at }
+}
+
 function sound($: EngineInterface, clip: { base64: string; mime: string }) {
   const stop = new AbortController()
   sounding.add(stop)

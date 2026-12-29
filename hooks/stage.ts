@@ -1,5 +1,6 @@
 // How the sound tool looks: the sky with the tune in it, the dancer on the roof, the rounds and the pads. All in pixels of the panel; the picture in the sky is in dots of 2, 3 or 4 of them.
 // What moves is animated inside the pictures, from where the music is as they are made (`at`, in ms), so nothing is drawn anew while it plays.
+import { config } from '../config'
 import { LANES, PITCHES, type Note } from './groove'
 import { SIGNS, sign } from './signs'
 
@@ -207,6 +208,13 @@ const small = (box: Box, l: ToolLayout, colour: string, inside: string) => svg(b
 export const muteKey = (l: ToolLayout, lane: number, isOn: boolean) => { const c = isOn ? INK : '#54498c'; return small(l.lanes[lane]!.mute, l, c, `<path fill="${c}" d="M4 9.5h3.5L12 5.5v13l-4.5-4H4z"/><path d="${isOn ? 'M16 9.5l5 5M21 9.5l-5 5' : 'M15.5 9a4.2 4.2 0 0 1 0 6M18.2 6.3a8 8 0 0 1 0 11.4'}"/>`) }
 export const soloKey = (l: ToolLayout, lane: number, isOn: boolean) => { const c = isOn ? LANES[lane]!.c : '#54498c'; return small(l.lanes[lane]!.solo, l, c, `<path d="M4 16v-3a8 8 0 0 1 16 0v3"/><rect fill="${c}" x="3.5" y="14" width="4" height="6" rx="1.5"/><rect fill="${c}" x="16.5" y="14" width="4" height="6" rx="1.5"/>`) }
 export const playKey = (l: ToolLayout, isPlaying: boolean) => key(l.play, glass, icon(l.play, l.icon[0]!, 24, `<path fill="${INK}" d="${isPlaying ? 'M5 3h5v18H5zM14 3h5v18h-5z' : 'M6 3l15 9-15 9z'}"/>`), '', l.corner)
+/** A speaker whose two waves come and go in time while there is music, and are faint and still while there is none. */
+const speaker = (colour: string, at?: number) => `<g fill="none" stroke="${colour}" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path fill="${colour}" d="M4 9.5h3.5L12 5.5v13l-4.5-4H4z"/>${['M15.5 9a4.2 4.2 0 0 1 0 6', 'M18.2 6.3a8 8 0 0 1 0 11.4'].map((d, i) => `<path class="v" ${at === undefined ? 'opacity=".4"' : `style="animation-delay:${((i * 90 - (at % 1000)) / 1000 - 1).toFixed(3)}s"`} d="${d}"/>`).join('')}</g>`
+const WAVES = `<style>.v{animation:v ${60 / config.music.mix.bpm}s linear infinite}@keyframes v{0%{opacity:.3}10%{opacity:1}45%{opacity:.8}to{opacity:.3}}@media(prefers-reduced-motion:reduce){.v{animation:none}}</style>`
+/** Opens the tool from the disco room, and looks like the buttons in it. `at` is where the music is, if there is any. */
+export const soundKey = (l: ToolLayout, at?: number) => key(l.play, glass, icon(l.play, Math.round(l.icon[0]! * 1.3), 24, speaker(INK, at)), at === undefined ? '' : WAVES, l.corner)
+/** The same for the bar over the chat box, 32 by 24: light while the tool is open. */
+export const barKey = (isOpen: boolean, at?: number) => { const box = { x: 0, y: 0, w: 32, h: 24 }; return key(box, solid(isOpen ? INK : '#000'), icon(box, 18, 24, speaker(isOpen ? DARK : INK, at)), at === undefined ? '' : WAVES, 7) }
 export const closeKey = (l: ToolLayout) => key(l.close, glass, icon(l.close, l.icon[0]!, 24, `<path fill="none" stroke="${INK}" stroke-width="3" stroke-linecap="round" d="M5 5l14 14M19 5L5 19"/>`), '', l.corner)
 export const dropKey = (l: ToolLayout) => key(l.drop, 'fill="#000" fill-opacity=".55"', sign('Delete note', l.drop.w / 2, l.drop.h / 2 + (l.slim ? 13 : 16) * 0.3425, l.slim ? 13 : 16, INK, false, true), '', 12)
 const pips = (matrix: string, at: number[][]) => `<g transform="matrix(${matrix})">${at.map(([x, y]) => `<circle cx="${x}" cy="${y}" r=".115"/>`).join('')}</g>`
