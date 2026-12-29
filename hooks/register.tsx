@@ -188,7 +188,7 @@ function readArt($: EngineInterface) {
 }
 
 /** Which step of the start the panel shows, and the one it came from while things still move. Nothing once it shows something else. */
-let seen: { step: Step; from?: Step} | undefined
+let seen: { step: Step; from?: Step; isThere: boolean; isOwnIn?: boolean} | undefined
 /** Each layer as it was last drawn: one that stays where it is stays as it is, so that it never starts again. */
 const layers: Record<string, { key: string; to: ReturnType<ReturnType<typeof nightLayout>['at']>; size: string; source: string }> = {}
 /** What wobbles or counts down, as last drawn. It is only drawn anew when what it shows has changed, or it would start again and flicker. */
@@ -253,11 +253,12 @@ function leaveNight() {
 }
 function toStep($: EngineInterface, step: Step, isStill: boolean) {
   if (seen?.step === step) return seen
-  const mine = seen = { step, from: isStill ? undefined : seen?.step }
-  if (mine.from === undefined) return mine
+  const mine: NonNullable<typeof seen> = seen = { step, from: isStill ? undefined : seen?.step, isThere: isStill }
+  if (isStill || (mine.from === undefined && step !== 2)) return mine
   $.clock.after(config.goMs + 250, () => {
     if (seen !== mine) return
     mine.from = undefined
+    mine.isThere = true
     $.ui.invalidate('ui.render')
   })
   return mine
@@ -1723,10 +1724,10 @@ export const register: Register = on => {
             </Box>
           )}
           {step === 1 && who()}
-          {isOwnShown && (
+          {isOwnShown && seen?.isThere && ( // only once all else is in its place, and then it fades in
             <Box key="own-box" position="absolute" top={(height - EDGE - (toolLayout(width, height).play.h + place.own.height) / 2) / cell.height /* level with the sound button */} left={0} width="100%" flexDirection="column" alignItems="center">
               <Button key="own" label={own} plain onPress={pressOwn}>
-                <Svg source={once('own', `${own} ${tick}`, () => (source => from === undefined ? source : fading(source, 'in', config.goMs * 0.6))(sway(clubButton(own, place.own.width, place.own.height, leaving ? 'loading' : 'rest', config.startScreen.button, place.pen))))} alt={own} width={place.own.width} height={place.own.height} />
+                <Svg source={once('own', `${own} ${tick}`, () => (source => { const isIn = isStill || seen!.isOwnIn; seen!.isOwnIn = true; return isIn ? source : fading(source, 'in') })(sway(clubButton(own, place.own.width, place.own.height, leaving ? 'loading' : 'rest', config.startScreen.button, place.pen))))} alt={own} width={place.own.width} height={place.own.height} />
               </Button>
             </Box>
           )}
