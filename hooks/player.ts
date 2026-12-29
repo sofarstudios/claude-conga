@@ -62,7 +62,7 @@ function hush(but?: AbortController) { for (const one of sounding) if (one !== b
 
 export const isPlayingMusic = () => isWanted
 /** For the picture: the round that is heard and where it is in its four bars, or where it stopped. */
-export const playhead = (now: number) => live ? { round: live.round, key: live.key, isMoving: true, at: (now - live.began) % LOOP } : { round: S.round, key: '', isMoving: false, at: rest * BEAT }
+export const playhead = (now: number) => live ? { round: live.round, key: live.key, isMoving: true, at: (now - live.began - config.music.lagMs + LOOP) % LOOP } : { round: S.round, key: '', isMoving: false, at: rest * BEAT }
 
 function sound($: EngineInterface, clip: { base64: string; mime: string }) {
   const stop = new AbortController()
