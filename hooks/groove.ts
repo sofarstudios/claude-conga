@@ -24,7 +24,7 @@ const TUNES = [
   '0:72:3:-3:-5 4:75:2 6:79:2:-2:-4 8:84:1 9:82:1 10:77:2 12:75:2:-2:-5 14:74:2 | 16:72:3:-3:-5 20:70:2 22:67:2:-2:-4 24:70:2 26:79:1 27:77:1 28:70:2:-2:-4 30:74:2 | 32:72:3:-2:-5 36:77:2 38:79:2:-2:-4 40:84:1 41:82:1 42:80:2 44:79:2:-2:-4 46:75:2 | 48:77:3:-2:-4 52:70:2 54:74:2:-2:-5 56:82:1 57:80:1 58:77:1 59:74:1 60:70:2:-3:-5 62:77:2',
 ].map(tune => notes(tune.replaceAll('|', '')))
 /** The sounds of each round: beats, hats, congas, bass, pads, lead. */
-const ROUNDS = [[3, 1, 3, 1, 0, 1], [1, 0, 0, 0, 0, 1], [3, 1, 3, 1, 1, 1], [4, 3, 1, 2, 3, 1], [0, 2, 2, 1, 1, 1], [3, 2, 2, 3, 3, 1]]
+const ROUNDS = [[3, 1, 3, 1, 0, 1], [3, 1, 3, 2, 0, 1], [3, 1, 3, 2, 2, 1], [4, 3, 1, 2, 4, 1], [0, 2, 2, 1, 1, 1], [3, 3, 3, 4, 4, 1]]
 
 /** `v` is how loud a lane is in the mix. */
 export const LANES: { n: string; c: string; v: number; p: Pattern[] }[] = [
@@ -69,10 +69,19 @@ export const TONES: { n: string; [knob: string]: unknown }[] = [
   { n: 'Wah', q: 7, wah: [1.4, 7, 0.1], glide: 0.04 },
 ]
 
+/** The last round has a bank of its own from the start, once thrown with the dice. */
+const LAST: Bank = { r: [0, -1, -2, -3], g: 'c0,-1,-2,-3', p: [
+  [{ n: 'Dembow', g: '0Dembow', k: '9...7...9...7...', d: '...8..7....8..7.', t: '..........4....5' }, { n: 'Tribal', g: '0Tribal', k: '9...9...9...9...', r: '5..6..5..6..5.6.' }, { n: 'Half time', g: '0Half time', k: '9.....6...7.....', c: '........8.......', r: '...4.........3..' }, { n: 'Heartbeat', g: '0Heartbeat', k: '9..7....9..7....' }],
+  [{ n: 'Sixteens', g: '1Sixteens', h: '6353635363536354', o: '..5...5...5...6.' }, { n: 'Ticks', g: '1Ticks', h: '7..6.7..6.7..6.5' }, { n: 'Shaker', g: '1Shaker', s: '4.83428442834386' }, { n: 'Open air', g: '1Open air', o: '..7..6....7..6..', s: '.3.3.3.3.3.3.3.3' }],
+  [{ n: 'Cascade', g: '2Cascade', a: '6..5..6..5..6...', l: '..6....5....6...', s: '....7.......7...', w: '.4..3..4...3..4.' }, { n: 'Rolling', g: '2Rolling', a: '..5..5.6..5..5.6', l: '6..4....6...4...' }, { n: 'Cross step', g: '2Cross step', a: '...6..5..6..5..6', l: '6....5....6.....', s: '....4.......7...' }, { n: 'Answer', g: '2Answer', a: '.........6.66.6.', l: '......6.........', s: '....7...........' }],
+  [{ n: 'Strut', g: '3Strut', f: 1.1, b: notes('0:0:2 2:2:2 4:4:2 6:3:2 8:0:2 10:6:2 12:4:2 14:-1:2') }, { n: 'Bounce', g: '3Bounce', f: 1, b: notes('0:0:2 3:7:2 6:0:2 8:7:2 11:4:2 14:7:2') }, { n: 'Rubber', g: '3Rubber', f: 1.6, b: notes('0:0:1 2:7:1 6:4:1 8:0:1 10:6:1 14:7:1') }, { n: 'Gallop', g: '3Gallop', f: 1.1, b: notes('0:0:2 2:0:1 3:0:1 4:0:2 6:0:1 7:4:1 8:0:2 10:7:1 11:4:1 12:0:2 14:-1:2') }],
+  [{ n: 'Tape', g: '4Tape', t: 'tape', x: '7.........5.....' }, { n: 'Warm pad', g: '4Warm pad', t: 'pad', x: '7...............' }, { n: 'Choir', g: '4Choir', t: 'choir', x: '7...............' }, { n: 'Glow', g: '4Glow', t: 'glow', x: '7...............' }],
+] }
+
 // ---------- what the player has made of it
 const copy = <T>(x: T): T => JSON.parse(JSON.stringify(x))
 type State = { track: Round[]; round: number; mute: number[]; nope: Record<string, number>; tune: Record<number, Note[]>; tone: number }
-const fresh = (): State => ({ track: ROUNDS.map((lanes, i) => [...lanes, i] as unknown as Round), round: 0, mute: LANES.map(() => 0), nope: {}, tune: {}, tone: 0 })
+const fresh = (): State => ({ track: ROUNDS.map((lanes, i) => [...lanes, i, ...(i === 5 ? [copy(LAST)] : [])] as unknown as Round), round: 0, mute: LANES.map(() => 0), nope: {}, tune: {}, tone: 1 + TONES.findIndex(tone => tone.n === 'Wah') })
 export let S = fresh()
 /** Alone, a lane beats every mute. It is not kept. */
 export let solo = LANES.map(() => 0)
@@ -98,6 +107,7 @@ export async function readGroove($: EngineInterface) {
   if (isRead) return
   isRead = true
   const kept = await $.store.get('groove').catch(() => undefined) as { rev?: number; state?: State; past?: string[] } | undefined
+  if (kept?.state && kept.rev !== config.music.rev) await $.store.set('groove-before', kept).catch(() => {}) // what they had made is not lost
   if (kept?.rev !== config.music.rev || !kept.state) return
   S = { ...fresh(), ...kept.state }
   past = kept.past ?? []
