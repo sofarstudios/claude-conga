@@ -9,8 +9,8 @@ export type Style = {
   ink: 'blacklight' | 'pen' | 'engraving' | 'print'
   /** What it is drawn on: the bare canvas, and the pane round it. */
   ground: string
-  /** What the blurred drawing above a page fades into at its top: paper of this colour, or the disco room out of focus where there is none. */
-  behind?: string
+  /** Drawn on paper, which has a texture: see starter/paper.svg. Otherwise the disco room is out of focus behind the page. */
+  isPaper?: boolean
   /** The handwriting on the bare canvas. */
   note: string
   /** The live sketch's lines, and how strongly it is coloured in. */
@@ -20,8 +20,8 @@ export type Style = {
 }
 
 export const styles = {
-  blackLight: { name: 'Black Light', word: 'black-light', ink: 'blacklight', ground: '#0e0820', note: '#ffffff', pencil: { line: '#cdbfff', fill: 0.4 }, folder: '-black-light-3' },
-  classic: { name: 'Classic', word: 'classic', ink: 'pen', ground: '#f1e9d8', behind: '#ece4d0', note: '#55565c', pencil: { line: '#55565c', fill: 0.28 }, folder: '' },
+  blackLight: { name: 'Party', word: 'party', ink: 'blacklight', ground: '#0e0820', note: '#ffffff', pencil: { line: '#cdbfff', fill: 0.4 }, folder: '-black-light-3' },
+  classic: { name: 'Classic', word: 'classic', ink: 'pen', ground: '#f1e9d8', isPaper: true, note: '#55565c', pencil: { line: '#55565c', fill: 0.28 }, folder: '' },
 } satisfies Record<string, Style>
 
 /** The look of the line on show. */

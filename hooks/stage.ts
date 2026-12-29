@@ -1,7 +1,8 @@
 // How the sound tool looks: the sky with the tune in it, the dancer on the roof, the rounds and the pads. All in pixels of the panel; the picture in the sky is in dots of 2, 3 or 4 of them.
 // What moves is animated inside the pictures, from where the music is as they are made (`at`, in ms), so nothing is drawn anew while it plays.
 import { config } from '../config'
-import { LANES, PITCHES, type Note } from './groove'
+import { lettered as spelled } from './club'
+import { LANES, type Note } from './groove'
 import { SIGNS, sign } from './signs'
 
 const TILES = LANES.map(lane => lane.c) // the floor glows in the lanes' colours
@@ -13,13 +14,13 @@ type Box = { x: number; y: number; w: number; h: number }
 export function toolLayout(width: number, height: number) {
   const slim = width <= 600, side = slim ? 12 : 16, left = Math.max(0, (width - 1240) / 2) + side, wide = width - 2 * left
   const band = slim ? 52 : 82, top = slim ? 10 : 20, foot = slim ? 12 : 28, tall = slim ? 0 : 64
-  const four = (4 - 1) * (slim ? 4 : 8), toneRows = slim || width <= 1000 ? 2 : 1, toneCols = 8 / toneRows, toneGap = slim ? 4 : 6
-  let row = slim ? 32 : 0, gap = slim ? 8 : 12, toneHigh = slim ? 28 : 38, sky = slim ? clamp(154, height * 0.225, 214) : 316
-  const rest = () => top + foot + 6 * (row + (slim ? 4 : 0)) + 5 * gap + (slim ? 4 : 12) + toneRows * toneHigh + (toneRows - 1) * toneGap
+  const four = (4 - 1) * (slim ? 4 : 8)
+  let row = slim ? 32 : 0, gap = slim ? 8 : 12, sky = slim ? clamp(154, height * 0.225, 214) : 316
+  const rest = () => top + foot + 6 * (row + (slim ? 4 : 0)) + 5 * gap
   let pad = slim ? clamp(30, (height - sky - band - rest()) / 6, 56) : tall
   const over = () => sky + band + rest() + 6 * pad - height
   if (over() > 0) sky = Math.max(slim ? 130 : 200, sky - over())
-  if (over() > 0) { const k = Math.max(0.55, 1 - over() / (6 * (row + pad) + 5 * gap + toneRows * toneHigh)); row *= k; pad *= k; gap *= k; toneHigh *= k }
+  if (over() > 0) { const k = Math.max(0.55, 1 - over() / (6 * (row + pad) + 5 * gap)); row *= k; pad *= k; gap *= k }
   const head = slim ? wide : width <= 820 ? 190 : 210, padsLeft = slim ? left : left + head + 12, padsWide = slim ? wide : wide - head - 12, one = (padsWide - four) / 4, key = slim ? 38 : 44
   const lanes = LANES.map((_, i) => {
     const y = sky + band + top + i * ((slim ? row + 4 : 0) + pad + gap), headHigh = slim ? row : pad
@@ -29,19 +30,18 @@ export function toolLayout(width: number, height: number) {
       pads: [0, 1, 2, 3].map(j => ({ x: padsLeft + j * (one + (slim ? 4 : 8)), y: y + (slim ? row + 4 : 0), w: one, h: pad })),
     }
   })
-  const toneTop = lanes[5]!.pads[0]!.y + pad + (slim ? 4 : 12), toneWide = (padsWide - (toneCols - 1) * toneGap) / toneCols, roundGap = slim ? 4 : 6, roundWide = (wide - 5 * roundGap) / 6
+  const roundGap = slim ? 4 : 6, roundWide = (wide - 5 * roundGap) / 6
   const dot = slim ? 2 : width < 700 ? 3 : 4, W = Math.max(1, Math.round(width / dot)), H = Math.round(sky / dot)
   const button = slim ? { w: 40, h: 40, gap: 6, top: 10, svg: [18, 29] } : { w: 56, h: 52, gap: 8, top: 16, svg: [24, 38] }
   const corner = (i: number): Box => ({ x: width - side - (i + 1) * button.w - i * button.gap, y: button.top, w: button.w, h: button.h })
+  const shut = corner(2), go = { x: shut.x - button.gap - (slim ? 74 : 108), y: button.top, w: slim ? 74 : 108, h: button.h }
   // The title gives way to the buttons in a very narrow panel.
-  const indent = slim ? 60 : width < 700 ? 96 : 136, size = Math.min(slim ? clamp(18, width * 0.08, 32) : clamp(42, width * 0.054, 60), (corner(2).x - left - indent - 8) / (86 * 3 / 56)), lineHigh = slim ? 40 : 52, bottom = (slim ? 13 : width < 700 ? 24 : 27) + lineHigh
+  const indent = slim ? 60 : width < 700 ? 96 : 136, size = Math.min(slim ? clamp(18, width * 0.08, 32) : clamp(42, width * 0.054, 60), (go.x - left - indent - 8) / (58 * 3 / 56)), lineHigh = slim ? 40 : 52, bottom = (slim ? 13 : width < 700 ? 24 : 27) + lineHigh
   return {
-    width, height, slim, sky, band, dot, W, H, lanes, play: corner(0), dice: corner(1), close: corner(2), icon: button.svg, corner: slim ? 10 : 12,
-    title: { x: left + indent, y: bottom - lineHigh / 2, size, bottom, right: left + indent + size * 86 * 3 / 56, left },
+    width, height, slim, sky, band, dot, W, H, lanes, play: corner(0), dice: corner(1), close: shut, go, icon: button.svg, corner: slim ? 10 : 12,
+    title: { x: left + indent, y: bottom - lineHigh / 2, size, bottom, right: left + indent + size * 58 * 3 / 56, left },
     rounds: [0, 1, 2, 3, 4, 5].map(i => ({ x: left + i * (roundWide + roundGap), y: sky + (slim ? 8 : 14) - 1, w: roundWide, h: slim ? 36 : 52 })),
-    tones: Array.from({ length: 8 }, (_, i) => ({ x: padsLeft + (i % toneCols) * (toneWide + toneGap), y: toneTop + Math.floor(i / toneCols) * (toneHigh + toneGap), w: toneWide, h: toneHigh })),
-    drop: { x: width - side - (slim ? 92 : 120), y: sky - (slim ? 4 : 8) - (slim ? 32 : 44), w: slim ? 92 : 120, h: slim ? 32 : 44 },
-    text: { pad: slim ? clamp(11, width * 0.035, 13) : width <= 820 ? 14 : 16, inset: slim ? 6 : width <= 820 ? 8 : 12, tone: slim ? 12 : 14, round: slim ? 17 : 22 },
+    text: { pad: slim ? clamp(11, width * 0.035, 13) : width <= 820 ? 14 : 16, inset: slim ? 6 : width <= 820 ? 8 : 12, round: slim ? 17 : 22 },
   }
 }
 export type ToolLayout = ReturnType<typeof toolLayout>
@@ -105,7 +105,7 @@ export function backdrop(l: ToolLayout) {
   for (const { j, row, wide } of floorRows(l)) for (const k of tiles(l, wide)) { const { x, w } = tile(l, wide, k); if (w > 0) floor.box((k + row) % 2 ? '#30256a' : '#3a2d7c', x, j, w, 1) }
   floor.box('#9c8fd0', ball.x, 0, 1, ball.y - 9); floor.box('#6a5bb0', ball.x - 1, ball.y - 10, 3, 2)
   return svg(l.width, l.height, `<rect width="100%" height="100%" fill="${EARTH}"/><rect y="${n(l.sky - 1)}" width="100%" height="${l.band}" fill="${CLAY}"/>`
-    + dots(l, picture + floor) + lettered('Claude Conga', l.title.x, l.title.y, l.title.size, INK)
+    + dots(l, picture + floor) + lettered('Conga DJ', l.title.x, l.title.y, l.title.size, INK)
     + l.lanes.map(({ name }, i) => lettered(LANES[i]!.n, name.x, name.y, l.slim ? 24 : 30, LANES[i]!.c)).join(''))
 }
 
@@ -137,23 +137,20 @@ export function ball(l: ToolLayout, at: number | undefined) {
 const SHADED = TILES.map(c => '#' + [1, 3, 5].map((at, i) => Math.round(parseInt(c.slice(at, at + 2), 16) * 0.7 + [26, 18, 64][i]! * 0.3).toString(16).padStart(2, '0')).join(''))
 
 const SCALE = [0, 2, 3, 5, 7, 8, 10], KEY = Array.from({ length: 61 }, (_, i) => 36 + i).filter(m => SCALE.includes(m % 12))
-/** The tune as blocks in the sky, white while they sound. `picked` has a white edge, `ghost` is where a click would put one. */
-export function tunePicture(l: ToolLayout, tune: Note[], { picked, ghost, isFaint, at }: { picked?: number; ghost?: number[]; isFaint: boolean; at: number | undefined }) {
+/** The tune as blocks in the sky, white while they sound. */
+export function tunePicture(l: ToolLayout, tune: Note[], { isFaint, at }: { isFaint: boolean; at: number | undefined }) {
   const { m, uw, y } = grid(l), long = new Set<number>()
   let inside = ''
-  tune.forEach(([step, pitch, length, ...chord], i) => {
+  tune.forEach(([step, pitch, length, ...chord]) => {
     const a = m + step! * uw, w = Math.max(2, length! * uw - 1), rest = new Paint(), hot = new Paint(), foot = new Paint()
     for (const down of chord) { const under = KEY[KEY.indexOf(pitch!) + down]; if (under) { rest.box('#8d7bcb', a, y(under) + 1, w, 2); hot.box('#fff', a, y(under) + 1, w, 2) } }
-    if (picked === i) rest.box('#fff', a - 1, y(pitch!) - 1, w + 2, 6)
     rest.box(LANES[5]!.c, a, y(pitch!), w, 3); hot.box('#fff', a, y(pitch!), w, 3); foot.box('#8d7bcb', a, r(y(pitch!)) + 3, w, 1)
     long.add(length!)
     const when = at === undefined ? '' : `style="animation-delay:${(step! / 8 - at / 1000 - LOOP).toFixed(3)}s"`
     inside += at === undefined ? `${rest}${foot}` : `${rest}<g class="f${length}" ${when}>${foot}</g><g class="h h${length}" ${when}>${hot}</g>`
   })
   const style = at === undefined ? '' : `<style>.h{visibility:hidden}${[...long].map(k => { const end = (k / 64 * 100).toFixed(4); return `.h${k}{animation:h${k} ${LOOP}s step-end infinite}.f${k}{animation:f${k} ${LOOP}s step-end infinite}@keyframes h${k}{0%{visibility:visible}${end}%{visibility:hidden}}@keyframes f${k}{0%{visibility:hidden}${end}%{visibility:visible}}` }).join('')}</style>`
-  const mark = new Paint()
-  if (ghost) mark.box(INK, m + ghost[0]! * uw, y(ghost[1]!), Math.max(2, 2 * uw - 1), 4)
-  return dots(l, `${style}<g opacity="${isFaint ? 0.35 : 1}">${inside}</g><g opacity=".45">${mark}</g>`)
+  return dots(l, `${style}<g opacity="${isFaint ? 0.35 : 1}">${inside}</g>`)
 }
 
 /** The lights in the floor, which change on every beat, and the dancer, who goes along with the tune and hops on the beat. `at` is where the music is, or where it stopped. */
@@ -177,18 +174,6 @@ export function floorPicture(l: ToolLayout, at: number, isMoving: boolean, isSti
     + `<g class="w">${shadow}${isStill ? dancer(0, 0, false) : [dancer(0, 1, true), dancer(0, 0, true), dancer(1, 1, true), dancer(1, 0, true)].map((inside, i) => turn(inside, i, 4, 0.25, sec)).join('')}</g>`)
 }
 
-// ---------- where a pointer is in the sky, in the panel's pixels
-export function noteAt(l: ToolLayout, tune: Note[], px: number, py: number) { // the nearest block within reach of a fingertip
-  const g = grid(l), X = px / l.dot, Y = py / l.dot; let best = -1, near = 14 / l.dot
-  tune.forEach(([at, pitch, length], i) => { const a = g.m + at! * g.uw, w = Math.max(2, length! * g.uw - 1), y = g.y(pitch!) + 2, d = Math.hypot(Math.max(a - X, 0, X - a - w), Math.max(0, Math.abs(Y - y) - 2)); if (d < near) { near = d; best = i } })
-  return best
-}
-export function spotAt(l: ToolLayout, px: number, py: number) { // the step and pitch there, if it is over the tune
-  const g = grid(l), X = px / l.dot, Y = py / l.dot, at = Math.floor((X - g.m) / g.uw)
-  if (at < 0 || at > 63 || Y < g.y(87) - 3 || Y > g.y(62) + 6) return undefined
-  return [at, PITCHES.reduce((a, m) => Math.abs(g.y(m) + 2 - Y) < Math.abs(g.y(a) + 2 - Y) ? m : a)]
-}
-
 // ---------- what is pressed
 const WAIT = '<style>svg{animation:w .5s steps(2) infinite}@keyframes w{50%{opacity:.55}}@media(prefers-reduced-motion:reduce){svg{animation:none}}</style>'
 const key = ({ w, h }: Box, fill: string, inside: string, more = '', corner = 4) => svg(w, h, `${more}<rect width="${n(w)}" height="${n(h)}" rx="${corner}" ${fill}/>${inside}`)
@@ -198,10 +183,6 @@ export const roundKey = (l: ToolLayout, i: number, isOn: boolean, isWaiting: boo
 export const padKey = (l: ToolLayout, lane: number, i: number, name: string, isOn: boolean, isOff: boolean, isWaiting: boolean) => {
   const box = l.lanes[lane]!.pads[i]!, inside = `<rect width="${n(box.w)}" height="${n(box.h)}" rx="4" fill="${isOn ? LANES[lane]!.c : PAD}"/>${sign(name, l.text.inset, box.h / 2 + l.text.pad * 0.3425, l.text.pad, isOn ? DARK : INK, isOn)}`
   return svg(box.w, box.h, `${isWaiting ? WAIT : ''}<g opacity="${isOff ? 0.45 : 1}">${inside}</g>`)
-}
-export const toneKey = (l: ToolLayout, i: number, name: string, isOn: boolean, isOff: boolean) => {
-  const box = l.tones[i]!
-  return svg(box.w, box.h, `<g opacity="${isOff ? 0.45 : 1}"><rect width="${n(box.w)}" height="${n(box.h)}" rx="4" fill="${isOn ? LANES[5]!.c : PAD}"/>${sign(name, box.w / 2, box.h / 2 + l.text.tone * 0.3425, l.text.tone, isOn ? DARK : INK, isOn, true)}</g>`)
 }
 const icon = ({ w, h }: Box, size: number, box: number, inside: string) => `<svg x="${n((w - size) / 2)}" y="${n((h - size) / 2)}" width="${size}" height="${size}" viewBox="0 0 ${box} ${box}">${inside}</svg>`
 const small = (box: Box, l: ToolLayout, colour: string, inside: string) => svg(box.w, box.h, icon(box, l.slim ? 18 : 19, 24, `<g fill="none" stroke="${colour}" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">${inside}</g>`))
@@ -216,8 +197,14 @@ export const soundKey = (l: ToolLayout, at?: number) => key(l.play, glass, icon(
 /** The button in the bar over the chat box: as tall and as round as the app's own beside it, which would put a wide edge round a picture. In the app's black or white, strong while there is music, faint while there is none. */
 export const BAR_KEY = { x: 0, y: 0, w: 38, h: 28 }
 export const barSpeaker = (isOn: boolean) => key(BAR_KEY, 'fill="currentColor" fill-opacity=".07"', `<g opacity="${isOn ? 1 : 0.4}">${icon(BAR_KEY, 18, 24, speaker('currentColor').replaceAll(' opacity=".4"', ''))}</g>`, '<style>svg{color:#1f1e1d}@media(prefers-color-scheme:dark){svg{color:#faf9f5}}</style>', 8)
+/** Pins this session: a red pin, as big a button as the one for the sound. */
+export const barPin = () => key(BAR_KEY, 'fill="currentColor" fill-opacity=".07"', icon(BAR_KEY, 18, 24, '<path fill="#e5383b" d="M15.6 2.3a1 1 0 0 1 1.4 0l4.7 4.7a1 1 0 0 1 0 1.4c-.6.6-1.5.8-2.3.6l-3.6 3.6c.5 1.7.1 3.5-1.1 4.800a1 1 0 0 1-1.400 0l-3.200-3.200-5.600 6.300-1.300.5.5-1.300 6.300-5.600-3.200-3.200a1 1 0 0 1 0-1.400c1.300-1.200 3.100-1.600 4.800-1.100L15 4.600c-.2-.8 0-1.700.6-2.300z"/>'), '<style>svg{color:#1f1e1d}@media(prefers-color-scheme:dark){svg{color:#faf9f5}}</style>', 8)
+/** The way from the desk to the game: the start's Play in the tool's own black. */
+export const goKey = (l: ToolLayout, text: string) => {
+  const made = spelled(text)!, high = l.slim ? 12 : 15, wide = (made.width / made.high) * high
+  return key(l.go, 'fill="#000"', `<g transform="translate(${n((l.go.w - wide) / 2)} ${n((l.go.h - high) / 2)}) scale(${(high / made.high).toFixed(4)})" fill="${INK}">${made.body}</g>`, '', l.corner)
+}
 export const closeKey = (l: ToolLayout) => key(l.close, glass, icon(l.close, l.icon[0]!, 24, `<path fill="none" stroke="${INK}" stroke-width="3" stroke-linecap="round" d="M5 5l14 14M19 5L5 19"/>`), '', l.corner)
-export const dropKey = (l: ToolLayout) => key(l.drop, 'fill="#000" fill-opacity=".55"', sign('Delete note', l.drop.w / 2, l.drop.h / 2 + (l.slim ? 13 : 16) * 0.3425, l.slim ? 13 : 16, INK, false, true), '', 12)
 const pips = (matrix: string, at: number[][]) => `<g transform="matrix(${matrix})">${at.map(([x, y]) => `<circle cx="${x}" cy="${y}" r=".115"/>`).join('')}</g>`
 const DICE = [['16,2.5 28,9 16,15.5 4,9', '#efe9ff', '12,6.5,-12,6.5,16,2.5', [[0.5, 0.5]]], ['4,10 16,16.5 16,29.5 4,23', '#c9b8ff', '12,6.5,0,13,4,10', [[0.27, 0.27], [0.5, 0.5], [0.73, 0.73]]], ['16,16.5 28,10 28,23 16,29.5', '#8d7bcb', '12,-6.5,0,13,16,16.5', [[0.27, 0.25], [0.27, 0.5], [0.27, 0.75], [0.73, 0.25], [0.73, 0.5], [0.73, 0.75]]]] as const
 /** Each `roll` turns it over once more. */

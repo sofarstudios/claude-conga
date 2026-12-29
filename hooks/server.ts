@@ -124,7 +124,7 @@ export async function showLive($: EngineInterface, ticket: string, sketch: strin
 }
 
 /** What someone else is drawing now: `isTaken` as soon as they have the turn, the sketch once Claude draws, `isDone` when Claude has stopped. */
-export type Live = { isTaken: boolean; by?: string; sketch?: string; isDone?: boolean; stripHeight?: number }
+export type Live = { isTaken: boolean; by?: string; /** When their time is up, if the server says. */ endsAt?: number; sketch?: string; isDone?: boolean; stripHeight?: number }
 
 /** The look of the line they are in, by what the server says of it. The main line has its own, whatever anyone says. */
 export const lookHere = (said: unknown): Style => (lineName !== EVERYONE && lookOf(said)) || styleOf(lineName)
@@ -184,5 +184,5 @@ async function fetchNew($: EngineInterface, isWanted: () => boolean, onPiece: ()
       onPiece()
     }
   }
-  onLive({ isTaken: !!line.taken, by: line.by || undefined, sketch: line.live?.sketch || undefined, isDone: line.live?.isDone === true, stripHeight: line.live?.stripHeight })
+  onLive({ isTaken: !!line.taken, by: line.by || undefined, endsAt: typeof line.msLeft === 'number' ? (await $.clock.now()) + line.msLeft : undefined, sketch: line.live?.sketch || undefined, isDone: line.live?.isDone === true, stripHeight: line.live?.stripHeight })
 }

@@ -171,6 +171,8 @@ const sheet=(w=W,h=H)=>{const k=document.createElement('canvas');k.width=w;k.hei
 // Asked for before the page has loaded, so that Chrome waits for them.
 const given=Object.fromEntries(['above','foot','strip','plain','piece','lastTile','picture'].filter(k=>GIVEN[k]).map(k=>{const i=new Image();i.src='data:image/png;base64,'+GIVEN[k];return[k,i]}))
 const load=k=>{const i=given[k],g=sheet(i.naturalWidth,i.naturalHeight);g.drawImage(i,0,0);return pixels(g,i.naturalWidth,i.naturalHeight)}
+/** The bare ground of a page, with the texture that a finished drawing has. */
+const bareGround=()=>{if(STYLE==='blacklight')return pixels(sheet());inkIn([]);return pixels(c)}
 const crop=({w,rgb},y,h)=>({w,h,rgb:rgb.subarray(y*w*3,(y+h)*w*3)})
 // Area average, so thin lines survive the smaller size.
 function shrink(src,{width:w,height:h}){
@@ -386,8 +388,8 @@ const jobs={
   /** A new turn: the bottom of the piece above, as it looks and in flat colours, and a bare canvas that begins with it. */
   async start({stripHeight:tall}){
     FOLD=tall;shown=items;if(!given.above&&SKETCH.length)inkIn(items) // the first of its line begins on the bare ground, like the rest of any page
-    const above=given.above?load('above'):SKETCH.length?pixels(c):pixels(sheet()),strip=crop(above,H-tall,tall),bare=pixels(sheet())
-    flat();const plain=crop(pixels(c),H-tall,tall);bare.rgb.set(strip.rgb)
+    const isInked=!given.above&&SKETCH.length,own=isInked?pixels(c):undefined,bare=bareGround(),above=given.above?load('above'):own??{...bare,rgb:bare.rgb.slice()},strip=crop(above,H-tall,tall)
+    shown=items;flat();const plain=crop(pixels(c),H-tall,tall);bare.rgb.set(strip.rgb)
     return{...(given.above||SKETCH.length)&&{'above.webp':hazy(above,tall)},'strip.png':await png(strip),'strip-plain.png':await png(plain),...await both('v0',bare),'edges.txt':handoffs(plain).map((p,i)=>`${i+1}. ${inWords(p,tall)}`).join('\n')}},
   /** A version of the piece being drawn. */
   async draw({name,stripHeight:tall,isMine}){

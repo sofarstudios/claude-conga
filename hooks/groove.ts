@@ -24,7 +24,7 @@ const TUNES = [
   '0:72:3:-3:-5 4:75:2 6:79:2:-2:-4 8:84:1 9:82:1 10:77:2 12:75:2:-2:-5 14:74:2 | 16:72:3:-3:-5 20:70:2 22:67:2:-2:-4 24:70:2 26:79:1 27:77:1 28:70:2:-2:-4 30:74:2 | 32:72:3:-2:-5 36:77:2 38:79:2:-2:-4 40:84:1 41:82:1 42:80:2 44:79:2:-2:-4 46:75:2 | 48:77:3:-2:-4 52:70:2 54:74:2:-2:-5 56:82:1 57:80:1 58:77:1 59:74:1 60:70:2:-3:-5 62:77:2',
 ].map(tune => notes(tune.replaceAll('|', '')))
 /** The sounds of each round: beats, hats, congas, bass, pads, lead. */
-const ROUNDS = [[3, 1, 3, 1, 0, 1], [3, 1, 3, 2, 0, 1], [3, 1, 3, 2, 2, 1], [4, 3, 1, 2, 4, 1], [0, 2, 2, 1, 1, 1], [3, 3, 3, 4, 4, 1]]
+const ROUNDS = [[3, 1, 3, 1, 0, 1], [3, 1, 3, 2, 0, 1], [3, 1, 3, 2, 2, 1], [4, 3, 1, 2, 4, 1], [0, 2, 2, 1, 1, 1], [1, 1, 1, 1, 1, 1]]
 
 /** `v` is how loud a lane is in the mix. */
 export const LANES: { n: string; c: string; v: number; p: Pattern[] }[] = [
@@ -54,41 +54,32 @@ export const LANES: { n: string; c: string; v: number; p: Pattern[] }[] = [
     { n: 'Tape', t: 'tape', x: '7.........5.....' },
     { n: 'Glow', t: 'glow', x: '7...............' }] },
   { n: 'Lead', c: '#c9b8ff', v: 0.46, p: [
-    { n: 'Pulse', d: 0.25 }, { n: 'Flute', v: 'flute' }, { n: 'Piano', v: 'piano' },
+    { n: 'Sweep', d: 0.25, tone: { sweep: 1 } }, { n: 'Flute', v: 'flute' }, { n: 'Piano', v: 'piano' },
     { n: 'Pluck', d: 0.25, tone: { v: 1.7, pluck: 0.34, wah: [9, 1.6, 0.09] } }] },
 ]
-/** Takes on the Pulse lead; none picked means the plain one. d: how wide the pulse is, d2: that of the octave below, det: stacked copies in cents, cut/q: filter, a/r: attack and release, v: level, so that all are as loud. */
-export const TONES: { n: string; [knob: string]: unknown }[] = [
-  { n: 'Thin', v: 1.7, d: 0.1, d2: 0.125, cut: 6500 },
-  { n: 'Hollow', v: 0.92, d: 0.5, d2: 0.5, cut: 2300 },
-  { n: 'Fat', v: 0.8, det: [-13, 0, 13] },
-  { n: 'Sweep', sweep: 1 },
-  { n: 'Soft', v: 1.1, a: 0.035, r: 0.11, cut: 1500 },
-  { n: 'Octave', up: 0.5 },
-  { n: 'Flip', flip: 1, d: 0.25 },
-  { n: 'Wah', q: 7, wah: [1.4, 7, 0.1], glide: 0.04 },
-]
+/** The last round's own first lead. q: filter, wah: where the filter opens from and to, and how fast. */
+const WAH: Pattern = { n: 'Wah', d: 0.25, tone: { q: 7, wah: [1.4, 7, 0.1], glide: 0.04 } }
 
 /** The last round has a bank of its own from the start, once thrown with the dice. */
-const LAST: Bank = { r: [0, -1, -2, -3], g: 'c0,-1,-2,-3', p: [
-  [{ n: 'Dembow', g: '0Dembow', k: '9...7...9...7...', d: '...8..7....8..7.', t: '..........4....5' }, { n: 'Tribal', g: '0Tribal', k: '9...9...9...9...', r: '5..6..5..6..5.6.' }, { n: 'Half time', g: '0Half time', k: '9.....6...7.....', c: '........8.......', r: '...4.........3..' }, { n: 'Heartbeat', g: '0Heartbeat', k: '9..7....9..7....' }],
-  [{ n: 'Sixteens', g: '1Sixteens', h: '6353635363536354', o: '..5...5...5...6.' }, { n: 'Ticks', g: '1Ticks', h: '7..6.7..6.7..6.5' }, { n: 'Shaker', g: '1Shaker', s: '4.83428442834386' }, { n: 'Open air', g: '1Open air', o: '..7..6....7..6..', s: '.3.3.3.3.3.3.3.3' }],
-  [{ n: 'Cascade', g: '2Cascade', a: '6..5..6..5..6...', l: '..6....5....6...', s: '....7.......7...', w: '.4..3..4...3..4.' }, { n: 'Rolling', g: '2Rolling', a: '..5..5.6..5..5.6', l: '6..4....6...4...' }, { n: 'Cross step', g: '2Cross step', a: '...6..5..6..5..6', l: '6....5....6.....', s: '....4.......7...' }, { n: 'Answer', g: '2Answer', a: '.........6.66.6.', l: '......6.........', s: '....7...........' }],
-  [{ n: 'Strut', g: '3Strut', f: 1.1, b: notes('0:0:2 2:2:2 4:4:2 6:3:2 8:0:2 10:6:2 12:4:2 14:-1:2') }, { n: 'Bounce', g: '3Bounce', f: 1, b: notes('0:0:2 3:7:2 6:0:2 8:7:2 11:4:2 14:7:2') }, { n: 'Rubber', g: '3Rubber', f: 1.6, b: notes('0:0:1 2:7:1 6:4:1 8:0:1 10:6:1 14:7:1') }, { n: 'Gallop', g: '3Gallop', f: 1.1, b: notes('0:0:2 2:0:1 3:0:1 4:0:2 6:0:1 7:4:1 8:0:2 10:7:1 11:4:1 12:0:2 14:-1:2') }],
-  [{ n: 'Tape', g: '4Tape', t: 'tape', x: '7.........5.....' }, { n: 'Warm pad', g: '4Warm pad', t: 'pad', x: '7...............' }, { n: 'Choir', g: '4Choir', t: 'choir', x: '7...............' }, { n: 'Glow', g: '4Glow', t: 'glow', x: '7...............' }],
+const LAST: Bank = { r: [-4, -3, -2, -3], g: 'c-4,-3,-2,-3', p: [
+  [{n: 'Skippy', g: '0Skippy', k: '9...9...9..59...', c: '....8.......8..3', r: '45.5....4544555.'}, {n: 'Four floor', g: '0Four floor', k: '9...9...9...9...', c: '....8.......8..3'}, {n: 'Tribal', g: '0Tribal', k: '9...9...9...9...', r: '..5.4.4..5.4.5.4'}, {n: 'Dembow', g: '0Dembow', k: '9...7...9...7...', d: '...8..7....8..7.', t: '..........4....5'}],
+  [{n: 'Shaker', g: '1Shaker', s: '42834.8342834285'}, {n: 'Sixteens', g: '1Sixteens', h: '7463646364536354'}, {n: 'Offbeat', g: '1Offbeat', o: '..7...7...7...7.'}, {n: 'Open air', g: '1Open air', o: '..7....7.....7..', s: '.3.3.3.3.3.3.3.3'}],
+  [{n: 'Answer', g: '2Answer', a: '.........6......', l: '......6.........', s: '....7...........'}, {n: 'Cascade', g: '2Cascade', a: '.4..4..6...4..6.', l: '...4....6.....6.', s: '....7.......7...', w: '.3..4..2..2..3..'}, {n: 'Cross step', g: '2Cross step', a: '...5..6..6..6..6', l: '5....4.....6....', s: '....4.......7...'}, {n: 'Tumbao', g: '2Tumbao', s: '....7.......7...', a: '......6.......67', l: '.....65.........'}],
+  [{n: 'Offbeat', g: '3Offbeat', f: 1.3, b: [[2, 0, 2], [6, 0, 2], [10, 7, 2], [14, 7, 2]]}, {n: 'Bounce', g: '3Bounce', f: 1, b: [[0, 4, 2], [2, 7, 1], [3, 0, 2], [6, 7, 2], [10, 4, 1], [11, 7, 2], [14, 0, 2]]}, {n: 'Strut', g: '3Strut', f: 1.1, b: [[0, 0, 2], [2, 0, 2], [4, 6, 2], [6, 3, 2], [8, 3, 2], [10, -1, 2], [12, 2, 2], [14, 0, 2]]}, {n: 'Rubber', g: '3Rubber', f: 1.6, b: [[0, 0, 1], [2, 6, 1], [3, 4, 1], [6, 6, 1], [10, 7, 1], [11, 4, 1], [14, 4, 1]]}],
+  [{n: 'Glow', g: '4Glow', t: 'glow', x: '7...............'}, {n: 'Choir', g: '4Choir', t: 'choir', x: '7...............'}, {n: 'Tape', g: '4Tape', t: 'tape', x: '7.........5.....'}, {n: 'Warm pad', g: '4Warm pad', t: 'pad', x: '7...............'}],
 ] }
 
 // ---------- what the player has made of it
 const copy = <T>(x: T): T => JSON.parse(JSON.stringify(x))
-type State = { track: Round[]; round: number; mute: number[]; nope: Record<string, number>; tune: Record<number, Note[]>; tone: number }
-const fresh = (): State => ({ track: ROUNDS.map((lanes, i) => [...lanes, i, ...(i === 5 ? [copy(LAST)] : [])] as unknown as Round), round: 0, mute: LANES.map(() => 0), nope: {}, tune: {}, tone: 1 + TONES.findIndex(tone => tone.n === 'Wah') })
+type State = { track: Round[]; round: number; mute: number[]; nope: Record<string, number> }
+const fresh = (): State => ({ track: ROUNDS.map((lanes, i) => [...lanes, i, ...(i === 5 ? [copy(LAST)] : [])] as unknown as Round), round: 0, mute: LANES.map(() => 0), nope: {} })
 export let S = fresh()
 /** Alone, a lane beats every mute. It is not kept. */
 export let solo = LANES.map(() => 0)
 export const isHeard = (lane: number) => solo.some(Boolean) ? !!solo[lane] : !S.mute[lane]
-export const bankOf = (round: Round, lane: number) => (lane < 5 && round[7]?.p[lane]) || LANES[lane]!.p
+export const bankOf = (round: Round, lane: number) => (lane < 5 && round[7]?.p[lane]) || (lane === 5 && round[6] === 5 ? [WAH, ...LANES[5]!.p.slice(1)] : LANES[lane]!.p)
 const patternOf = (round: Round, lane: number) => round[lane] ? bankOf(round, lane)[(round[lane] as number) - 1] : undefined
-export const tuneOf = (r = S.round) => S.tune[S.track[r]![6]] ?? TUNES[S.track[r]![6]]!
+export const tuneOf = (r = S.round) => TUNES[S.track[r]![6]]!
 
 /** All that picture/sound.html needs to play a round. */
 export function sceneOf(r = S.round) {
@@ -96,74 +87,29 @@ export function sceneOf(r = S.round) {
   return {
     lanes: LANES.map((_, i) => patternOf(round, i) ?? null), levels: LANES.map((lane, i) => isHeard(i) ? lane.v : 0),
     roots: own?.r ?? ROOT, chords: own ? own.r.map(root => VOICE[root]!) : CHORD,
-    notes: tuneOf(r), tone: lead?.tone ?? (round[5] === 1 ? TONES[S.tone - 1] : undefined) ?? null,
+    notes: tuneOf(r), tone: lead?.tone ?? null,
   }
 }
 export type Scene = ReturnType<typeof sceneOf>
 
-let past: string[] = []
 let isRead = false
 export async function readGroove($: EngineInterface) {
   if (isRead) return
   isRead = true
-  const kept = await $.store.get('groove').catch(() => undefined) as { rev?: number; state?: State; past?: string[] } | undefined
+  const kept = await $.store.get('groove').catch(() => undefined) as { rev?: number; state?: State } | undefined
   if (kept?.state && kept.rev !== config.music.rev) await $.store.set('groove-before', kept).catch(() => {}) // what they had made is not lost
   if (kept?.rev !== config.music.rev || !kept.state) return
   S = { ...fresh(), ...kept.state }
-  past = kept.past ?? []
 }
-export function keepGroove($: EngineInterface) { void $.store.set('groove', { rev: config.music.rev, state: S, past: past.slice(-10) }).catch(() => {}) }
-export function forgetGroove() { S = fresh(); solo = LANES.map(() => 0); past = []; isRead = false }
+export function keepGroove($: EngineInterface) { void $.store.set('groove', { rev: config.music.rev, state: S }).catch(() => {}) }
+export function forgetGroove() { S = fresh(); solo = LANES.map(() => 0); isRead = false }
 
-/** Does something that can be undone. */
-function edit(change: () => void) {
-  past.push(JSON.stringify([S.track, S.nope, S.tune]))
-  if (past.length > 60) past.shift()
-  change()
-}
-export function undo() {
-  const was = past.pop()
-  if (was) [S.track, S.nope, S.tune] = JSON.parse(was)
-  return !!was
-}
 export const pickRound = (r: number) => { S.round = r }
-export const pickSound = (lane: number, sound: number) => edit(() => { const round = S.track[S.round]!; round[lane] = round[lane] === sound ? 0 : sound })
-export function pickTone(tone: number) { // the lit one again for the plain Pulse
-  const round = S.track[S.round]!, isOn = round[5] === 1
-  S.tone = isOn && S.tone === tone ? 0 : tone
-  if (!isOn) edit(() => { round[5] = 1 })
-}
+export const pickSound = (lane: number, sound: number) => { const round = S.track[S.round]!; round[lane] = round[lane] === sound ? 0 : sound }
+/** Nobody is at the desk: on to the next round, and after the last the first again. */
+export const nextRound = () => { S.round = (S.round + 1) % S.track.length }
 export const pressMute = (lane: number) => { S.mute[lane] = S.mute[lane] ? 0 : 1 }
 export const pressSolo = (lane: number) => { solo[lane] = solo[lane] ? 0 : 1 }
-
-// ---------- the tune, note by note
-/** The pitches a note can have: all in the scale, so that no move sounds wrong. */
-export const PITCHES = Array.from({ length: 26 }, (_, i) => 62 + i).filter(m => [0, 2, 3, 5, 7, 8, 10].includes(m % 12))
-const change = (work: (tune: Note[]) => void) => edit(() => { const own = S.track[S.round]![6]; work(S.tune[own] = copy(tuneOf())) })
-/** Moves a note. While it is dragged only the first move is one to undo. */
-export function moveNote(i: number, pitch: number, isDragged = false) {
-  if (isDragged) S.tune[S.track[S.round]![6]]![i]![1] = pitch
-  else change(tune => { tune[i]![1] = pitch })
-}
-/** Makes a note longer or shorter by a step, as far as the next note or the end. Says whether it could. */
-export function stretchNote(i: number, by: number) {
-  const tune = tuneOf(), [at, , long] = tune[i]! as [number, number, number], to = long + by
-  if (to < 1 || at + to > Math.min(64, ...tune.map(n => n[0]!).filter(x => x > at))) return false
-  change(own => { own[i]![2] = to })
-  return true
-}
-export const dropNote = (i: number) => change(tune => { tune.splice(i, 1) })
-/** One note at a time: a note already on that step moves, a longer one before it is cut short. Says which it is now. */
-export function addNote(at: number, pitch: number) {
-  change(tune => {
-    const same = tune.find(n => n[0] === at)
-    if (same) { same[1] = pitch; return }
-    for (const n of tune) if (n[0]! < at && n[0]! + n[2]! > at) n[2] = at - n[0]!
-    tune.push([at, pitch, Math.min(2, Math.min(64, ...tune.map(n => n[0]!).filter(x => x > at)) - at)])
-    tune.sort((a, b) => a[0]! - b[0]!)
-  })
-  return tuneOf().findIndex(n => n[0] === at)
-}
 
 // ---------- the dice: a round gets a bank of its own. Every pattern has a style, and what was audible as they rolled is marked down, so later ones lean away from it.
 const PROGS = [[0, 0, -2, -1], [0, -4, 0, -4], [-2, -1, 0, 0], [0, 2, -1, -4], [0, 0, 0, 0], [-4, -3, -2, -3], [0, -1, -2, -1], [0, -1, -2, -3]]
@@ -215,12 +161,10 @@ function draw4(styles: string[]) {
   return out
 }
 export function rollDice() {
-  edit(() => {
-    const old = S.track[S.round]!, dislike = (style?: string) => { if (style) S.nope[style] = (S.nope[style] ?? 0) + 1 }
-    for (let i = 0; i < 5; i++) { const p = patternOf(old, i); if (p) dislike(p.g ?? i + p.n) }
-    dislike(old[7]?.g)
-    const p = STYLES.map((styles, i) => draw4(Object.keys(styles).map(n => i + n)).map(g => ({ n: g.slice(1), g, ...styles[g.slice(1)]!() })))
-    const was = old[7]?.r.join(), g = draw4(PROGS.filter(q => q.join() !== was).map(q => 'c' + q))[0]!
-    S.track[S.round] = [...[0, 1, 2, 3, 4].map(i => old[i] ? 1 : 0), old[5], old[6], { p, r: g.slice(1).split(',').map(Number), g }] as unknown as Round // the first is always the likeliest style
-  })
+  const old = S.track[S.round]!, dislike = (style?: string) => { if (style) S.nope[style] = (S.nope[style] ?? 0) + 1 }
+  for (let i = 0; i < 5; i++) { const p = patternOf(old, i); if (p) dislike(p.g ?? i + p.n) }
+  dislike(old[7]?.g)
+  const p = STYLES.map((styles, i) => draw4(Object.keys(styles).map(n => i + n)).map(g => ({ n: g.slice(1), g, ...styles[g.slice(1)]!() })))
+  const was = old[7]?.r.join(), g = draw4(PROGS.filter(q => q.join() !== was).map(q => 'c' + q))[0]!
+  S.track[S.round] = [...[0, 1, 2, 3, 4].map(i => old[i] ? 1 : 0), old[5], old[6], { p, r: g.slice(1).split(',').map(Number), g }] as unknown as Round // the first is always the likeliest style
 }

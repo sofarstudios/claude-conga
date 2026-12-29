@@ -1,5 +1,6 @@
 // What is written and pressed on the start screen: the name field, the headline and the buttons. The room behind them is in night.ts.
 import { LETTERING, LETTERS, NAME_LETTERS } from './lettering'
+import { ticking } from './night'
 
 const n = (v: number) => String(Math.round(v * 10) / 10)
 
@@ -43,7 +44,7 @@ export function fitName(text: string) {
 }
 
 /** Words in the game's own capitals, or a name as it was typed and in the title's font; nothing when a letter has no outline, as in a name in another script. */
-function lettered(text: string, isName = false) {
+export function lettered(text: string, isName = false) {
   const whole = LETTERING[text]
   if (whole) return { width: whole.width, high: whole.high, body: `<path d="${whole.d}"/>` }
   let x = 0, body = ''
@@ -137,6 +138,30 @@ export function clubPlace(lines: string[], small: string, width: number, height:
       ? `<g transform="translate(${n((width - wide) / 2)} ${n(top)}) scale(${(tall / word.made.high).toFixed(4)})" fill="#fff" stroke="#1a1430" stroke-width="${n((edge * word.made.high) / tall)}" stroke-linejoin="round" paint-order="stroke">${word.made.body}</g><g transform="translate(${n((width - wide) / 2)} ${n(top)}) scale(${(tall / word.made.high).toFixed(4)})" fill="#fff">${word.made.body}</g>`
       : `<text x="${n(width / 2)}" y="${n(top + tall)}" text-anchor="middle" font-family="system-ui, sans-serif" font-weight="800" font-size="${n(tall * 1.4)}" fill="#fff" stroke="#1a1430" stroke-width="${n(edge)}" stroke-linejoin="round" paint-order="stroke">${word.text.replace(/&/g, '&amp;').replace(/</g, '&lt;')}</text>`
   }).join('') + '</svg>'
+}
+
+/** In the lobby, over the button and as wide: who is drawing, on the left, and the time they have left, on the right. Black and see-through like the name field. */
+export function clubCard(name: string, words: string, ms: number | undefined, width: number, height: number) {
+  const pad = height * 0.26, big = height * 0.3, sum = (said: string) => [...said].reduce((w, c) => w + (c === ':' ? 230 : LETTERS[c]![0]), 0), room = ms === undefined ? 0 : (sum('0:00') / HIGH) * big + pad
+  const put = (said: string, x: number, y: number, high: number, most: number, opacity: number) => {
+    const made = lettered(said, true), wide = made ? made.width / made.high : said.length * 0.95, tall = Math.min(high, most / wide)
+    return made ? `<g transform="translate(${n(x)} ${n(y + (high - tall) / 2)}) scale(${(tall / made.high).toFixed(4)})" fill="#fff" fill-opacity="${opacity}">${made.body}</g>`
+      : `<text x="${n(x)}" y="${n(y + high)}" font-family="system-ui, sans-serif" font-weight="800" font-size="${n(tall * 1.4)}" fill="#fff" fill-opacity="${opacity}">${said.replace(/&/g, '&amp;').replace(/</g, '&lt;')}</text>`
+  }
+  // Each digit is drawn once and used wherever it comes, or the picture would be too big for the app.
+  const used = '0123456789'.split('').map(c => `<path id="d${c}" d="${LETTERS[c]![1]}"/>`).join('') + `<g id="dd">${[260, 560].map(y => `<circle cx="100" cy="${y}" r="62"/>`).join('')}</g>`
+  const digits = (said: string) => {
+    let x = 0, body = ''
+    for (const c of said) {
+      const cell = c === ':' ? 230 : LETTERS['0']![0] // all as wide as a nought, so that nothing moves as it counts
+      body += `<use href="#d${c === ':' ? 'd' : c}" x="${Math.round(x + (c === ':' ? 0 : (cell - LETTERS[c]![0]) / 2))}"/>`; x += cell
+    }
+    return body
+  }
+  const long = 230 + 3 * LETTERS['0']![0] - 60, clockAt = `translate(${n(width - pad - (long / HIGH) * big)} ${n((height - big) / 2)}) scale(${(big / HIGH).toFixed(4)})`
+  const most = width - 2 * pad - room, top = height * 0.23
+  return `<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}" viewBox="0 0 ${width} ${height}"><rect width="${width}" height="${height}" rx="${n(height * 0.24)}" fill="#000" fill-opacity=".55"/>`
+    + put(name, pad, top, height * 0.21, most, 1) + put(words, pad, top + height * 0.36, height * 0.155, most, 0.65) + (ms === undefined ? '' : `<defs>${used}</defs><g fill="#fff" transform="${clockAt}">${ticking(ms, digits)}</g>`) + '</svg>'
 }
 
 /** Words where the button would be, plain, so that nobody tries to press them. A dark edge keeps them clear of the lights. */

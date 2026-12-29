@@ -4,9 +4,11 @@ export type Playing = boolean
 export type AtLine = boolean
 /** `isIn`: the line they are in, by its full name; empty before they are in any. */
 export type InLine = string
+/** `pin`: whether the button that pins this session is in the bar: from the first shared drawing until it is pressed. */
+export type Pin = 'none' | 'offered' | 'done'
 
 declare module 'claude-code' {
   interface PluginState {
-    conga: { isPlaying: Playing; isAtLine: AtLine; isIn: InLine }
+    conga: { isPlaying: Playing; isAtLine: AtLine; isIn: InLine; pin: Pin }
   }
 }

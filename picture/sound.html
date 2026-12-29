@@ -1,5 +1,5 @@
 <!doctype html><!-- The sound of Claude Conga: every note is made here from sums, with no recordings, in a hidden Chrome. hooks/groove.ts says what to play, hooks/player.ts starts this
-     and reads the answer out of the page. A job is either loops of four bars, or the notes of the lead one by one, to hear a note as it is moved. -->
+     and reads the answer out of the page. Each is a loop of four bars. -->
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'">
 <meta charset=utf8><body><script>
 const GIVEN=/*GIVEN*/null,MIX=GIVEN.mix;
@@ -149,13 +149,8 @@ async function loop(scene){
  const buf=await off.startRendering(),L=buf.getChannelData(0),R=buf.getChannelData(1),from=Math.round(2*bar*rate),n=Math.round(4*bar*rate);
  // `tails`: what comes after each beat, fading out, for when something else takes over there.
  return{loop:text(L,R,from,n),tails:Array.from({length:16},(_,i)=>text(L,R,from+i*n/16,GIVEN.tail,1))}}
-/** One note of the lead for each pitch, for as long as it rings. */
-async function notes(scene){
- const long=GIVEN.long,off=new OfflineAudioContext(2,Math.round(GIVEN.pitches.length*long*rate),rate),{bus}=desk(off,scene.levels),e=voices(off,5,bus[5]);
- GIVEN.pitches.forEach((m,i)=>e.step({...scene,notes:[[0,m,2]]},0,0,i*long+.005));
- const buf=await off.startRendering(),n=Math.round(long*rate);return GIVEN.pitches.map((_,i)=>text(buf.getChannelData(0),buf.getChannelData(1),i*n,n))}
 // Chrome gives the page back once it has loaded, and a frame that is still being written holds that up until the sound is done.
 const hold=document.body.appendChild(document.createElement('iframe')).contentDocument;hold.open();
-(async()=>{let said;try{const files=[];for(const scene of GIVEN.scenes)files.push(await(GIVEN.job==='notes'?notes:loop)(scene));said={ok:true,files}}catch(e){said={ok:false,error:String(e?.message??e)}}
+(async()=>{let said;try{const files=[];for(const scene of GIVEN.scenes)files.push(await loop(scene));said={ok:true,files}}catch(e){said={ok:false,error:String(e?.message??e)}}
  document.body.textContent='CONGA'+JSON.stringify(said)+'CONGA';hold.close()})();
 </script>

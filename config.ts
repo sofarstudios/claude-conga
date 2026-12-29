@@ -5,15 +5,15 @@ export const config = {
   /** /conga: the hint after it, the words suggested as it is typed, and what it says to a word it does not know. */
   command: {
     /** In the app's list of commands. The desktop app shows neither the hint nor the suggestions, so the words are here too. */
-    about: 'Play Claude Conga. Add main for the main line, new for your own line, dj to make the music, or a line number like 5412',
-    hint: '[main, new, dj, style or line number]',
-    words: { main: 'Go to the main line', new: 'Start your own line', dj: 'Make the music' },
-    help: 'Use /conga main for the main line, /conga new for a line of your own, /conga dj to make the music, or /conga 5412 for a line with a number.',
+    about: 'Play Claude Conga. Add main for the main line, new for your own line, line to see which you are in, dj to make the music, or a line number like 5412',
+    hint: '[main, new, line, dj, style or line number]',
+    words: { main: 'Go to the main line', new: 'Start your own line', line: 'See which line you are in', dj: 'Make the music' },
+    help: 'Use /conga main for the main line, /conga new for a line of your own, /conga line to see which line you are in, /conga dj to make the music, or /conga 5412 for a line with a number.',
     /** Said in the chat when the bar's button turns the sound on or off. */
-    sound: { on: 'Sound is on. To DJ, type `/conga dj`', off: 'Sound is off' },
+    sound: { on: 'Sound is on. To DJ, type `/conga dj`', off: 'Sound is off. To DJ, type `/conga dj`' },
     /** The look of a line, which only a private one can change. */
     style: {
-      how: 'Type /conga style black-light or /conga style classic',
+      how: 'Type /conga style party or /conga style classic',
       row: 'Show this line in {name}',
       main: 'The main line is always Classic. Start your own with /conga new to change its style.',
       done: 'Line {number} is now in {name}.',
@@ -59,15 +59,13 @@ export const config = {
   /** The big button for those waiting in line. */
   startOwn: 'Start Your Own Line',
   /** The game bar's button in any line but everyone's, and the two rows it puts in the chat. The link opens the website, which passes the number on. */
-  invite: 'Invite Friends',
-  /** Next to it, also in private lines only: it says how to change the line's look. */
-  styleButton: 'Style',
+  invite: 'Invite',
   invited: { tell: 'Tell your friends to type `/conga {number}` in Claude Code.', link: "Don't have Claude Conga? Share [this link]({link})." },
   inviteCopied: 'Link copied',
   /** To Get In Line while Claude is in the middle of an answer in the same chat. */
   chatBusy: 'Claude is still answering in this chat. Get in line when it is done',
-  /** The lobby, big: where they are in line. {n} is how many are ahead. */
-  lobby: { next: ['You are', 'next'], one: ['1 person', 'ahead of you'], more: ['{n} people', 'ahead of you'], turn: ['Your turn'], elsewhere: ['Your turn is open', 'in another window'] },
+  /** The lobby, big: where they are in line. {n} is their place, as in 2nd. */
+  lobby: { next: ['You are next'], more: ['You are {n}'], drawing: 'is drawing', turn: ['Your turn'], elsewhere: ['Your turn is open', 'in another window'] },
   /** In place of how many are ahead, while the player's own turn in another window holds up this one. */
   elsewhere: 'You have a turn open in another window',
   /** When a drawing was shared, but the line could not be fetched to show it in. */
@@ -89,8 +87,9 @@ export const config = {
   /** During a turn, this often a window notes on this computer that it is still open. After `goneMs` without a note another window may pick its turn up. */
   heldMs: 4000,
   goneMs: 15_000,
-  /** While the line is on screen, this often the game looks for new pieces; six times less often once nothing has come for a while. */
+  /** While the line is on screen, this often the game looks for new pieces; six times less often once nothing has come for a while. A private line is asked after more often, as its look can change. */
   watchMs: 10_000,
+  watchOwnMs: 5000,
   /** The same while someone is drawing, and how often the drawer's game sends what Claude has drawn so far. */
   liveMs: 2000,
   /** And how often it looks while Claude is drawing, so that the finished drawing is inked at once. */
@@ -103,19 +102,27 @@ export const config = {
   /** Coming to a line that is further ahead than this, a player gets only its newest pieces: each takes a few seconds to ink. */
   piecesToFetch: 12,
   /** What the game bar says, by state, always with the ball in front. */
-  gameBar: { ball: '🪩', idle: 'Claude Conga', updated: 'Claude Conga updated to {version}', start: 'Open', starting: 'Loading', drawing: 'Claude is drawing', someone: '{name} is drawing', nameless: 'Someone', drawn: 'Keep going or share it.', inking: 'Inking', sharing: 'Sharing', unshared: 'Your drawing is not shared yet', yours: 'Your turn {name}!', leave: 'Leave Line', pass: 'Pass', dev: 'Dev mode' },
+  gameBar: { ball: '🪩', idle: 'Claude Conga', updated: 'Claude Conga updated to {version}', start: 'Open', starting: 'Loading', drawing: 'Claude is drawing', someone: '{name} is drawing', drawn: 'Keep going or share it.', inking: 'Inking', sharing: 'Sharing', unshared: 'Your drawing is not shared yet', yours: 'Your turn {name}!', leave: 'Leave', pass: 'Pass', dev: 'Dev mode' },
   full: { width: 1920, height: 1080 },
   small: { width: 800, height: 450 },
   /** How long everything takes to move from one step of the start to the next. */
   goMs: 950,
   /** The first button of all, and what the bar says while it is there. */
   playButton: 'Play',
-  playBar: 'Press Play to join the party',
-  /** What the bar says over the whole line, after a drawing is shared: with nobody drawing, and after "Jazzy Capybara is drawing." */
-  nextBar: 'Press Get In Line to draw again',
-  nextWhile: 'Press Get In Line to go next.',
-  /** The music, off until the player turns it on. `mix` is the desk it goes through, 40 is an echo and a room as they were made. A new sound takes about 2.5 seconds to make and comes in on the next bar; `aheadMs` is what it takes to hand it to the app, what played before goes `crossMs` after that, and `lagMs` is how long the app takes to be heard, so that the dancer keeps time. On a Mac a sound file holds `rounds` times four bars; other computers take no more than 1 MB, which is once at a lower rate. Change `rev` when the tunes in hooks/groove.ts change, and everyone starts from those again. */
-  music: { mix: { bpm: 120, depth: 80, filter: 100, delay: 30, reverb: 40 }, gain: 0.6, rounds: 4, aheadMs: 250, crossMs: 90, lagMs: 200, rev: 2 },
+  playBar: '{here}. Press Play to join the party',
+  /** Which line they are in: what /conga line says, and the start of what the bar says. {line} is what they would type. */
+  here: 'You are in {line}',
+  /** What the bar says over the whole line, after a drawing is shared: with nobody drawing, and with someone. */
+  nextBar: '{here}. Press Get In Line to draw again',
+  nextWhile: '{name} is drawing in {line}. Press Get In Line to go next.',
+  /** Buttons over the line once a drawing is shared. Pin puts the session with the pinned ones in the sidebar, and is there until it is pressed. */
+  fullButton: 'Full Screen',
+  pinButton: 'Pin',
+  pinFailed: 'This session could not be pinned',
+  /** What /conga line says where there is no server. */
+  alone: 'You are playing alone',
+  /** The music, off until the player turns it on. `mix` is the desk it goes through, 40 is an echo and a room as they were made. A new sound takes about 2.5 seconds to make and comes in on the next bar, another round when the one before has gone round; `aheadMs` is what it takes to hand it to the app, what played before goes `crossMs` after that, and `lagMs` is how long the app takes to be heard, so that the dancer keeps time. A round goes round `times` times, and then the next one comes, unless somebody is at the desk. Change `rev` when the tunes in hooks/groove.ts change, and everyone starts from those again. */
+  music: { mix: { bpm: 120, depth: 80, filter: 100, delay: 30, reverb: 40 }, gain: 0.6, times: 2, aheadMs: 250, crossMs: 90, lagMs: 200, rev: 2 },
   /** How the beams on the start screen go with the kick: how much brighter at most (1 is full), how long they take to get there, and how fast they sink back. */
   lights: { peak: 0.45, riseMs: 160, fadeMs: 320 },
   /** How blurred the drawing above is during a turn, in the picture's own pixels: more hides more. */
