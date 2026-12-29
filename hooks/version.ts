@@ -17,6 +17,12 @@ export async function checkComputer($: EngineInterface) {
     : await findChrome($).then(() => '', () => config.needs.chrome)
 }
 
+/** Whether this session is drawn only where the game is not played: a terminal, an editor or a phone. One that is drawn nowhere yet may be the desktop app's, before it has come up. */
+export async function isElsewhere($: EngineInterface) {
+  const surfaces = await $.session.surfaces().catch(() => [])
+  return surfaces.length > 0 && !surfaces.includes('desktop')
+}
+
 /** What a newer version means here: nothing, an offer, or no play without it. */
 export let outdated: '' | 'offer' | 'must' = ''
 /** The version an update did not bring, though the server knows of it: it is not offered again, unless this one can no longer play. */

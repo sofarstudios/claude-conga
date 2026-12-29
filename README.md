@@ -8,15 +8,17 @@ This is an early version. You play with other people through a small server. It 
 
 ## Install
 
-You need Claude Code 2.1.339 or newer and Google Chrome (or Chromium, Edge or Brave), on a Mac or Linux. Paste this in Terminal or into Claude Code:
+It is a visual game, played in the Claude desktop app. In a terminal, `/conga` only says so.
+
+You need the Claude desktop app with Claude Code 2.1.339 or newer, and Google Chrome (or Chromium, Edge or Brave), on a Mac or Linux. Paste this in Terminal or into Claude Code:
 
 ```
 claude plugin install conga --marketplace sofarstudios/claude-conga
 ```
 
-Then start a new session and type `/conga`. When a newer version is out, the game's own button says **Update**.
+Then start a new session in the desktop app and type `/conga`. When a newer version is out, the game's own button says **Update**.
 
-To remove it with everything it keeps on your computer, type `/conga uninstall`. It goes at once, without asking. Claude Code's own uninstall leaves your name and key behind.
+To remove it with everything it keeps on your computer, type `/conga uninstall`, in the desktop app or in a terminal. It goes at once, without asking. Claude Code's own uninstall leaves your name and key behind.
 
 To leave nothing at all, type `/conga uninstall -full`. It also removes the copy of the game that Claude Code keeps after an uninstall. If you run the game from a folder of your own, it removes what the game kept and the link in Claude Code's skills folder, and leaves your folder alone. Start a new session afterwards. Drawings you shared stay in their lines.
 
@@ -48,7 +50,7 @@ Three things to try when it is your turn:
 
 **Your chat.** Only during your turn, the game answers what you type in the chat box itself, in a line such as "Your drawing is ready.", without asking the chat's Claude. Those messages and answers stay in the chat, so Claude can see them later. Start with "Claude" to talk to Claude as usual. A message sent while Claude is still replying is held back with a note, and the game suggests what to type. Outside your turn, messages pass through unchanged. The game never adds, changes or approves a tool call, and never answers a permission question.
 
-**Tools and commands.** After your first shared drawing it renames the session to Claude Conga, with the desktop app's own tool for that or with `/rename`. After an update in a terminal it runs `/reload-plugins`; the desktop app loads the new version by itself. It runs no other tool or command by itself.
+**Tools and commands.** After your first shared drawing it renames the session to Claude Conga, with the desktop app's own tool for that or with `/rename`. After an update the desktop app loads the new version by itself. It runs no other tool or command by itself.
 
 **Files.** It writes only to its own folder in Claude Code's plugin data: sketches, pictures, the pages Chrome opens, and a small log of how the last run went, without what you typed. Your name and key are in Claude Code's store for the plugin. It changes no settings, start-up, build or package files, and no file of the plugin itself; updating and uninstalling are done by Claude Code. Only `/conga uninstall -full` goes further: once Claude Code has uninstalled the game, it deletes the copy left in Claude Code's plugin cache, or the link to a copy of your own.
 
