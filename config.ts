@@ -113,14 +113,15 @@ export const config = {
   goMs: 950,
   /** The first button of all, and what the bar says while it is there. */
   playButton: 'Play',
-  playBar: '{here}. Press Play to join the party',
-  /** Which line they are in: what /conga line says, and the start of what the bar says. {line} is what they would type. */
+  playBar: 'Press Play to join the party',
+  /** At the front of all the bar says in a private line. */
+  front: 'Conga {number}',
+  /** What /conga line says. {line} is what they would type. */
   here: 'You are in {line}',
   /** What the bar says over the whole line, after a drawing is shared: with nobody drawing, and with someone. */
-  nextBar: '{here}. Press Get In Line to draw again',
-  nextWhile: '{name} is drawing in {line}. Press Get In Line to go next.',
+  nextBar: 'Press Get In Line to draw again',
+  nextWhile: '{name} is drawing. Press Get In Line to go next.',
   /** Buttons over the line once a drawing is shared. Pin puts the session with the pinned ones in the sidebar, and is there until it is pressed. */
-  fullButton: 'Full Screen',
   pinButton: 'Pin',
   pinFailed: 'This session could not be pinned',
   /** What /conga line says where there is no server. */

@@ -2,7 +2,7 @@
 import type { EngineInterface } from 'claude-code'
 import { config } from '../config'
 import { forgetGroove, guest, keepGroove, nextRound, readGroove, roundAt, S, sceneOf, type Scene } from './groove'
-import { ask, findChrome } from './picture'
+import { ask, findChrome, whenIdle } from './picture'
 
 const BEAT = 60_000 / config.music.mix.bpm, BAR = BEAT * 4, LOOP = BAR * 4
 /** One round as sixteen-bit sound in text: four bars that go round, and for each beat what comes after it, fading out. */
@@ -193,7 +193,7 @@ function go($: EngineInterface, step?: number, isAnew?: boolean) { void refresh(
 
 /** The other rounds, the next one first, while this one plays, so that they are there when they are wanted. */
 async function warmRounds($: EngineInterface, me: Live) {
-  for (let i = 1; i < S.track.length; i++) if (live === me && !guest) await make($, sceneOf((me.round + i) % S.track.length)).catch(() => {})
+  for (let i = 1; i < S.track.length; i++) if (await whenIdle(), live === me && !guest) await make($, sceneOf((me.round + i) % S.track.length)).catch(() => {})
 }
 /** Makes the first round while Play is on show or as the tool opens, so that it is there when they press. */
 export function warmMusic($: EngineInterface, isToolUp = false) {

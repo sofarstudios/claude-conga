@@ -13,7 +13,7 @@ import { BAR_KEY, barPin, barSpeaker, soundKey, toolLayout } from './stage'
 import { style, styles, type Style } from './style'
 import { draw, type Attached } from './draw'
 import { clear, dataDir, isWorkingCopy, lineDir } from './files'
-import { ink, inkLive, join, start, startFrom, type Made, type Ready } from './picture'
+import { firstPage, ink, inkLive, join, start, startFrom, type Made, type Ready } from './picture'
 import { dealName } from './names'
 import { call, dropName, enter, EVERYONE, filedAs, joinReady, keepName, lookHere, numberOf, playerName, readName, readyPiece, restyle, lineName, lineFrom, server, share, showLive, sync, tidyName, type Live, wear } from './server'
 import { check } from './check'
@@ -1014,6 +1014,7 @@ async function nameSession($: EngineInterface) {
   await note($, { renamed: { isDone, said: JSON.stringify(inApp).slice(0, 400) } })
 }
 
+
 /** The bar's Pin: this session goes with the pinned ones in the app's sidebar. The button stays until that has worked. */
 async function pinSession($: EngineInterface) {
   const said: any = await $.tool.call({ tool: 'mcp__ccd_sidebar__set_pinned', session_id: 'self', pinned: true } as any).catch((error: unknown) => ({ deny: String(error) }))
@@ -1023,15 +1024,6 @@ async function pinSession($: EngineInterface) {
   await note($, { pinned: { isDone, said: JSON.stringify(said).slice(0, 400) } })
   $.ui.invalidate('ui.render')
 }
-/** The line over the whole window. Escape leaves it. Only ever from a press. */
-async function goFull($: EngineInterface) {
-  const opened = await $.ui.open({ id: PANE, title: config.name, backgroundColor: style.ground, placement: 'full' })
-  if (!opened.isPlaced) return tell($, `Could not go full screen: ${opened.reason}`)
-  if (isAtEnd) landing = true
-  $.ui.invalidate('ui.render')
-}
-/** Whether the panel is that big. */
-let isWide = false
 
 const chatBoxWords = (mine: Turn) => (mine.shown ? config.chatBox.later : config.chatBox.first)
 
@@ -1123,6 +1115,15 @@ async function nextUp($: EngineInterface, pictureWidthPx: number) {
     from, stripHeight, key: [from, newest?.mtimeMs, stripHeight, style.ink, page?.mtimeMs].join(' '),
     readyDir: `${await dataDir($)}/ahead/${from?.replace(/\W/g, '-') ?? 'starter'}-${stripHeight}`,
   }
+}
+
+/** Makes the bare page of a new line before it is asked for, a moment after the screen is there. */
+let warmed: Style | undefined
+function warmFirst($: EngineInterface) {
+  const look = lineName === EVERYONE ? styles[config.styles.others]! : style
+  if (warmed === look) return
+  warmed = look
+  $.clock.after(500, () => { void firstPage($, look).catch(() => {}) })
 }
 
 /** A turn made ready while the start screen shows, so that the button need not wait for it. */
@@ -1380,6 +1381,7 @@ export const register: Register = on => {
     const isMaker = await isWorkingCopy($)
     const { Box, Button, Client } = $.ui.resolve(e)
     const inLine = waiting, here = mine ? mine.line : (await server($)) ? lineName : undefined
+    const front = here && here !== EVERYONE ? config.front.replace('{number}', numberOf(here)) : '' // which line it is, before all else the bar says; the main line goes without saying
     const inviting = here && here !== EVERYONE && <Button key="invite" label={config.invite} onPress={() => { void invite($, e.surface, here) }} />
     const isOpen = await isPanelUp($, e.surface)
     const { Svg } = $.ui.resolve(e) as any
@@ -1400,7 +1402,7 @@ export const register: Register = on => {
     // A turn that comes at once is taken for them, so while it starts there is nothing to press but Open.
     if (!mine && inLine && !isStarting) return (
       <Box {...row}>
-        <Client key="bar" module="./bar.tsx" flexGrow={1} height={1} props={{ ball: config.gameBar.ball, endsAt: inLine.offer?.startBy ?? null, pausedMs: null, call: config.startCall, isDrawing: false, label: inLine.offer ? yourTurn() : news || (inLine.isElsewhere ? config.elsewhere : `${drawing(inLine.by)}. ${aheadWords(inLine.ahead)}`) }} />
+        <Client key="bar" module="./bar.tsx" flexGrow={1} height={1} props={{ ball: config.gameBar.ball, front, endsAt: inLine.offer?.startBy ?? null, pausedMs: null, call: config.startCall, isDrawing: false, label: inLine.offer ? yourTurn() : news || (inLine.isElsewhere ? config.elsewhere : `${drawing(inLine.by)}. ${aheadWords(inLine.ahead)}`) }} />
         {sounding}
         {opening}
         {inviting}
@@ -1409,7 +1411,7 @@ export const register: Register = on => {
     )
     if (!mine && finished?.unsent && finished.error) return ( // not while it is sent for the first time: then all is as after any Share
       <Box {...row}>
-        <Client key="bar" module="./bar.tsx" flexGrow={1} height={1} props={{ ball: config.gameBar.ball, endsAt: null, pausedMs: null, call: config.startCall, isDrawing: finished.isJoining, label: finished.isJoining ? config.gameBar.sharing : news || config.gameBar.unshared }} />
+        <Client key="bar" module="./bar.tsx" flexGrow={1} height={1} props={{ ball: config.gameBar.ball, front, endsAt: null, pausedMs: null, call: config.startCall, isDrawing: finished.isJoining, label: finished.isJoining ? config.gameBar.sharing : news || config.gameBar.unshared }} />
         {sounding}
         {opening}
         {!finished.isJoining && <Button key="again" label={config.startAgain} variant="primary" onPress={() => { void sendAgain($) }} />}
@@ -1421,15 +1423,14 @@ export const register: Register = on => {
     const isUpdating = isStarting && pressedWords === config.startUpdate, isNewer = outdated && (!isOpen || finished), isSomeone = !isStarting && !news && !isNewer && !updatedTo && !!live?.isTaken
     const isOnStart = !mine && isOpen && !finished && !outdated && !missing, isAsked = isOnStart && (hasPlayed || e.surface !== 'desktop') && !(await readName($)) // the name field is there
     const isNext = isOpen && !!finished // the line is on show, and Get In Line is in the bar
-    const isPrivate = !!here && here !== EVERYONE // the bar says which line only there: the main line goes without saying
+    const isPrivate = !!here && here !== EVERYONE
     const isInvited = isOnStart && !isAsked && !isStarting && e.surface === 'desktop' // only Play is
     if (!mine) return (
       <Box {...row}>
-        <Client key="bar" module="./bar.tsx" flexGrow={1} height={1} props={{ ball: config.gameBar.ball, endsAt: null, pausedMs: null, call: config.startCall, isDrawing: isStarting || (isSomeone && !isAsked && !isInvited && !isNext), label: isUpdating ? config.startUpdating : isStarting ? config.gameBar.starting : news ? news : isNewer ? config.needsUpdate : isNext ? (here ? live?.isTaken ? config.nextWhile.replace('{name}', nameOf(live.by)).replace(isPrivate ? '{line}' : ' in {line}', isPrivate ? lineSaid() : '') : config.nextBar.replace(isPrivate ? '{here}' : '{here}. ', isPrivate ? hereWords() : '') : config.nextBar.replace('{here}. ', '')) : updatedTo ? config.gameBar.updated.replace('{version}', updatedTo) : isAsked ? config.nameSeen : isInvited ? config.playBar.replace(isPrivate ? '{here}' : '{here}. ', isPrivate ? hereWords() : '') : isSomeone ? drawing(live?.by) : config.gameBar.idle }} />
+        <Client key="bar" module="./bar.tsx" flexGrow={1} height={1} props={{ ball: config.gameBar.ball, front, endsAt: null, pausedMs: null, call: config.startCall, isDrawing: isStarting || (isSomeone && !isAsked && !isInvited && !isNext), label: isUpdating ? config.startUpdating : isStarting ? config.gameBar.starting : news ? news : isNewer ? config.needsUpdate : isNext ? (here && live?.isTaken ? config.nextWhile.replace('{name}', nameOf(live.by)) : config.nextBar) : updatedTo ? config.gameBar.updated.replace('{version}', updatedTo) : isAsked ? config.nameSeen : isInvited ? config.playBar : isSomeone ? drawing(live?.by) : front ? '' : config.gameBar.idle }} />
         {sounding}
         {pinning}
         {isDeckOpen && isOnStart && !isStarting && e.surface === 'desktop' && <Button key="play" label={config.playButton} variant="primary" onPress={() => playOn($)} />}
-        {!isStarting && isNext && e.surface === 'desktop' && !isWide && <Button key="full" label={config.fullButton} onPress={() => { void goFull($) }} />}
         {!isStarting && inviting}
         {!isStarting && isPrivate && <Button key="main" label={config.mainButton} onPress={() => { void goMain($) }} />}
         {!isStarting && isNewer ? <Button key="open" label={config.startUpdate} variant="primary" onPress={() => { void pressUpdate($, e.surface) }} />
@@ -1439,7 +1440,7 @@ export const register: Register = on => {
     )
     return (
       <Box {...row}>
-        <Client key="bar" module="./bar.tsx" flexGrow={1} height={1} props={{ ball: config.gameBar.ball,
+        <Client key="bar" module="./bar.tsx" flexGrow={1} height={1} props={{ ball: config.gameBar.ball, front,
           endsAt: mine.endsAt,
           pausedMs: mine.pausedMs ?? null,
           call: config.lastCall,
@@ -1538,7 +1539,6 @@ export const register: Register = on => {
     const { Box, Text, Button, Image, Client } = $.ui.resolve(e)
     isLineShown = false
     const isFull = e.props.placement === 'full'
-    if (isWide !== isFull) { isWide = isFull; $.clock.after(0, () => $.ui.invalidate('ui.render')) } // the bar has a button for it
     const size = isFull ? 'full' : 'small'
 
     const frame = tileBox(e.props.bodyColumns, cell)
@@ -1615,6 +1615,7 @@ export const register: Register = on => {
       if (startWidth === undefined) $.clock.after(50, () => $.ui.invalidate('ui.render')) // the bar's button changes with the panel
       startWidth = pictureWidthPx
       if (!isStarting && !isShared) askAhead($, pictureWidthPx)
+      if (isShared && !waiting?.offer && (waiting || lineName !== EVERYONE)) warmFirst($) // Start Your Own Line, or Play in a line that may be empty
       const rows = Math.max(3, e.props.scroll.bodyRows)
       const isOld = !!outdated && !waiting && (!isStarting || pressedWords === config.startUpdate)
       const isStuck = !!missing && !waiting && !isStarting

@@ -75,16 +75,43 @@ async function bytes($: EngineInterface, file: string) {
   return (await $.fs.read(file, { as: 'bytes' })).base64
 }
 
+/** The bare page a line begins on is always the same, so it is made once for each look, and kept. With nothing above it, how high the strip is makes no difference. */
+const firsts = new Map<string, Promise<Files>>()
+export async function firstPage($: EngineInterface, look: Style): Promise<Files> {
+  const page = await $.fs.stat(`${$.plugin.root}/picture/page.html`).catch(() => undefined), key = `${look.word} ${page?.mtimeMs}`
+  const mine = firsts.get(key) ?? (async () => {
+    const dir = `${await dataDir($)}/ahead/first-${look.word}`
+    const had = await $.fs.read(`${dir}/first.json`).then(text => JSON.parse(text) as { key: string; names: string[] }).catch(() => undefined)
+    if (had?.key === key && Array.isArray(had.names)) {
+      const files = await Promise.all(had.names.map(async name => [name, { base64: await bytes($, `${dir}/${name}`) }] as const)).catch(() => undefined)
+      if (files) return Object.fromEntries(files)
+    }
+    const files = await inChrome($, { job: 'start', stripHeight: 60 }, '', look)
+    void (async () => {
+      await $.fs.remove(`${dir}/first.json`).catch(() => {})
+      await Promise.all(Object.entries(files).map(([name, data]) => $.fs.write(`${dir}/${name}`, data)))
+      await $.fs.write(`${dir}/first.json`, JSON.stringify({ key, names: Object.keys(files) }))
+    })().catch(() => {})
+    return files
+  })()
+  firsts.set(key, mine)
+  mine.catch(() => firsts.delete(key))
+  return mine
+}
+/** Until no picture is being made. What can wait, waits for this. */
+export async function whenIdle() { for (let was; was !== last;) { was = last; await was } }
+
 /**
  * The same as `start`, from the sketch of the piece above; null when this is the first of its line, which begins on bare paper.
  * The strip is cut from that piece as it is in the line here, if it is, and inked anew if not. Only in the first case will the drawing meet it to the pixel, and `fits.txt` says so.
  */
 export function startFrom($: EngineInterface, sketch: string | null, stripHeight: number, dir: string, look = style) {
   return make($, dir, async () => {
+    if (!sketch) return { ...await firstPage($, look), 'fits.txt': 'yes' }
     const line = await lineDir($), end = `${line}/pieces/${String((await bookOf($, line)).pieces.length).padStart(4, '0')}`
-    const isHere = !!sketch && await $.fs.exists(`${end}.txt`) && await $.fs.read(`${end}.txt`) === sketch
-    const files = await inChrome($, { job: 'start', stripHeight, above: isHere ? await bytes($, `${end}.png`) : undefined }, sketch ?? '', look)
-    return isHere || !sketch ? { ...files, 'fits.txt': 'yes' } : files
+    const isHere = await $.fs.exists(`${end}.txt`) && await $.fs.read(`${end}.txt`) === sketch
+    const files = await inChrome($, { job: 'start', stripHeight, above: isHere ? await bytes($, `${end}.png`) : undefined }, sketch, look)
+    return isHere ? { ...files, 'fits.txt': 'yes' } : files
   })
 }
 
