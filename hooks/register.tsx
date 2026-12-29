@@ -33,6 +33,14 @@ async function goTo($: EngineInterface, to: string) {
   await enter($, to)
   await update($, isIn, () => to).catch(() => {})
 }
+/** The way out of a private line, for whoever does not know /conga main, which does the same. */
+async function goMain($: EngineInterface) {
+  if (turn || isStarting || finished?.unsent || lineName === EVERYONE) return
+  leaveLine($)
+  await goTo($, EVERYONE)
+  const trouble = await openGame($)
+  if (trouble) tell($, trouble)
+}
 // The rulers: a blank of known pixels in a known count of cells, the rest measured.
 const RULER = { columns: 250, widthPx: 1200, rows: 200, heightPx: 2400 }
 const blank = (wide: number, high: number) =>
@@ -1418,6 +1426,7 @@ export const register: Register = on => {
         {isDeckOpen && isOnStart && !isStarting && e.surface === 'desktop' && <Button key="play" label={config.playButton} variant="primary" onPress={() => playOn($)} />}
         {!isStarting && isNext && e.surface === 'desktop' && !isWide && <Button key="full" label={config.fullButton} onPress={() => { void goFull($) }} />}
         {!isStarting && inviting}
+        {!isStarting && isPrivate && <Button key="main" label={config.mainButton} onPress={() => { void goMain($) }} />}
         {!isStarting && isNewer ? <Button key="open" label={config.startUpdate} variant="primary" onPress={() => { void pressUpdate($, e.surface) }} />
           : !isStarting && isOpen && finished ? <Button key="next" label={config.startButton} variant="primary" onPress={() => { closeDeck($); void pressNext($) }} />
           : opening}

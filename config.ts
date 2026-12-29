@@ -62,6 +62,8 @@ export const config = {
   startOwn: 'Start Your Own Line',
   /** The game bar's button in any line but everyone's, and the two rows it puts in the chat. The link opens the website, which passes the number on. */
   invite: 'Invite',
+  /** Next to it, in a private line: the way back to the line everyone is in. */
+  mainButton: 'Main Line',
   invited: { tell: 'Tell your friends to type `/conga {number}` in Claude Code.', link: "Don't have Claude Conga? Share [this link]({link})." },
   inviteCopied: 'Link copied',
   /** To Get In Line while Claude is in the middle of an answer in the same chat. */
