@@ -156,11 +156,15 @@ export function joinReady($: EngineInterface, ready: Ready): Promise<boolean> {
   return joined
 }
 
+/** Who is the DJ and the number of their music, as the line last said and when: it saves asking for that by itself. */
+export let lineDj: { where: string; at: number; by?: string; rev: number } | undefined
+
 async function fetchNew($: EngineInterface, isWanted: () => boolean, onPiece: () => void, onLive: (live: Live) => void) {
   const where = lineName, line = await call($, 'GET', '/lines/1', undefined, where)
   if (line.status === 404) return // nobody has drawn here yet
   if (line.status !== 200) return line.error ?? 'The line could not be read.'
   if (lineName !== where) return // they went to another line meanwhile
+  if (line.dj) lineDj = { where, at: await $.clock.now(), by: typeof line.dj.by === 'string' && line.dj.by ? line.dj.by : undefined, rev: Number(line.dj.rev) || 0 }
   await wear($, lookHere(line.style)) // someone may have changed it
   const dir = await lineDir($)
   const total = line.pieces.length as number

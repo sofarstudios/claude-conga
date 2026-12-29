@@ -4,14 +4,14 @@ import type { EngineInterface } from 'claude-code'
 import { config } from '../config'
 import { guest, guestFrom, playedNow, setGuest } from './groove'
 import { changed, follow, isPlayingMusic } from './player'
-import { call, lineName, playerName, server } from './server'
+import { call, lineDj, lineName, playerName, server } from './server'
 
 /** Who the server says is the DJ, and whether that is this player. */
 export let dj: string | undefined
 let isMine = false
 /** The line all of this is about, the number of the last music heard of, and whether there is a change to send. */
 let where = '', rev = 0, isDirty = false
-let sentAt = -Infinity, lookAt = 0, isRunning = false, isBusy = false
+let sentAt = -Infinity, lookAt = 0, lookedAt = -Infinity, isRunning = false, isBusy = false
 let isDeskUp = () => false
 export function setBooth(isUp: () => boolean) { isDeskUp = isUp }
 
@@ -34,7 +34,7 @@ export function leaveBooth($: EngineInterface) {
 }
 function empty($: EngineInterface) {
   const had = !!guest
-  dj = undefined; isMine = isDirty = false; rev = 0; sentAt = -Infinity; lookAt = 0
+  dj = undefined; isMine = isDirty = false; rev = 0; sentAt = lookedAt = -Infinity; lookAt = 0
   setGuest(undefined)
   if (had) follow($)
 }
@@ -49,6 +49,12 @@ async function look($: EngineInterface) {
   await step($).catch(() => {})
   if (!isMine && !isDirty && !isPlayingMusic() && !isDeskUp()) return void (isRunning = false)
   $.clock.after(config.dj.tickMs, () => void look($))
+}
+/** While the line itself is being fetched it says who the DJ is, so the music is asked for only when that is news. Otherwise by the clock. */
+function isTimeToLook(now: number) {
+  const told = lineDj?.where === where && now - lineDj.at < config.dj.lookMs * 1.5 ? lineDj : undefined
+  if (!told || !lookAt) return now >= lookAt
+  return told.at > lookedAt && (told.by !== dj || (!!told.by && !!told.rev && told.rev !== rev))
 }
 async function step($: EngineInterface) {
   if (isBusy || !(await server($))) return
@@ -67,8 +73,8 @@ async function step($: EngineInterface) {
       else if (said.status === 0 || said.status >= 500) isDirty = wasDirty // tried again
       else isMine = false // a server that has no booth yet, or will not have this: they play for themselves
       $.ui.invalidate('ui.render')
-    } else if (!isMine && now >= lookAt) {
-      lookAt = now + config.dj.lookMs
+    } else if (!isMine && isTimeToLook(now)) {
+      lookAt = now + config.dj.lookMs; lookedAt = now
       const said = await call($, 'GET', `/dj?after=${rev}`, undefined, here)
       if (here !== lineName || isMine || isDirty) return
       if (said.status === 404) return void (lookAt = now + config.dj.noneMs)
