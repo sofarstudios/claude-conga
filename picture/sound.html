@@ -81,11 +81,13 @@ function voices(ctx,only,to=ctx.destination){
     for(const[i,m]of ch.entries()){const f=hz(m);
      if(p.t==='pad'){const len=sx*15.5,g=hold(t,.35,.16,len,.25,bus[4]),lp=F('lowpass',500,1,g);lp.frequency.setValueAtTime(420,t);lp.frequency.linearRampToValueAtTime(1300,t+len*.6);lp.frequency.linearRampToValueAtTime(500,t+len);
       osc('sawtooth',f,t,t+len+1.2,lp,-9);osc('sawtooth',f,t,t+len+1.2,lp,8+i,lp,g)}
-     if(p.t==='pump'){                                        // breathes with the kick: silent on each beat, full on the offbeat
-      const bt=sx*4,g=G(0,bus[4]),lp=F('lowpass',1100,2,g),end=t+bt*4+.05;g.gain.setValueAtTime(0,t);
-      for(let k=0;k<4;k++){const a=t+k*bt;g.gain.linearRampToValueAtTime(.12,a+bt*.5);g.gain.setValueAtTime(.12,a+bt*.8);g.gain.linearRampToValueAtTime(0,a+bt);
-       lp.frequency.setValueAtTime(400,a);lp.frequency.linearRampToValueAtTime(1500,a+bt*.55);lp.frequency.linearRampToValueAtTime(700,a+bt*.98)}
-      osc(pulse(.5),f,t,end,lp,-8);osc('sawtooth',f,t,end,lp,8,lp,g)}
+     if(p.t==='tape'){                                        // soft keys on an old tape: struck and left to fade, with a pitch that never quite holds still
+      const at=t+i*.028,len=sx*(s?6:10),end=at+len+1.2,g=G(0,bus[4]),lp=F('lowpass',1500,.8,g);
+      g.gain.setValueAtTime(0,at);g.gain.linearRampToValueAtTime(.21*v,at+.018);g.gain.setTargetAtTime(.08*v,at+.02,.45);g.gain.setTargetAtTime(0,at+len,.22);
+      lp.frequency.setValueAtTime(2200,at);lp.frequency.setTargetAtTime(750,at+.02,.35);
+      const wow=G(16),flutter=G(4),a=osc('triangle',f,at,end,lp,-6),b=osc('triangle',f,at,end,lp,7),c=osc('sine',f*2,at,end,G(.3,lp),4),d=osc('sawtooth',f,at,end,G(.16,lp),0,lp,g);
+      for(const o of[a,b,c,d]){wow.connect(o.detune);flutter.connect(o.detune)}
+      osc('sine',.75+i*.06,at,end,wow,0,wow);osc('sine',6.3,at,end,flutter,0,flutter)}
      if(p.t==='choir'){                                       // two voices a note through three vowel bands that open from ooh to aah and close again
       const len=sx*15.5,end=t+len+1.4,g=hold(t,.45,.5,len,.28,bus[4]),bands=[[360,700,5,1],[780,1120,7,.6],[2500,2650,9,.16]].map(([a,b,q,vol])=>{
        const o=G(vol,g),bp=F('bandpass',a,q,o);bp.frequency.setValueAtTime(a,t);bp.frequency.linearRampToValueAtTime(b,t+len*.5);bp.frequency.linearRampToValueAtTime(a,t+len);return[bp,o]});

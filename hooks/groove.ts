@@ -51,7 +51,7 @@ export const LANES: { n: string; c: string; v: number; p: Pattern[] }[] = [
   { n: 'Pads', c: '#7fd0e8', v: 0.48, p: [
     { n: 'Warm pad', t: 'pad', x: '7...............' },
     { n: 'Choir', t: 'choir', x: '7...............' },
-    { n: 'Pump', t: 'pump', x: '7...............' },
+    { n: 'Tape', t: 'tape', x: '7.........5.....' },
     { n: 'Glow', t: 'glow', x: '7...............' }] },
   { n: 'Lead', c: '#c9b8ff', v: 0.46, p: [
     { n: 'Pulse', d: 0.25 }, { n: 'Flute', v: 'flute' }, { n: 'Piano', v: 'piano' },
@@ -165,7 +165,7 @@ const spice = (p: number, v: number) => str(() => odds(p) ? v - rnd(2) : 0)
 const four = () => str(i => i % 4 ? 0 : 9), clap = () => str(i => i === 4 || i === 12 ? 8 : i === 15 && odds(0.4) ? 3 : i === 7 && odds(0.25) ? 3 : 0)
 const line = (on: number[], pick: (i: number, s: number) => number, max: number) => on.map((s, i) => [s, pick(i, s), Math.min(max, (on[i + 1] ?? 16) - s)])
 const RIFF = [[0, 3, 6, 8, 11, 14], [0, 2, 6, 8, 10, 14], [0, 3, 4, 7, 10, 12], [0, 6, 7, 10, 14], [0, 2, 3, 6, 10, 11, 14]]
-const pad = (t: string) => () => ({ t, x: '7...............' })
+const pad = (t: string, x = '7...............') => () => ({ t, x })
 const STYLES: Record<string, () => Record<string, unknown>>[] = [
   { 'Four floor': () => ({ k: four(), c: clap() }),
     Skippy: () => ({ k: str(i => i % 4 === 0 ? 9 : i === 11 || odds(0.08) ? 5 : 0), c: clap(), r: spice(0.25, 5) }),
@@ -191,7 +191,7 @@ const STYLES: Record<string, () => Record<string, unknown>>[] = [
     Squelch: () => ({ q: 1, b: line(any(RIFF), i => i ? any([0, 0, 7, 6, 4, 2]) : 0, 1) }),
     Offbeat: () => ({ f: 1.3, b: line([2, 6, 10, 14], () => any([0, 0, 0, 7]), 2) }),
     Rubber: () => ({ f: 1.6, b: line(any(RIFF), i => i ? any([0, 4, 7, 6]) : 0, 1) }) },
-  { 'Warm pad': pad('pad'), Pump: pad('pump'), Choir: pad('choir'), Glow: pad('glow') },
+  { 'Warm pad': pad('pad'), Tape: pad('tape', '7.........5.....'), Choir: pad('choir'), Glow: pad('glow') },
 ]
 const weight = (style: string) => (style === 'c0,-1,-2,-3' ? 3 : 1) / (1 + 1.5 * (S.nope[style] ?? 0))
 /** Four different styles, those marked down less likely. */

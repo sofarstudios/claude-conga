@@ -57,6 +57,8 @@ let isWanted = false
 /** The beat they stopped at: Play picks up from here. */
 let rest = 0
 let asked = 0
+/** Chrome could not make it: it is not tried again until they press something. */
+let isBroken = false
 const sounding = new Set<AbortController>()
 function hush(but?: AbortController) { for (const one of sounding) if (one !== but) { one.abort(); sounding.delete(one) } }
 
@@ -100,7 +102,7 @@ async function refresh($: EngineInterface, step = BAR) {
   })
 }
 let making: Promise<unknown> = Promise.resolve()
-function go($: EngineInterface, step?: number) { void refresh($, step).catch(() => { if (!live) stopMusic(); $.ui.invalidate('ui.render') }) }
+function go($: EngineInterface, step?: number) { void refresh($, step).catch(() => { isBroken = true; if (!live) stopMusic(); $.ui.invalidate('ui.render') }) }
 
 /** The other rounds, one after another while this one plays, so that they are there when they are pressed. */
 async function warmRounds($: EngineInterface, me: Live) {
@@ -112,7 +114,7 @@ export function warmMusic($: EngineInterface, isToolUp = false) {
 }
 export async function startMusic($: EngineInterface) {
   await readSound($)
-  if (!isSoundOn || isWanted) return
+  if (!isSoundOn || isWanted || isBroken) return
   isWanted = true
   go($)
 }
@@ -126,7 +128,7 @@ export function stopMusic(now?: number) {
 /** Turns it on or off. */
 export async function pressSound($: EngineInterface, isOn = !isSoundOn) {
   await readSound($)
-  isSoundOn = isOn
+  isSoundOn = isOn; isBroken = false
   void $.store.set('sound', { isOn }).catch(() => {})
   if (isOn) return startMusic($)
   stopMusic(await $.clock.now())
