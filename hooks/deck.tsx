@@ -4,7 +4,7 @@ import { dj, isOthers, mixed, othersWords } from './booth'
 import { bankOf, guest, isHeard, LANES, pickRound, pickSound, pressMute, pressSolo, rollDice, roundAt, roundOf, S, sceneOf, solo, tuneOf } from './groove'
 import { config } from '../config'
 import { isPlayingMusic, playhead, pressSound, rewind } from './player'
-import { backdrop, ball, closeKey, diceKey, djName, floorPicture, goKey, muteKey, padKey, playKey, roundKey, soloKey, toolLayout, tunePicture, type ToolLayout } from './stage'
+import { backdrop, ball, closeKey, diceKey, djName, floorPicture, muteKey, padKey, playKey, roundKey, soloKey, toolLayout, tunePicture, type ToolLayout } from './stage'
 
 type Cell = { width: number; height: number }
 let rolls = 0
@@ -21,7 +21,7 @@ function once(name: string, key: string, make: () => string) {
 /** The panel was away or shut, and what moved in it stopped: next time it is drawn from where the music is. */
 export function freshDeck() { drawn.clear() }
 
-export async function deck($: EngineInterface, e: any, size: Cell, isStill: boolean, close: () => void, play: () => void, tell: (words: string) => void) {
+export async function deck($: EngineInterface, e: any, size: Cell, isStill: boolean, close: () => void, tell: (words: string) => void) {
   const { Box, Svg, Button } = $.ui.resolve(e), width = Math.round(e.props.bodyColumns * size.width), height = Math.round(Math.max(3, e.props.scroll.bodyRows) * size.height)
   const l = toolLayout(width, height), across = (px: number) => px / size.width, up = (px: number) => px / size.height, panel = `${width} ${height}`
   const isOn = isPlayingMusic(), head = playhead(await $.clock.now()), at = head.isMoving ? head.at : undefined, music = `${head.isMoving ? `${head.key} ${head.beat}` : 'rest ' + head.at} ${isStill}`
@@ -49,7 +49,6 @@ export async function deck($: EngineInterface, e: any, size: Cell, isStill: bool
       {button('deck-dice', 'Randomize this round', l.dice, diceKey(l, rolls), begin(() => { rollDice(); rolls++ }))}
       {button('deck-play', isOn ? 'Pause' : 'Play music', l.play, playKey(l, isOn), () => { void pressSound($, !isOn).then(redraw) })}
       {button('deck-close', 'Close', l.close, closeKey(l), close)}
-      {button('deck-go', config.playButton, l.go, goKey(l, config.playButton), play)}
       {l.rounds.map((box, i) => button(`round-${i + 1}`, `Round ${i + 1}`, box, roundKey(l, i, chosen === i, chosen === i && isWaiting && head.round !== i), act(() => { pickRound(i); rewind() })))}
       {LANES.map((lane, i) => [
         button(`mute-${i}`, `Mute ${lane.n}`, l.lanes[i]!.mute, muteKey(l, i, guest ? !isHeard(i) : !!S.mute[i]), act(() => pressMute(i), true)),

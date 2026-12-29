@@ -232,7 +232,7 @@ function playOn($: EngineInterface) {
 /** The sound tool over whatever the panel shows, in the part of it that is in view. */
 async function deckOver($: EngineInterface, e: any, cell: Cell, isStill: boolean, top: number) {
   const { Box } = $.ui.resolve(e)
-  return isDeckOpen && e.surface === 'desktop' && <Box key="tool" position="absolute" top={top} left={0} width="100%" height={Math.max(3, e.props.scroll.bodyRows)} overflow="hidden">{await deck($, e, cell, isStill, () => closeDeck($), () => playOn($), words => tell($, words))}</Box>
+  return isDeckOpen && e.surface === 'desktop' && <Box key="tool" position="absolute" top={top} left={0} width="100%" height={Math.max(3, e.props.scroll.bodyRows)} overflow="hidden">{await deck($, e, cell, isStill, () => closeDeck($), words => tell($, words))}</Box>
 }
 
 function leaveNight() {
@@ -286,13 +286,13 @@ async function clears($: EngineInterface, e: any, { webp, whole, shown }: Haze, 
   return <Box key="clears" position="absolute" top={-shown} left={0} width="100%" height={shown} overflow="hidden"><Svg source={source} alt=" " width={width} height={height} /></Box>
 }
 
-/** The disco room's own buttons: sound on and off in the lower corner, and the ball itself, which opens the sound tool, see deck.tsx. Over a drawing there is nothing. */
+/** The disco room's own buttons: sound on and off in the lower corner, and the ball itself, a secret way to the sound tool, see deck.tsx. Over a drawing there is nothing. */
 async function corner($: EngineInterface, e: any, cell: Cell, width: number, height: number, ball: { x: number; y: number; size: number }) {
-  const { Box, Svg, Button } = $.ui.resolve(e), edge = 14, l = toolLayout(width, height), { w: wide, h: tall } = l.play
+  const { Box, Svg, Button, Client } = $.ui.resolve(e), edge = 14, l = toolLayout(width, height), { w: wide, h: tall } = l.play
   const lamp = Math.round(ball.size)
   return [
     <Box key="ball-box" position="absolute" top={ball.y / cell.height} left={ball.x / cell.width}>
-      <Button key="ball" label="DJ" plain onPress={() => openDeck($)}><Svg source={blank(lamp, lamp)} alt="DJ" width={lamp} height={lamp} /></Button>
+      <Client key="ball" module="./ball.tsx" width={lamp / cell.width} height={lamp / cell.height} props={{ columns: lamp / cell.width, rows: lamp / cell.height }} />
     </Box>,
     <Box key="sound-box" position="absolute" top={Math.max(3, e.props.scroll.bodyRows) - (tall + edge) / cell.height} left={e.props.bodyColumns - (edge + wide) / cell.width}>
       <Button key="sound" label={isPlayingMusic() ? 'Sound Off' : 'Sound On'} plain onPress={() => { void switchSound($) }}>
@@ -1415,10 +1415,11 @@ export const register: Register = on => {
         <Client key="bar" module="./bar.tsx" flexGrow={1} height={1} props={{ ball: config.gameBar.ball, endsAt: null, pausedMs: null, call: config.startCall, isDrawing: isStarting || (isSomeone && !isAsked && !isInvited && !isNext), label: isUpdating ? config.startUpdating : isStarting ? config.gameBar.starting : news ? news : isNewer ? config.needsUpdate : isNext ? (here ? live?.isTaken ? config.nextWhile.replace('{name}', nameOf(live.by)).replace(isPrivate ? '{line}' : ' in {line}', isPrivate ? lineSaid() : '') : config.nextBar.replace(isPrivate ? '{here}' : '{here}. ', isPrivate ? hereWords() : '') : config.nextBar.replace('{here}. ', '')) : updatedTo ? config.gameBar.updated.replace('{version}', updatedTo) : isAsked ? config.nameSeen : isInvited ? config.playBar.replace(isPrivate ? '{here}' : '{here}. ', isPrivate ? hereWords() : '') : isSomeone ? drawing(live?.by) : config.gameBar.idle }} />
         {sounding}
         {pinning}
+        {isDeckOpen && isOnStart && !isStarting && e.surface === 'desktop' && <Button key="play" label={config.playButton} variant="primary" onPress={() => playOn($)} />}
         {!isStarting && isNext && e.surface === 'desktop' && !isWide && <Button key="full" label={config.fullButton} onPress={() => { void goFull($) }} />}
         {!isStarting && inviting}
         {!isStarting && isNewer ? <Button key="open" label={config.startUpdate} variant="primary" onPress={() => { void pressUpdate($, e.surface) }} />
-          : !isStarting && isOpen && finished ? <Button key="next" label={config.startButton} variant="primary" onPress={() => { void pressNext($) }} />
+          : !isStarting && isOpen && finished ? <Button key="next" label={config.startButton} variant="primary" onPress={() => { closeDeck($); void pressNext($) }} />
           : opening}
       </Box>
     )
@@ -1487,6 +1488,7 @@ export const register: Register = on => {
       beat($)
       return next(e)
     }
+    if (e.element === 'ball') { openDeck($); return next(e) }
     if (e.element === 'slide') { void land($); return next(e) }
     if (e.element === 'name') {
       const { name, isSent, isPicked } = e.data as { name: string; isSent?: boolean; isPicked?: boolean }
@@ -1680,6 +1682,8 @@ export const register: Register = on => {
       const big = !queued ? [] : queued.offer || (isStarting && !leaving) ? lobby.turn : queued.isElsewhere ? lobby.elsewhere : [aheadWords(queued.ahead)]
       const isMine = !!queued && (!!queued.offer || (isStarting && !leaving)), small = isMine ? playerName : '', by = queued && !isMine && !queued.isElsewhere ? nameOf(queued.by) : ''
       const now = await $.clock.now(), { card } = place
+      const drawer = by ? once('card', `${by} ${queued!.until} ${width} ${height}`, () => (source => from === undefined ? source : fading(source, 'in', config.goMs * 0.6))(clubCard(by, lobby.drawing, queued!.until === undefined ? undefined : queued!.until - now, card.most, card.height))) : ''
+      const drawerWide = Number(/width=.(\d+)/.exec(drawer)?.[1] ?? 0)
       return (
         <Box width="100%" height={rows} overflow="hidden" backgroundColor={config.startScreen.background}>
           {measure($, e)}
@@ -1702,7 +1706,7 @@ export const register: Register = on => {
           )}
           {by && (
             <Box key="card" position="absolute" top={up(card.top)} left={0} width="100%" justifyContent="center">
-              <Svg source={once('card', `${by} ${queued!.until} ${width} ${height}`, () => (source => from === undefined ? source : fading(source, 'in', config.goMs * 0.6))(clubCard(by, lobby.drawing, queued!.until === undefined ? undefined : queued!.until - now, card.width, card.height)))} alt={drawing(queued!.by)} width={card.width} height={card.height} />
+              <Svg source={drawer} alt={drawing(queued!.by)} width={drawerWide} height={card.height} />
             </Box>
           )}
           {step === 1 && who()}
@@ -1714,17 +1718,17 @@ export const register: Register = on => {
               {pill && line('tag', pill.height + 24 * place.u, <Box alignItems="flex-end"><Svg source={pill.source} alt={tag} width={pill.width} height={pill.height} /></Box>)}
             </Box>
           )}
-          {(step === 0 || (step === 2 && waiting?.offer && !isStarting)) && (
+          {(step === 0 || isMine) && ( // in the lobby Start turns into Loading where it is, as on the first screen, and stays until the page is there
             <Box key="play" position="absolute" top={up(play.top)} left={0} width="100%" flexDirection="column" alignItems="center">
               <Button key="start" label={first} plain onPress={pressNow}>
-                <Svg source={once('play', `${first} ${step === 0 ? startLook : 'rest'} ${tick}`, () => sway(clubButton(first, play.width, play.height, step === 0 ? startLook : 'rest', config.startScreen.button, place.pen)))} alt={first} width={play.width} height={play.height} />
+                <Svg source={once('play', `${first} ${startLook} ${tick}`, () => sway(clubButton(first, play.width, play.height, startLook, config.startScreen.button, place.pen)))} alt={first} width={play.width} height={play.height} />
               </Button>
               {under && <Box key="under" height={up(30 * place.u)} flexShrink={0} alignItems="flex-end"><Text color={config.startScreen.ink}>{under}</Text></Box>}
               {pill && line('tag', pill.height + 24 * place.u, <Box alignItems="flex-end"><Svg source={pill.source} alt={tag} width={pill.width} height={pill.height} /></Box>)}
             </Box>
           )}
           {await corner($, e, cell, width, height, place.ball(step))}
-          {isDeckOpen && await deck($, e, cell, isStill, () => closeDeck($), () => playOn($), words => tell($, words))}
+          {isDeckOpen && await deck($, e, cell, isStill, () => closeDeck($), words => tell($, words))}
         </Box>
       )
     }
@@ -1805,7 +1809,7 @@ export const register: Register = on => {
         {spare > 0 && <Box key="below" position="absolute" top={endAt} left={0} width="100%" height={spare} overflow="hidden">{sheet}{said}</Box>}
         {under && pencilled($, e, under, frame, cell)}
         {!!moves && (
-          <Box key="cover" position="absolute" top={slide ? 0 : offset} left={0} width="100%" height={bodyRows} overflow="hidden" flexDirection="column" backgroundColor={style.ground}>
+          <Box key="cover" position="absolute" top={slide ? 0 : offset} left={0} width="100%" height={bodyRows} overflow="hidden" flexDirection="column" backgroundColor={slide ? style.ground : undefined /* its pictures take a moment to unpack: until then the line shows through, or the page would flash */}>
             <Client key="slide" module="./slide.tsx" props={{ from: slide ? above?.shown ?? 0 : rise, rows: slide, ms: config.slideMs, waitMs: config.slideWaitMs }} />
             <Box width="100%" height={slide ? drawn - newest : bodyRows} flexShrink={0}>
               {tiles.map((tile, i) => pixels.has(tile.id) && (
@@ -1815,7 +1819,7 @@ export const register: Register = on => {
                   </Box>
                 </Box>
               ))}
-              {spare > 0 && <Box key="slide-below" position="absolute" top={endAt - base} left={0} width="100%" height={spare} overflow="hidden">{sheet}{said}</Box>}
+              {spare > 0 && <Box key="slide-below" position="absolute" top={endAt - base} left={0} width="100%" height={spare} overflow="hidden" backgroundColor={style.ground}>{sheet}{said}</Box>}
               {above && await clears($, e, above, frame, cell)}
             </Box>
           </Box>

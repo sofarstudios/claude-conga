@@ -140,13 +140,16 @@ export function clubPlace(lines: string[], small: string, width: number, height:
   }).join('') + '</svg>'
 }
 
-/** In the lobby, over the button and as wide: who is drawing, on the left, and the time they have left, on the right. Black and see-through like the name field. */
-export function clubCard(name: string, words: string, ms: number | undefined, width: number, height: number) {
-  const pad = height * 0.26, big = height * 0.3, sum = (said: string) => [...said].reduce((w, c) => w + (c === ':' ? 230 : LETTERS[c]![0]), 0), room = ms === undefined ? 0 : (sum('0:00') / HIGH) * big + pad
-  const put = (said: string, x: number, y: number, high: number, most: number, opacity: number) => {
-    const made = lettered(said, true), wide = made ? made.width / made.high : said.length * 0.95, tall = Math.min(high, most / wide)
-    return made ? `<g transform="translate(${n(x)} ${n(y + (high - tall) / 2)}) scale(${(tall / made.high).toFixed(4)})" fill="#fff" fill-opacity="${opacity}">${made.body}</g>`
-      : `<text x="${n(x)}" y="${n(y + high)}" font-family="system-ui, sans-serif" font-weight="800" font-size="${n(tall * 1.4)}" fill="#fff" fill-opacity="${opacity}">${said.replace(/&/g, '&amp;').replace(/</g, '&lt;')}</text>`
+/** In the lobby, under the ball: who is drawing and the time they have left, small and in one row, as wide as it needs to be. Black and see-through like the name field. */
+export function clubCard(name: string, words: string, ms: number | undefined, most: number, height: number) {
+  const pad = height * 0.5, high = height * 0.36, gap = high * 0.62, long = 230 + 3 * LETTERS['0']![0] - 60, clock = ms === undefined ? 0 : (long / HIGH) * high
+  const said = [name, words].map(text => ({ text, made: lettered(text, true) })), each = said.map(({ text, made }) => (made ? made.width / made.high : text.length * 0.95))
+  const free = most - 2 * pad - gap - (clock && clock + gap * 1.8), tall = Math.min(high, free / (each[0]! + each[1]!)), y = (height - tall) / 2 // a very long name makes the words smaller
+  const width = Math.ceil(2 * pad + gap + (each[0]! + each[1]!) * tall + (clock && clock + gap * 1.8))
+  const put = (i: number, x: number, opacity: number) => {
+    const { text, made } = said[i]!
+    return made ? `<g transform="translate(${n(x)} ${n(y)}) scale(${(tall / made.high).toFixed(4)})" fill="#fff" fill-opacity="${opacity}">${made.body}</g>`
+      : `<text x="${n(x)}" y="${n(y + tall)}" font-family="system-ui, sans-serif" font-weight="800" font-size="${n(tall * 1.4)}" fill="#fff" fill-opacity="${opacity}">${text.replace(/&/g, '&amp;').replace(/</g, '&lt;')}</text>`
   }
   // Each digit is drawn once and used wherever it comes, or the picture would be too big for the app.
   const used = '0123456789'.split('').map(c => `<path id="d${c}" d="${LETTERS[c]![1]}"/>`).join('') + `<g id="dd">${[260, 560].map(y => `<circle cx="100" cy="${y}" r="62"/>`).join('')}</g>`
@@ -158,10 +161,8 @@ export function clubCard(name: string, words: string, ms: number | undefined, wi
     }
     return body
   }
-  const long = 230 + 3 * LETTERS['0']![0] - 60, clockAt = `translate(${n(width - pad - (long / HIGH) * big)} ${n((height - big) / 2)}) scale(${(big / HIGH).toFixed(4)})`
-  const most = width - 2 * pad - room, top = height * 0.23
-  return `<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}" viewBox="0 0 ${width} ${height}"><rect width="${width}" height="${height}" rx="${n(height * 0.24)}" fill="#000" fill-opacity=".55"/>`
-    + put(name, pad, top, height * 0.21, most, 1) + put(words, pad, top + height * 0.36, height * 0.155, most, 0.65) + (ms === undefined ? '' : `<defs>${used}</defs><g fill="#fff" transform="${clockAt}">${ticking(ms, digits)}</g>`) + '</svg>'
+  return `<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}" viewBox="0 0 ${width} ${height}"><rect width="${width}" height="${height}" rx="${n(height / 2)}" fill="#000" fill-opacity=".55"/>`
+    + put(0, pad, 1) + put(1, pad + each[0]! * tall + gap, 0.65) + (ms === undefined ? '' : `<defs>${used}</defs><g fill="#fff" transform="translate(${n(width - pad - clock)} ${n((height - high) / 2)}) scale(${(high / HIGH).toFixed(4)})">${ticking(ms, digits)}</g>`) + '</svg>'
 }
 
 /** Words where the button would be, plain, so that nobody tries to press them. A dark edge keeps them clear of the lights. */
