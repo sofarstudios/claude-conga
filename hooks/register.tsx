@@ -17,7 +17,7 @@ import { ink, inkLive, join, start, startFrom, type Made, type Ready } from './p
 import { dealName } from './names'
 import { call, dropName, enter, EVERYONE, filedAs, joinReady, keepName, lookHere, numberOf, playerName, readName, readyPiece, restyle, lineName, lineFrom, server, share, showLive, sync, tidyName, type Live, wear } from './server'
 import { check } from './check'
-import { checkComputer, checkVersion, endUpdateNews, isFull, isGone, missing, noticeUpdate, outdated, playedVersion, uninstallGame, updatedTo, updateGame } from './version'
+import { checkComputer, checkVersion, endUpdateNews, isElsewhere, isFull, isGone, missing, noticeUpdate, outdated, playedVersion, uninstallGame, updatedTo, updateGame } from './version'
 
 const PANE = 'conga'
 /** Most sessions are for work, so the game keeps out of one until /conga is typed there. Kept with the conversation. */
@@ -1212,13 +1212,18 @@ export const register: Register = on => {
 
   on('session.start', async ($, e, next) => {
     loadedAt = await $.clock.now()
+    const isPlayedHere = !(await isElsewhere($))
     // The size measured last time is right unless the text size was changed since, and then the rulers put it right.
     const kept = await $.store.get('cell').catch(() => undefined) as Cell | undefined
     if (kept?.width && kept?.height && !measured.width) cell = kept
     await noticeUpdate($).catch(() => {})
-    if (await read($, isPlaying)) await playedVersion($).catch(() => {})
+    if (isPlayedHere && await read($, isPlaying)) await playedVersion($).catch(() => {})
     const was = await read($, isIn)
     if (await server($)) await enter($, typeof was === 'string' && was ? was : lineName)
+    if (!isPlayedHere) { // only the command is there, to say so and to uninstall
+      await $.command.register({ name: 'conga', description: config.command.desktopOnly.about, immediate: true })
+      return next(e)
+    }
     if (!turn && !waiting && !finished && await read($, isAtLine)) { // the line is on show again, at its end
       finished = { dir: '', stripHeight: 0, shown: 0, isJoining: false }
       landing = true
@@ -1239,7 +1244,7 @@ export const register: Register = on => {
   on('prompt.autocomplete', async ($, e, next) => {
     const { suggestions } = await next(e), before = e.text.slice(0, e.start), token = e.token.toLowerCase()
     const isName = !before && token.length > 2 && '/conga'.startsWith(token), isLook = /^\/conga\s+style\s+$/i.test(before)
-    if (isGone || !(isName || isLook || /^\/conga\s+$/i.test(before)) || !(await server($))) return { suggestions }
+    if (isGone || !(isName || isLook || /^\/conga\s+$/i.test(before)) || !(await server($)) || await isElsewhere($)) return { suggestions }
     const looks = lineName === EVERYONE ? [] : Object.values(styles).map(look => [isLook ? look.word : `style ${look.word}`, config.command.style.row.replace('{name}', look.name)])
     const rows = [...(isLook ? [] : Object.entries(config.command.words)), ...looks].filter(([word]) => isName || (word!.startsWith(token) && word !== token))
     return { suggestions: [...suggestions, ...rows.map(([word, description]) => ({ text: isName ? `/conga ${word}` : word!, description: description! }))] }
@@ -1249,6 +1254,7 @@ export const register: Register = on => {
     if (isGone) return { text: 'Claude Conga is uninstalled. Start a new session, and install it again to play.' }
     const words = e.args?.trim().toLowerCase() ?? ''
     if (words === 'uninstall' || words === 'uninstall yes' || isFull(words)) return uninstall($, isFull(words)) // at once: typing the word is the answer
+    if (await isElsewhere($)) return { text: config.command.desktopOnly.text }
     void playedVersion($).catch(() => {})
     let said: string | undefined
     if (/^style\b/.test(words) && await server($)) return { text: await changeStyle($, words.slice(5)) }
@@ -1355,7 +1361,7 @@ export const register: Register = on => {
   })
 
   on('ui.render', { component: 'AbovePrompt' }, async ($, e, next) => {
-    if (e.surface !== 'desktop' && e.surface !== 'terminal') return next(e)
+    if (e.surface !== 'desktop') return next(e)
     const mine = turn
     if (!mine && !(await read($, isPlaying))) return next(e)
     const isMaker = await isWorkingCopy($)
@@ -1504,9 +1510,9 @@ export const register: Register = on => {
       const { Text } = $.ui.resolve(e)
       return <Text>{config.name}</Text>
     }
-    if (e.surface !== 'desktop' && e.surface !== 'terminal') {
+    if (e.surface !== 'desktop') {
       const { Text } = $.ui.resolve(e)
-      return <Text>Claude Conga needs the desktop app or a terminal that shows pictures.</Text>
+      return <Text>{config.command.desktopOnly.text}</Text>
     }
     const { Box, Text, Button, Image, Client } = $.ui.resolve(e)
     isLineShown = false

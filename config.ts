@@ -9,6 +9,8 @@ export const config = {
     hint: '[main, new, line, dj, style or line number]',
     words: { main: 'Go to the main line', new: 'Start your own line', line: 'See which line you are in', dj: 'Make the music' },
     help: 'Use /conga main for the main line, /conga new for a line of your own, /conga line to see which line you are in, /conga dj to make the music, or /conga 5412 for a line with a number. /conga uninstall -full removes the game and everything it kept.',
+    /** All that /conga does anywhere but in the desktop app, and what the list of commands says there. */
+    desktopOnly: { about: 'Claude Conga is played in the Claude desktop app', text: 'Claude Conga is a visual game. Open the Claude desktop app and type /conga there' },
     /** Said in the chat when the bar's button turns the sound on or off. */
     sound: { on: 'Sound is on. To DJ, type `/conga dj`', off: 'Sound is off. To DJ, type `/conga dj`' },
     /** The look of a line, which only a private one can change. */
