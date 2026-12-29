@@ -1,6 +1,6 @@
 import { atom, read, update } from 'claude-code'
 import type { EngineInterface, Register } from 'claude-code'
-import type { AtLine, Playing } from '../types'
+import type { AtLine, InLine, Playing } from '../types'
 import { config } from '../config'
 import { clubButton, clubField, clubHead, clubPlace, clubTag, clubWords, NAME_FIT } from './club'
 import { handNote, hazeRows, hazeSvg, tileBox, tilesToLoad, type Cell, type Tile } from './layout'
@@ -22,6 +22,12 @@ const PANE = 'conga'
 const isPlaying = atom({ plugin: 'conga', key: 'isPlaying' } as const, false as Playing)
 /** They shared a drawing and are looking at the line. The app loads the game anew whenever its files change, and that must not throw them out. */
 const isAtLine = atom({ plugin: 'conga', key: 'isAtLine' } as const, false as AtLine)
+/** The line they are in, so that the game loaded anew does not put them back in everyone's. */
+const isIn = atom({ plugin: 'conga', key: 'isIn' } as const, '' as InLine)
+async function goTo($: EngineInterface, to: string) {
+  await enter($, to)
+  await update($, isIn, () => to).catch(() => {})
+}
 // The rulers: a blank of known pixels in a known count of cells, the rest measured.
 const RULER = { columns: 250, widthPx: 1200, rows: 200, heightPx: 2400 }
 const blank = (wide: number, high: number) =>
@@ -400,7 +406,7 @@ const aheadWords = (ahead = 0) => (!ahead ? 'You are next' : ahead === 1 ? '1 pe
 /** Who has the turn, by the name they go by. */
 const drawing = (by?: string) => config.gameBar.someone.replace('{name}', by || config.gameBar.nameless)
 /** Uses the name they gave; without one, as after an update mid-turn, it just says so. */
-const yourTurn = () => (playerName ? config.gameBar.yours.replace('{name}', playerName) : config.gameBar.yours.replace(', {name}', ''))
+const yourTurn = () => (playerName ? config.gameBar.yours.replace('{name}', playerName) : config.gameBar.yours.replace(' {name}', ''))
 const timings: Record<string, unknown>[] = []
 
 /** Draws the set in config.ts at once, for Claude to look at and time. */
@@ -497,7 +503,7 @@ async function carryOn($: EngineInterface, held: Held) {
     tell($, 'Your last turn went to the next person.')
     return false
   }
-  if (held.room !== room) await enter($, held.room)
+  if (held.room !== room) await goTo($, held.room)
   const mine: Turn = { ticket: held.ticket, room, dir: held.dir, stripHeight: held.stripHeight!, endsAt: held.endsAt!, shown: held.shown ?? 0, tries: held.tries ?? 0, drawn: held.drawn, isFirst: held.isFirst, waiting: [], alarm: 0 }
   open($, mine, mine.endsAt - now)
   await keepHeld($, mine)
@@ -526,15 +532,20 @@ async function backToYourName($: EngineInterface) {
 
 /** One question to the server, and the next one set. Gives back why it cannot go on. */
 async function askTurn($: EngineInterface, mine: NonNullable<typeof waiting>): Promise<string | undefined> {
-  const said = await call($, 'POST', '/turns', { stripHeight: mine.stripHeight, isHeld: true, ...(playerName && { name: playerName }) })
+  await readName($) // after a reload at the line nothing has asked for it yet
+  const where = room, said = await call($, 'POST', '/turns', { stripHeight: mine.stripHeight, isHeld: true, ...(playerName && { name: playerName }) })
   if (waiting !== mine) { // they left the line meanwhile
-    if (said.status === 200) letGo($, said.ticket)
+    if (said.status === 200) void call($, 'DELETE', `/turns/${said.ticket}`, undefined, where) // they may be in another line by now, with a turn of its own
     return
   }
   if (said.isNameRefused) {
     await dropName($)
     typedName = ''; isTyping = false; isRefused = isDealt = hasPlayed = true
     dealt = { name: '', count: dealt.count + 1 } // the field starts empty
+    if (finished) { // asked for from the line, which has no field
+      finished = undefined
+      void update($, isAtLine, () => false)
+    }
     void backToYourName($)
     return config.nameRefused
   }
@@ -650,7 +661,7 @@ async function ownLine($: EngineInterface, pictureWidthPx: number) {
   if (!made.room) return tell($, made.error ?? 'No new line could be made.')
   leaveLine($)
   madeHere.add(made.room)
-  await enter($, made.room)
+  await goTo($, made.room)
   await getInLine($, pictureWidthPx, true)
 }
 
@@ -1083,7 +1094,7 @@ async function uninstall($: EngineInterface) {
   await $.ui.close({ id: PANE }).catch(() => {}) // so that nothing writes while it goes
   await update($, isPlaying, () => false, { lasts: 'transcript' })
   finished = undefined
-  await enter($, EVERYONE)
+  await goTo($, EVERYONE)
   return { text: await uninstallGame($) }
 }
 
@@ -1101,13 +1112,14 @@ export const register: Register = on => {
     if (kept?.width && kept?.height && !measured.width) cell = kept
     await noticeUpdate($).catch(() => {})
     if (await read($, isPlaying)) await playedVersion($).catch(() => {})
+    const was = await read($, isIn)
+    if (await server($)) await enter($, typeof was === 'string' && was ? was : room)
     if (!turn && !waiting && !finished && await read($, isAtLine)) { // the line is on show again, at its end
       finished = { dir: '', stripHeight: 0, shown: 0, isJoining: false }
       landing = true
     }
     $.ui.invalidate('ui.render')
-    await $.command.register({ name: 'conga', description: 'Play Claude Conga', argumentHint: config.command.hint, immediate: true })
-    if (await server($)) await enter($, room)
+    await $.command.register({ name: 'conga', description: config.command.about, argumentHint: config.command.hint, immediate: true })
     if (await isWorkingCopy($)) {
       await $.command.register({ name: 'conga-bench', description: 'Time four Claude Conga drawings (uses your plan)' })
       await $.command.register({ name: 'conga-check', description: 'Check that pictures are made and joined as they should be (no Claude)' })
@@ -1148,7 +1160,7 @@ export const register: Register = on => {
         said = `New conga line created at /conga ${numberOf(to)}.`
       }
       if (to !== room) leaveLine($)
-      await enter($, to!)
+      await goTo($, to!)
     }
     const trouble = await openGame($) ?? said
     // Nothing to say when it worked: the pane is there to see.

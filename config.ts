@@ -4,6 +4,8 @@ export const config = {
   name: 'Claude Conga',
   /** /conga: the hint after it, the words suggested as it is typed, and what it says to a word it does not know. */
   command: {
+    /** In the app's list of commands. The desktop app shows neither the hint nor the suggestions, so the words are here too. */
+    about: 'Play Claude Conga. Add main for the main line, new for your own line, or a line number like 5412',
     hint: '[main, new, style or room number]',
     words: { main: 'Go to the main line', new: 'Start your own line' },
     help: 'Use /conga main for the main line, /conga new for a line of your own, or /conga 5412 for a line with a number.',

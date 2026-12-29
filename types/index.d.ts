@@ -2,9 +2,11 @@
 export type Playing = boolean
 /** `isAtLine`: they shared a drawing and are looking at the line since. */
 export type AtLine = boolean
+/** `isIn`: the line they are in, by its full name; empty before they are in any. */
+export type InLine = string
 
 declare module 'claude-code' {
   interface PluginState {
-    conga: { isPlaying: Playing; isAtLine: AtLine }
+    conga: { isPlaying: Playing; isAtLine: AtLine; isIn: InLine }
   }
 }
