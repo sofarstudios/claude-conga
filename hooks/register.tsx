@@ -6,9 +6,9 @@ import { clubButton, clubField, clubHead, clubPlace, clubTag, clubWords, NAME_FI
 import { handNote, hazeRows, hazeSvg, tileBox, tilesToLoad, type Cell, type Tile } from './layout'
 import { pencil, readSketch, type Item } from './sketch'
 import { deck, freshDeck, touched } from './deck'
-import { isPlayingMusic, isSoundOn, playhead, pulse, startMusic, stopMusic, warmMusic } from './player'
+import { isPlayingMusic, isSoundOn, playhead, pressSound, pulse, startMusic, stopMusic, warmMusic } from './player'
 import { blurSvg, clearing, fading, glowing, hopping, layerSvg, nightLayout, type Layer, type Pulse, type Step } from './night'
-import { barKey, soundKey, toolLayout } from './stage'
+import { barSpeaker, soundKey, toolLayout } from './stage'
 import { style, styles, type Style } from './style'
 import { draw, type Attached } from './draw'
 import { clear, dataDir, isWorkingCopy, lineDir } from './files'
@@ -181,21 +181,27 @@ let seen: { step: Step; from?: Step} | undefined
 const layers: Record<string, { key: string; to: ReturnType<ReturnType<typeof nightLayout>['at']>; size: string; source: string }> = {}
 /** They pressed Play with no name yet: from then on the panel keeps one and the same screen until their turn, with the name and the button on it. */
 let hasPlayed = false
-/** The music belongs to the disco room, from the first press on: over a drawing it is quiet. */
+/** The music waits for their first press in the disco room. From then on it plays over every screen, until they turn it off. */
 let isParty = false
 let isInRoom = false
 /** They came to the lobby from the line, so the room dissolves into view as one. */
 let isRoomNew = false
 let isDeckOpen = false
-/** They turned the music on over a drawing: it stays on there, until the next turn. */
-let isTuneOn = false
 /** The turn that was offered while the sound tool was open, which shut it once. */
 let offered: unknown
-/** Each sound button as last drawn, or its waves would start again whenever something else changes. */
-const speakers: Record<string, { key: string; source: string }> = {}
-async function soundPicture($: EngineInterface, name: string, looks: string, draw: (at?: number) => string) {
+/** The room's sound button as last drawn, or its waves would start again whenever something else changes. */
+let speaker: { key: string; source: string } | undefined
+async function soundPicture($: EngineInterface, looks: string, draw: (at?: number) => string) {
   const { isMoving, at } = playhead(await $.clock.now()), key = `${looks} ${isMoving}`
-  return (speakers[name]?.key === key ? speakers[name]! : (speakers[name] = { key, source: draw(isMoving ? at : undefined) })).source
+  return (speaker?.key === key ? speaker : (speaker = { key, source: draw(isMoving ? at : undefined) })).source
+}
+/** The bar's button: sound on or off, and in the chat how to do more with it. */
+async function switchSound($: EngineInterface) {
+  const isOn = !isPlayingMusic()
+  isParty = true
+  if (isOn) void $.ui.place({ id: `dj-${await $.clock.now()}` }).catch(() => undefined).then(placed => { if (!placed?.isPlaced) $.ui.log(signed(config.command.dj.how.replace(/`/g, ''))) })
+  await pressSound($, isOn)
+  $.ui.invalidate('ui.render')
 }
 function openDeck($: EngineInterface) {
   isDeckOpen = isParty = true
@@ -210,9 +216,8 @@ async function deckOver($: EngineInterface, e: any, cell: Cell, isStill: boolean
 
 function leaveNight() {
   hasPlayed = false
-  isInRoom = isDeckOpen = isTuneOn = false
+  isInRoom = isDeckOpen = false
   freshDeck()
-  stopMusic()
   seen = undefined
   for (const key of Object.keys(layers)) delete layers[key]
 }
@@ -258,7 +263,7 @@ async function corner($: EngineInterface, e: any, cell: Cell, width: number, hei
   return (
     <Box key="sound-box" position="absolute" top={Math.max(3, e.props.scroll.bodyRows) - (tall + edge) / cell.height} left={e.props.bodyColumns - (edge + wide) / cell.width}>
       <Button key="sound" label="Sound" plain onPress={() => openDeck($)}>
-        <Svg source={await soundPicture($, 'room', `${width} ${height}`, at => soundKey(l, at))} alt="Sound" width={wide} height={tall} />
+        <Svg source={await soundPicture($, `${width} ${height}`, at => soundKey(l, at))} alt="Sound" width={wide} height={tall} />
       </Button>
     </Box>
   )
@@ -861,8 +866,7 @@ function beat($: EngineInterface) {
   const mine = ++beats
   if (!isUp) { freshDeck(); $.ui.invalidate('ui.render') }
   isUp = true
-  if (!isInRoom) isTuneOn = isSoundOn && (isTuneOn || isPlayingMusic())
-  if (((isInRoom && isParty) || isTuneOn) && isSoundOn && !isPlayingMusic()) void startMusic($).then(() => $.ui.invalidate('ui.render'))
+  if ((isParty || !isInRoom) && isSoundOn && !isPlayingMusic()) void startMusic($).then(() => $.ui.invalidate('ui.render'))
   $.clock.after(1600, () => {
     if (mine !== beats) return
     isUp = false
@@ -1091,7 +1095,7 @@ async function startTurn($: EngineInterface, pictureWidthPx: number) {
 function open($: EngineInterface, mine: Turn, ms: number) {
   turn?.stop?.abort()
   turn = mine
-  leaveNight() // their page is not to be found under the sound tool, and it is quiet there
+  leaveNight() // their page is not to be found under the sound tool
   isRoomNew = false
   mine.isAfterLine = !!finished
   finished = undefined
@@ -1171,6 +1175,11 @@ export const register: Register = on => {
     if (words === 'uninstall' || words === 'uninstall yes') return uninstall($) // at once: typing the word is the answer
     let said: string | undefined
     if (/^style\b/.test(words) && await server($)) return { text: await changeStyle($, words.slice(5)) }
+    if (words === 'dj') {
+      const trouble = await openGame($)
+      if (!trouble) openDeck($)
+      return trouble ? { text: trouble } : {}
+    }
     if (await server($)) {
       const isNew = words === 'new'
       let to = !words ? lineName : words === 'main' ? EVERYONE : lineFrom(words)
@@ -1256,6 +1265,10 @@ export const register: Register = on => {
   })
 
   on('ui.render', { component: 'Placed' }, async ($, e, next) => {
+    if (e.props.plugin === $.plugin.name && e.props.id.startsWith('dj-')) {
+      const { Markdown } = $.ui.resolve(e)
+      return <Markdown text={signed(config.command.dj.how)} />
+    }
     const [, to, row] = /^invite-(CONGA-\d+)-(tell|link)-/.exec(e.props.id) ?? []
     if (!to || e.props.plugin !== $.plugin.name) return next(e)
     const { Markdown } = $.ui.resolve(e)
@@ -1272,11 +1285,10 @@ export const register: Register = on => {
     const inviting = here && here !== EVERYONE && <Button key="invite" label={config.invite} onPress={() => { void invite($, e.surface, here) }} />
     const styling = inviting && <Button key="style" label={config.styleButton} onPress={() => { tell($, config.command.style.how) }} />
     const isOpen = await isPanelUp($, e.surface)
-    const { Svg } = $.ui.resolve(e) as any, isTool = isOpen && isDeckOpen
-    // Opens the sound tool over whatever the panel shows, or shuts it.
-    const sounding = e.surface === 'desktop' && (
-      <Button key="bar-sound" label="Sound" plain onPress={() => { if (isTool) return closeDeck($); openDeck($); if (!isOpen) void pressOpen($) }}>
-        <Svg source={await soundPicture($, 'bar', String(isTool), at => barKey(isTool, at))} alt="Sound" width={32} height={24} />
+    const { Svg } = $.ui.resolve(e) as any
+    const sounding = e.surface === 'desktop' && isOpen && (
+      <Button key="bar-sound" label={isPlayingMusic() ? 'Sound Off' : 'Sound On'} onPress={() => { void switchSound($) }}>
+        <Svg source={barSpeaker(isPlayingMusic())} alt="Sound" width={18} height={18} />
       </Button>
     )
     // Share is the one that stands out, once there is something to share.
