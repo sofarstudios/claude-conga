@@ -1,6 +1,6 @@
 # Privacy
 
-Claude Conga is made by So Far Studios. Last changed December 28, 2026.
+Claude Conga is made by So Far Studios. Last changed December 29, 2026.
 
 ## What stays on your computer
 
@@ -29,4 +29,4 @@ Open an issue at https://github.com/sofarstudios/claude-conga/issues. Issues are
 
 To remove everything the game keeps on your computer, type `/conga uninstall`; it goes at once, without asking. `/conga uninstall -full` also removes the copy of the game that Claude Code keeps. Drawings you shared stay in their lines.
 
-If you change the music in Conga DJ, the server passes on which sounds you picked and the name you play under to the others in your line. It never gets sound itself, and it does not keep this once the line goes quiet.
+While you are the DJ, with the DJ screen open, the server passes on which sounds you picked and the name you play under to the others in your line. It never gets sound itself, and it does not keep this once the line goes quiet.

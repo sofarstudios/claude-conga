@@ -208,7 +208,7 @@ let isInRoom = false
 /** They came to the lobby from the line, so the room dissolves into view as one. */
 let isRoomNew = false
 let isDeckOpen = false
-setBooth(() => isDeckOpen)
+setBooth(() => isDeckOpen, () => isDeckOpen && isUp)
 setDesk(() => isDeckOpen || isHeld()) // while they are at it the rounds stay as they choose
 /** The turn that was offered while the sound tool was open, which shut it once. */
 let offered: unknown
@@ -929,19 +929,17 @@ let paneWidthPx = 0
 /** Whether the desktop app has the panel on screen, by its pulse. */
 let isUp = false
 let beats = 0
-/** When the panel was closed, until it is up again: one that is opened again soon is no leaving of the line. */
-let shutAt = 0
 function beat($: EngineInterface) {
   const mine = ++beats
   if (!isUp) { freshDeck(); drawnOnce.clear(); $.ui.invalidate('ui.render') }
   isUp = true
-  shutAt = 0
-  if (isPlayingMusic()) watchBooth($)
+  if (isPlayingMusic() || isDeckOpen) watchBooth($)
   if ((isParty || !isInRoom) && isSoundOn && !isPlayingMusic()) void startMusic($).then(() => $.ui.invalidate('ui.render'))
   $.clock.after(1600, () => {
     if (mine !== beats) return
     isUp = false
     stopMusic() // it plays where the game is on screen, and nowhere else
+    $.clock.after(config.dj.keepMs, () => { if (mine === beats) leaveBooth($) })
     $.ui.invalidate('ui.render')
   })
 }
@@ -1407,7 +1405,7 @@ export const register: Register = on => {
         {sounding}
         {opening}
         {inviting}
-        <Button key="leave" label={inLine.offer ? config.gameBar.pass : config.gameBar.leave} onPress={() => { if (!inLine.offer) leaveBooth($); leaveLine($) }} />
+        <Button key="leave" label={inLine.offer ? config.gameBar.pass : config.gameBar.leave} onPress={() => leaveLine($)} />
       </Box>
     )
     if (!mine && finished?.unsent && finished.error) return ( // not while it is sent for the first time: then all is as after any Share
@@ -1474,8 +1472,7 @@ export const register: Register = on => {
     isUp = isLineShown = hasPlayed = isDeckOpen = false
     leaveNight()
     stopMusic()
-    const mine = shutAt = await $.clock.now()
-    $.clock.after(config.dj.keepMs, () => { if (shutAt === mine) leaveBooth($) })
+    leaveBooth($)
     $.ui.invalidate('ui.render')
     return closed
   })

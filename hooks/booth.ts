@@ -1,4 +1,4 @@
-// The DJ booth of a line: whoever changes the music first is its DJ until they leave the line, and everyone in it hears what they play. The server only passes it on.
+// The DJ booth of a line: whoever opens the sound tool first is its DJ until they close it, and everyone in the line hears what they play. Then it is free for the next, first of all for someone who has the tool open already. The server only passes it on.
 // What comes from it is made on a stranger's computer: guestFrom in groove.ts lets nothing through but known names and numbers.
 import type { EngineInterface } from 'claude-code'
 import { config } from '../config'
@@ -12,8 +12,11 @@ let isMine = false
 /** The line all of this is about, the number of the last music heard of, and whether there is a change to send. */
 let where = '', rev = 0, isDirty = false
 let sentAt = -Infinity, lookAt = 0, lookedAt = -Infinity, isRunning = false, isBusy = false
-let isDeskUp = () => false
-export function setBooth(isUp: () => boolean) { isDeskUp = isUp }
+/** Whether the tool is open, and whether it is also on screen: one that is hidden takes no place. */
+let isOpen = () => false, isSeen = () => false
+/** Not before then: a server that would not have them is not asked again and again. */
+let claimAt = 0
+export function setBooth(open: () => boolean, seen: () => boolean) { isOpen = open; isSeen = seen }
 
 /** Somebody else is the DJ, so nothing on the desk can be changed. */
 export const isOthers = () => !!dj && !isMine
@@ -28,14 +31,14 @@ export function mixed($: EngineInterface, isQuick = false) {
   isDirty = true
   watchBooth($)
 }
-/** Given up, by leaving the line or closing the panel. Closing the app does the same after half a minute, by saying nothing more. */
+/** Given up, by leaving the line or by hiding the panel for a while. Closing the app does the same after half a minute, by saying nothing more. Closing the tool is seen in `step`. */
 export function leaveBooth($: EngineInterface) {
   if (isMine) void call($, 'DELETE', '/dj', undefined, where)
   empty($)
 }
 function empty($: EngineInterface) {
   const had = !!guest
-  dj = undefined; isMine = isDirty = false; rev = 0; sentAt = lookedAt = -Infinity; lookAt = 0
+  dj = undefined; isMine = isDirty = false; rev = 0; sentAt = lookedAt = -Infinity; lookAt = claimAt = 0
   setGuest(undefined)
   if (had) follow($)
 }
@@ -51,11 +54,12 @@ export function watchBooth($: EngineInterface) {
 }
 async function look($: EngineInterface) {
   await step($).catch(() => {})
-  if (!isMine && !isDirty && !isPlayingMusic() && !isDeskUp()) return void (isRunning = false)
+  if (!isMine && !isDirty && !isPlayingMusic() && !isSeen()) return void (isRunning = false)
   $.clock.after(config.dj.tickMs, () => void look($))
 }
 /** While the line itself is being fetched it says who the DJ is, so the music is asked for only when that is news. Otherwise by the clock. */
 function isTimeToLook(now: number) {
+  if (isSeen()) return now >= lookAt // they may be waiting for the place
   const told = lineDj?.where === where && now - lineDj.at < config.dj.lookMs * 1.5 ? lineDj : undefined
   if (!told || !lookAt) return now >= lookAt
   return told.at > lookedAt && (told.by !== dj || (!!told.by && !!told.rev && told.rev !== rev))
@@ -66,6 +70,14 @@ async function step($: EngineInterface) {
   const now = await $.clock.now(), here = where
   isBusy = true
   try {
+    if (!isOpen()) {
+      isDirty = false
+      if (isMine) { // the tool was closed, so the place is free
+        isMine = false; dj = undefined; sentAt = -Infinity; lookAt = now + config.dj.waitMs
+        $.ui.invalidate('ui.render')
+        return void (await call($, 'DELETE', '/dj', undefined, here))
+      }
+    } else if (isSeen() && !dj && !isMine && playerName && now >= claimAt) isDirty = true // first in gets it
     if (isDirty ? now - sentAt >= config.dj.leastMs : isMine && now - sentAt >= config.dj.keepMs) {
       if (!playerName) return void (isDirty = false) // the server wants a name for the others to see
       const wasDirty = isDirty
@@ -75,10 +87,10 @@ async function step($: EngineInterface) {
       if (said.status === 200) { isMine = true; dj = said.by || playerName; rev = said.rev; setGuest(undefined) }
       else if (said.status === 409) { isMine = false; dj = said.by || undefined; lookAt = 0 } // the desk shows whose it is, and what they play
       else if (said.status === 0 || said.status >= 500) isDirty = wasDirty // tried again
-      else isMine = false // a server that has no booth yet, or will not have this: they play for themselves
+      else { isMine = false; claimAt = now + config.dj.noneMs } // a server that has no booth yet, or will not have this: they play for themselves
       $.ui.invalidate('ui.render')
     } else if (!isMine && isTimeToLook(now)) {
-      lookAt = now + config.dj.lookMs; lookedAt = now
+      lookAt = now + (isSeen() ? config.dj.waitMs : config.dj.lookMs); lookedAt = now
       const said = await call($, 'GET', `/dj?after=${rev}`, undefined, here)
       if (here !== lineName || isMine || isDirty) return
       if (said.status === 404) return void (lookAt = now + config.dj.noneMs)
@@ -86,7 +98,11 @@ async function step($: EngineInterface) {
       const by = typeof said.by === 'string' && said.by ? said.by : undefined, wasBy = dj, had = JSON.stringify(guest)
       dj = by
       // The game was loaded anew while they were the DJ: the server knows them by their key.
-      if (by && by === playerName && !guest && wasBy !== by) return void (isDirty = true, dj = undefined)
+      if (by && by === playerName && !guest && wasBy !== by) {
+        if (isSeen()) return void (isDirty = true, dj = undefined)
+        lookAt = 0
+        return void (await call($, 'DELETE', '/dj', undefined, here)) // the tool is closed by now
+      }
       const news = said.groove === undefined ? undefined : guestFrom(said.groove)
       if (typeof said.rev === 'number') rev = by ? said.rev : 0 // with nobody there, whoever comes next is heard from the start
       if (!by) setGuest(undefined)
