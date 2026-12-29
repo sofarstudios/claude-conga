@@ -36,10 +36,10 @@ export function toolLayout(width: number, height: number) {
   const corner = (i: number): Box => ({ x: width - side - (i + 1) * button.w - i * button.gap, y: button.top, w: button.w, h: button.h })
   const shut = corner(2)
   // The title gives way to the buttons in a very narrow panel.
-  const indent = slim ? 60 : width < 700 ? 96 : 136, size = Math.min(slim ? clamp(18, width * 0.08, 32) : clamp(42, width * 0.054, 60), (shut.x - left - indent - 8) / (58 * 3 / 56)), lineHigh = slim ? 40 : 52, bottom = (slim ? 13 : width < 700 ? 24 : 27) + lineHigh
+  const indent = slim ? 60 : width < 700 ? 96 : 136, size = Math.min(slim ? clamp(18, width * 0.08, 32) : clamp(42, width * 0.054, 60), (shut.x - left - indent - 8) / (86 * 3 / 56)), lineHigh = slim ? 40 : 52, bottom = (slim ? 13 : width < 700 ? 24 : 27) + lineHigh
   return {
     width, height, slim, sky, band, dot, W, H, lanes, play: corner(0), dice: corner(1), close: shut, icon: button.svg, corner: slim ? 10 : 12,
-    title: { x: left + indent, y: bottom - lineHigh / 2, size, bottom, right: left + indent + size * 58 * 3 / 56, left },
+    title: { x: left + indent, y: bottom - lineHigh / 2, size, bottom, right: left + indent + size * 86 * 3 / 56, left },
     rounds: [0, 1, 2, 3, 4, 5].map(i => ({ x: left + i * (roundWide + roundGap), y: sky + (slim ? 8 : 14) - 1, w: roundWide, h: slim ? 36 : 52 })),
     text: { pad: slim ? clamp(11, width * 0.035, 13) : width <= 820 ? 14 : 16, inset: slim ? 6 : width <= 820 ? 8 : 12, round: slim ? 17 : 22 },
   }
@@ -105,7 +105,7 @@ export function backdrop(l: ToolLayout) {
   for (const { j, row, wide } of floorRows(l)) for (const k of tiles(l, wide)) { const { x, w } = tile(l, wide, k); if (w > 0) floor.box((k + row) % 2 ? '#30256a' : '#3a2d7c', x, j, w, 1) }
   floor.box('#9c8fd0', ball.x, 0, 1, ball.y - 9); floor.box('#6a5bb0', ball.x - 1, ball.y - 10, 3, 2)
   return svg(l.width, l.height, `<rect width="100%" height="100%" fill="${EARTH}"/><rect y="${n(l.sky - 1)}" width="100%" height="${l.band}" fill="${CLAY}"/>`
-    + dots(l, picture + floor) + lettered('Conga DJ', l.title.x, l.title.y, l.title.size, INK)
+    + dots(l, picture + floor) + lettered('Claude Conga', l.title.x, l.title.y, l.title.size, INK)
     + l.lanes.map(({ name }, i) => lettered(LANES[i]!.n, name.x, name.y, l.slim ? 24 : 30, LANES[i]!.c)).join(''))
 }
 

@@ -3,6 +3,7 @@ import type { EngineInterface } from 'claude-code'
 import { dj, isOthers, mixed, othersWords } from './booth'
 import { bankOf, guest, isHeard, LANES, pickRound, pickSound, pressMute, pressSolo, rollDice, roundAt, roundOf, S, sceneOf, solo, tuneOf } from './groove'
 import { config } from '../config'
+import { playerName } from './server'
 import { isPlayingMusic, playhead, pressSound, rewind } from './player'
 import { backdrop, ball, closeKey, diceKey, djName, floorPicture, muteKey, padKey, playKey, roundKey, soloKey, toolLayout, tunePicture, type ToolLayout } from './stage'
 
@@ -41,8 +42,8 @@ export async function deck($: EngineInterface, e: any, size: Cell, isStill: bool
   const sky = { x: 0, y: 0, w: width, h: l.sky }, spin = once('ball', `${panel} ${head.isMoving && !isStill} ${head.beat}`, () => ball(l, isStill ? undefined : at).source), mirror = ball0(l)
   return (
     <Box key="deck" position="absolute" top={0} left={0} width="100%" height="100%" overflow="hidden" backgroundColor="#130d29">
-      {shown('deck-back', once('back', panel, () => backdrop(l)), 'Conga DJ', { x: 0, y: 0, w: width, h: height })}
-      {dj && (by => shown('deck-dj', by.source, by.words, by.box))(djName(l, config.dj.by.replace('{name}', dj)))}
+      {shown('deck-back', once('back', panel, () => backdrop(l)), config.name, { x: 0, y: 0, w: width, h: height })}
+      {(dj ?? playerName) && (by => shown('deck-dj', by.source, by.words, by.box))(djName(l, config.dj.by.replace('{name}', (dj ?? playerName)!)))} {/* with nobody at it, whoever opens the desk is the DJ */}
       {shown('deck-ball', spin, ' ', { x: mirror.x, y: mirror.y, w: mirror.size, h: mirror.size })}
       {shown('deck-tune', once('tune', JSON.stringify([panel, tune, !round[5] || !isHeard(5), isTuneHeard && head.key, head.beat]), () => tunePicture(l, tune, { isFaint: !round[5] || !isHeard(5), at: isTuneHeard ? at : undefined })), 'The tune', sky)}
       {shown('deck-floor', once('floor', `${panel} ${music}`, () => floorPicture(l, head.at, head.isMoving, isStill)), ' ', sky)}
