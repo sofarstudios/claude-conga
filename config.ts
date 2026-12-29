@@ -9,8 +9,8 @@ export const config = {
     hint: '[main, new, dj, style or line number]',
     words: { main: 'Go to the main line', new: 'Start your own line', dj: 'Make the music' },
     help: 'Use /conga main for the main line, /conga new for a line of your own, /conga dj to make the music, or /conga 5412 for a line with a number.',
-    /** Said in the chat when the bar's button turns the sound on. */
-    dj: { how: 'Sound is on. To DJ, type `/conga dj`' },
+    /** Said in the chat when the bar's button turns the sound on or off. */
+    sound: { on: 'Sound is on. To DJ, type `/conga dj`', off: 'Sound is off' },
     /** The look of a line, which only a private one can change. */
     style: {
       how: 'Type /conga style black-light or /conga style classic',

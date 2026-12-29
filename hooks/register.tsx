@@ -199,7 +199,8 @@ async function soundPicture($: EngineInterface, looks: string, draw: (at?: numbe
 async function switchSound($: EngineInterface) {
   const isOn = !isPlayingMusic()
   isParty = true
-  if (isOn) void $.ui.place({ id: `dj-${await $.clock.now()}` }).catch(() => undefined).then(placed => { if (!placed?.isPlaced) $.ui.log(signed(config.command.dj.how.replace(/`/g, ''))) })
+  const now = isOn ? 'on' : 'off'
+  void $.ui.place({ id: `sound-${now}-${await $.clock.now()}` }).catch(() => undefined).then(placed => { if (!placed?.isPlaced) $.ui.log(signed(config.command.sound[now].replace(/`/g, ''))) })
   await pressSound($, isOn)
   $.ui.invalidate('ui.render')
 }
@@ -1267,9 +1268,10 @@ export const register: Register = on => {
   })
 
   on('ui.render', { component: 'Placed' }, async ($, e, next) => {
-    if (e.props.plugin === $.plugin.name && e.props.id.startsWith('dj-')) {
+    const sound = /^sound-(on|off)-/.exec(e.props.id)?.[1] as 'on' | 'off' | undefined
+    if (e.props.plugin === $.plugin.name && sound) {
       const { Markdown } = $.ui.resolve(e)
-      return <Markdown text={signed(config.command.dj.how)} />
+      return <Markdown text={signed(config.command.sound[sound])} />
     }
     const [, to, row] = /^invite-(CONGA-\d+)-(tell|link)-/.exec(e.props.id) ?? []
     if (!to || e.props.plugin !== $.plugin.name) return next(e)
