@@ -13,7 +13,7 @@ import { draw, type Attached } from './draw'
 import { clear, dataDir, isWorkingCopy, lineDir } from './files'
 import { ink, inkLive, join, start, startFrom, type Made, type Ready } from './picture'
 import { dealName } from './names'
-import { call, dropName, enter, EVERYONE, filedAs, joinReady, keepName, lookHere, numberOf, playerName, readName, readyPiece, restyle, room, roomFrom, server, share, showLive, sync, tidyName, type Live, wear } from './server'
+import { call, dropName, enter, EVERYONE, filedAs, joinReady, keepName, lookHere, numberOf, playerName, readName, readyPiece, restyle, lineName, lineFrom, server, share, showLive, sync, tidyName, type Live, wear } from './server'
 import { check } from './check'
 import { checkComputer, checkVersion, endUpdateNews, isGone, missing, noticeUpdate, outdated, playedVersion, uninstallGame, updatedTo, updateGame } from './version'
 
@@ -119,7 +119,7 @@ type Turn = {
   look?: Style
   /** Held on the server, when playing with other people. */
   ticket?: string
-  room?: string
+  line?: string
   /** For those looking on: the newest sketch not sent yet, and whether one is on its way or the server cannot take any. */
   toShow?: { sketch: string; isDone: boolean }
   isShowing?: boolean
@@ -133,7 +133,7 @@ let turn: Turn | undefined
 type Offer = { look?: Style; isFirst: boolean; ticket: string; stripHeight: number; dir: string; startBy: number; ready: Promise<Made> }
 let waiting: { isElsewhere?: boolean; isQueued?: boolean; ahead?: number; by?: string; stripHeight: number; offer?: Offer } | undefined
 /** What is kept of a turn on the server, so that it can be picked up again after the app was closed. */
-type Held = { seenAt?: number; ticket: string; room: string; at: string; dir?: string; stripHeight?: number; endsAt?: number; shown?: number; tries?: number; drawn?: string; isFirst?: boolean }
+type Held = { seenAt?: number; ticket: string; line: string; /** What `line` was called before. */ room?: string; at: string; dir?: string; stripHeight?: number; endsAt?: number; shown?: number; tries?: number; drawn?: string; isFirst?: boolean }
 /** The piece just submitted, on show until the next turn. `unsent` is its turn until the server has the drawing: should that fail, it can be sent again. */
 let finished: { dir: string; stripHeight: number; shown: number; isJoining: boolean; isAfterLine?: boolean; error?: string; unsent?: Turn } | undefined
 /** Set when a piece was just shared: the view starts at the newest piece. */
@@ -327,7 +327,7 @@ async function showOthers($: EngineInterface, mine: Turn, sketch: string, isDone
   const next = mine.toShow
   if (!next) return
   mine.toShow = undefined
-  mine.sending = showLive($, mine.ticket, next.sketch, mine.room!, next.isDone)
+  mine.sending = showLive($, mine.ticket, next.sketch, mine.line!, next.isDone)
   if (!(await mine.sending)) return void (mine.cannotShow = true)
   $.clock.after(config.liveMs, () => {
     mine.isShowing = false
@@ -357,8 +357,8 @@ async function drawWaiting($: EngineInterface, stopped: AbortSignal | undefined)
   if (stopped?.aborted) stop.abort()
   stopped?.addEventListener('abort', () => stop.abort())
   mine.isDrawing = true
-  if (mine.ticket) void call($, 'POST', `/turns/${mine.ticket}/keep`, undefined, mine.room) // it may end a little late
-  void markDrawn($, mine.room) // the first-time note has done its job in this line
+  if (mine.ticket) void call($, 'POST', `/turns/${mine.ticket}/keep`, undefined, mine.line) // it may end a little late
+  void markDrawn($, mine.line) // the first-time note has done its job in this line
   mine.isInking = false
   mine.sketch = undefined
   const sketchTimes: number[] = []
@@ -433,7 +433,7 @@ function endTurn($: EngineInterface) {
 
 /** Ends a turn with nothing to show for it. The next person need not wait for its time to run out. */
 function giveUp($: EngineInterface) {
-  if (turn?.ticket) letGo($, turn.ticket, turn.room)
+  if (turn?.ticket) letGo($, turn.ticket, turn.line)
   endTurn($)
 }
 
@@ -442,11 +442,11 @@ function throwAway($: EngineInterface) {
   const mine = finished?.unsent
   finished = undefined
   news = ''
-  if (mine?.ticket) letGo($, mine.ticket, mine.room)
+  if (mine?.ticket) letGo($, mine.ticket, mine.line)
   $.ui.invalidate('ui.render')
 }
 
-function letGo($: EngineInterface, ticket: string, where = room) {
+function letGo($: EngineInterface, ticket: string, where = lineName) {
   void call($, 'DELETE', `/turns/${ticket}`, undefined, where)
   dropHeld($)
 }
@@ -470,15 +470,15 @@ function dropHeld($: EngineInterface) {
   void myHeldKey($).then(key => $.store.delete(key)).catch(() => {})
 }
 
-async function keepHeld($: EngineInterface, { ticket, room, dir, stripHeight, endsAt, shown, tries, drawn, isFirst }: Turn) {
-  if (ticket) await hold($, { ticket, room: room!, at: await filedAs($), dir, stripHeight, endsAt, shown, tries, drawn, isFirst })
+async function keepHeld($: EngineInterface, { ticket, line, dir, stripHeight, endsAt, shown, tries, drawn, isFirst }: Turn) {
+  if (ticket) await hold($, { ticket, line: line!, at: await filedAs($), dir, stripHeight, endsAt, shown, tries, drawn, isFirst })
 }
 
 /** Turns left open when the app was closed or the game reloaded: the first there is time for is carried on, and the others are given back. Those of windows still open are left alone. */
 async function pickUp($: EngineInterface) {
   const mine = await myHeldKey($), keys = (await $.store.keys().catch(() => [])).filter(key => key === 'held' || key.startsWith('held:')) // `held` is from before windows were told apart
   for (const key of keys) {
-    const held = await $.store.get(key).catch(() => undefined) as Held | undefined
+    const kept = await $.store.get(key).catch(() => undefined) as Held | undefined, held = kept && { ...kept, line: kept.line ?? kept.room! }
     if (!held || held.at !== await filedAs($)) continue
     if (key !== mine && (await $.clock.now()) - (held.seenAt ?? -Infinity) < config.goneMs) continue
     await $.store.delete(key).catch(() => {}) // it is this window's to settle now
@@ -489,11 +489,11 @@ async function pickUp($: EngineInterface) {
 async function carryOn($: EngineInterface, held: Held) {
   const now = await $.clock.now()
   // After a restart the game is in everyone's line again; a line asked for by number is what they want now.
-  if ((held.room !== room && room !== EVERYONE) || !held.dir || (held.endsAt ?? 0) < now + 5000) {
-    void call($, 'DELETE', `/turns/${held.ticket}`, undefined, held.room)
+  if ((held.line !== lineName && lineName !== EVERYONE) || !held.dir || (held.endsAt ?? 0) < now + 5000) {
+    void call($, 'DELETE', `/turns/${held.ticket}`, undefined, held.line)
     return false
   }
-  const said = await call($, 'POST', `/turns/${held.ticket}/here`, undefined, held.room)
+  const said = await call($, 'POST', `/turns/${held.ticket}/here`, undefined, held.line)
   if (said.status === 0) { // the turn may still be there: nothing is thrown away
     await $.store.set(await myHeldKey($), held).catch(() => {})
     tell($, said.error!)
@@ -503,8 +503,8 @@ async function carryOn($: EngineInterface, held: Held) {
     tell($, 'Your last turn went to the next person.')
     return false
   }
-  if (held.room !== room) await goTo($, held.room)
-  const mine: Turn = { ticket: held.ticket, room, dir: held.dir, stripHeight: held.stripHeight!, endsAt: held.endsAt!, shown: held.shown ?? 0, tries: held.tries ?? 0, drawn: held.drawn, isFirst: held.isFirst, waiting: [], alarm: 0 }
+  if (held.line !== lineName) await goTo($, held.line)
+  const mine: Turn = { ticket: held.ticket, line: lineName, dir: held.dir, stripHeight: held.stripHeight!, endsAt: held.endsAt!, shown: held.shown ?? 0, tries: held.tries ?? 0, drawn: held.drawn, isFirst: held.isFirst, waiting: [], alarm: 0 }
   open($, mine, mine.endsAt - now)
   await keepHeld($, mine)
   return true
@@ -533,7 +533,7 @@ async function backToYourName($: EngineInterface) {
 /** One question to the server, and the next one set. Gives back why it cannot go on. */
 async function askTurn($: EngineInterface, mine: NonNullable<typeof waiting>): Promise<string | undefined> {
   await readName($) // after a reload at the line nothing has asked for it yet
-  const where = room, said = await call($, 'POST', '/turns', { stripHeight: mine.stripHeight, isHeld: true, ...(playerName && { name: playerName }) })
+  const where = lineName, said = await call($, 'POST', '/turns', { stripHeight: mine.stripHeight, isHeld: true, ...(playerName && { name: playerName }) })
   if (waiting !== mine) { // they left the line meanwhile
     if (said.status === 200) void call($, 'DELETE', `/turns/${said.ticket}`, undefined, where) // they may be in another line by now, with a turn of its own
     return
@@ -557,7 +557,7 @@ async function askTurn($: EngineInterface, mine: NonNullable<typeof waiting>): P
     const look = lookHere(said.style)
     await wear($, look)
     mine.offer = { look, isFirst: !said.from, ticket: said.ticket, stripHeight: said.stripHeight, dir, startBy: now + said.msLeft, ready: startFrom($, said.from, said.stripHeight, dir) }
-    await hold($, { ticket: said.ticket, room, at: await filedAs($) })
+    await hold($, { ticket: said.ticket, line: lineName, at: await filedAs($) })
   } else {
     mine.isQueued = true
     hasPlayed = false
@@ -591,7 +591,7 @@ function tell($: EngineInterface, words: string): void {
 function checkIn($: EngineInterface, mine: Turn) {
   $.clock.after(config.hereMs, async () => {
     if (turn !== mine && finished?.unsent !== mine) return
-    const said = await call($, 'POST', `/turns/${mine.ticket}/here`, undefined, mine.room)
+    const said = await call($, 'POST', `/turns/${mine.ticket}/here`, undefined, mine.line)
     if (finished?.unsent === mine) { // sending it again settles whether it had arrived, or is too late
       if (said.status === 410 && !finished.isJoining) return void sendAgain($)
       return checkIn($, mine)
@@ -638,21 +638,21 @@ async function takeTurn($: EngineInterface, mine: NonNullable<typeof waiting>) {
   if (waiting !== mine) return
   if (said.status !== 200) { leaveLine($); return tell($, 'Could not start: ' + said.error) }
   waiting = undefined
-  open($, { ticket, room, dir, stripHeight, isFirst, look, endsAt: (await $.clock.now()) + said.msLeft, shown: 0, tries: 0, waiting: [], alarm: 0 }, said.msLeft)
+  open($, { ticket, line: lineName, dir, stripHeight, isFirst, look, endsAt: (await $.clock.now()) + said.msLeft, shown: 0, tries: 0, waiting: [], alarm: 0 }, said.msLeft)
   await keepHeld($, turn!)
 }
 
 /** /conga style: the whole line is shown in another look, by everyone in it. A page under way keeps its own until it is shared. */
 async function changeStyle($: EngineInterface, said: string) {
   const { how, main, done } = config.command.style, word = said.trim().replace(/\s+/g, '-').replace(/^blacklight$/, 'black-light')
-  if (room === EVERYONE) return main
+  if (lineName === EVERYONE) return main
   const to = Object.values(styles).find(look => look.word === word)
   if (!to) return how
   const trouble = await restyle($, to)
   if (trouble) return trouble
   void sync($, () => true, () => $.ui.invalidate('ui.render')).then(() => { if (isAtEnd) landing = true; $.ui.invalidate('ui.render') })
   $.ui.invalidate('ui.render')
-  return done.replace('{number}', numberOf(room)).replace('{name}', to.name)
+  return done.replace('{number}', numberOf(lineName)).replace('{name}', to.name)
 }
 
 /** Leaves this line for a new one, where nobody is ahead. If none can be made, they keep their place. */
@@ -794,11 +794,11 @@ type Added = Made & { canRetry?: boolean; isTooLate?: boolean; notShown?: string
 
 /** Sends the piece, then brings the line up to date with it and everyone else's. */
 async function shareOut($: EngineInterface, mine: Turn): Promise<Added> {
-  const since = await $.clock.now(), ready = mine.ready, said = await share($, mine.ticket!, mine.drawn ?? '', mine.room!)
+  const since = await $.clock.now(), ready = mine.ready, said = await share($, mine.ticket!, mine.drawn ?? '', mine.line!)
   // Out of reach or broken there: the turn is kept, so the drawing can be sent again.
   if (!said.status || said.status >= 500) return { ok: false, canRetry: true, error: said.error ?? 'it was not accepted.' }
   if (said.status === 200 || said.status === 410 || said.status === 404) dropHeld($)
-  else letGo($, mine.ticket!, mine.room) // it will never be accepted, so nobody need wait for it
+  else letGo($, mine.ticket!, mine.line) // it will never be accepted, so nobody need wait for it
   if (said.status === 410 || said.status === 404) return { ok: false, isTooLate: true, error: config.tooLate }
   if (said.status !== 200) return { ok: false, error: said.error ?? 'it was not accepted.' }
   const early = ready?.version === mine.shown ? await ready.piece : undefined
@@ -1113,7 +1113,7 @@ export const register: Register = on => {
     await noticeUpdate($).catch(() => {})
     if (await read($, isPlaying)) await playedVersion($).catch(() => {})
     const was = await read($, isIn)
-    if (await server($)) await enter($, typeof was === 'string' && was ? was : room)
+    if (await server($)) await enter($, typeof was === 'string' && was ? was : lineName)
     if (!turn && !waiting && !finished && await read($, isAtLine)) { // the line is on show again, at its end
       finished = { dir: '', stripHeight: 0, shown: 0, isJoining: false }
       landing = true
@@ -1135,7 +1135,7 @@ export const register: Register = on => {
     const { suggestions } = await next(e), before = e.text.slice(0, e.start), token = e.token.toLowerCase()
     const isName = !before && token.length > 2 && '/conga'.startsWith(token), isLook = /^\/conga\s+style\s+$/i.test(before)
     if (isGone || !(isName || isLook || /^\/conga\s+$/i.test(before)) || !(await server($))) return { suggestions }
-    const looks = room === EVERYONE ? [] : Object.values(styles).map(look => [isLook ? look.word : `style ${look.word}`, config.command.style.row.replace('{name}', look.name)])
+    const looks = lineName === EVERYONE ? [] : Object.values(styles).map(look => [isLook ? look.word : `style ${look.word}`, config.command.style.row.replace('{name}', look.name)])
     const rows = [...(isLook ? [] : Object.entries(config.command.words)), ...looks].filter(([word]) => isName || (word!.startsWith(token) && word !== token))
     return { suggestions: [...suggestions, ...rows.map(([word, description]) => ({ text: isName ? `/conga ${word}` : word!, description: description! }))] }
   })
@@ -1149,9 +1149,9 @@ export const register: Register = on => {
     if (/^style\b/.test(words) && await server($)) return { text: await changeStyle($, words.slice(5)) }
     if (await server($)) {
       const isNew = words === 'new'
-      let to = !words ? room : words === 'main' ? EVERYONE : roomFrom(words)
+      let to = !words ? lineName : words === 'main' ? EVERYONE : lineFrom(words)
       if (!to && !isNew) return { text: config.command.help }
-      if (to !== room && (turn || finished?.unsent)) return { text: `Finish or end your turn in ${room === EVERYONE ? 'the main line' : `line ${numberOf(room)}`} first.` }
+      if (to !== lineName && (turn || finished?.unsent)) return { text: `Finish or end your turn in ${lineName === EVERYONE ? 'the main line' : `line ${numberOf(lineName)}`} first.` }
       if (isNew) {
         const made = await call($, 'POST', '/rooms', undefined, '')
         if (!made.room) return { text: made.error ?? 'No new line could be made.' }
@@ -1159,7 +1159,7 @@ export const register: Register = on => {
         madeHere.add(to)
         said = `New conga line created at /conga ${numberOf(to)}.`
       }
-      if (to !== room) leaveLine($)
+      if (to !== lineName) leaveLine($)
       await goTo($, to!)
     }
     const trouble = await openGame($) ?? said
@@ -1244,7 +1244,7 @@ export const register: Register = on => {
     if (!mine && !(await read($, isPlaying))) return next(e)
     const isMaker = await isWorkingCopy($)
     const { Box, Button, Client } = $.ui.resolve(e)
-    const inLine = waiting, here = mine ? mine.room : (await server($)) ? room : undefined
+    const inLine = waiting, here = mine ? mine.line : (await server($)) ? lineName : undefined
     const inviting = here && here !== EVERYONE && <Button key="invite" label={config.invite} onPress={() => { void invite($, e.surface, here) }} />
     const styling = inviting && <Button key="style" label={config.styleButton} onPress={() => { tell($, config.command.style.how) }} />
     const isOpen = await isPanelUp($, e.surface)
@@ -1403,9 +1403,9 @@ export const register: Register = on => {
           </Box>
         )
       })()
-      const hint = e.surface === 'desktop' && !mine.isDrawing && !mine.shown && (mine.isFirst || !(await drawnIn($)).includes(mine.room ?? 'alone')) && (() => {
+      const hint = e.surface === 'desktop' && !mine.isDrawing && !mine.shown && (mine.isFirst || !(await drawnIn($)).includes(mine.line ?? 'alone')) && (() => {
         const { Svg } = $.ui.resolve(e)
-        const words = mine.isFirst ? (mine.room && mine.room !== EVERYONE && !madeHere.has(mine.room) ? config.firstByNumber.map(line => line.replace('{number}', numberOf(mine.room!))) : config.firstHere) : config.firstTime
+        const words = mine.isFirst ? (mine.line && mine.line !== EVERYONE && !madeHere.has(mine.line) ? config.firstByNumber.map(line => line.replace('{number}', numberOf(mine.line!))) : config.firstHere) : config.firstTime
         const top = mine.isFirst ? 0 : Math.ceil((frame.rows * mine.stripHeight) / 1080), space = (frame.rows - top) * cell.height
         const width = Math.round(Math.min(e.props.bodyColumns * cell.width, (space * 600) / 290) * 0.75)
         return (
@@ -1462,7 +1462,7 @@ export const register: Register = on => {
       const inLine = waiting && !waiting.offer && !isStarting ? (waiting.isElsewhere ? config.elsewhere : aheadWords(waiting.ahead)) : '' // then the only thing to press is a line of their own
       const own = leaving ? config.startLoading : config.startOwn, pressOwn = () => { if (!isStarting && waiting && !waiting.offer) void startOnce($, pictureWidthPx, true) }
       const under = isStuck ? missing : waiting || isStarting ? '' : snag
-      const tag = isShared && room !== EVERYONE && !inLine && !under ? numberOf(room) : '' // the line everyone is in needs none
+      const tag = isShared && lineName !== EVERYONE && !inLine && !under ? numberOf(lineName) : '' // the line everyone is in needs none
       // Asked for once: with a name kept, the field never shows again.
       const isNameless = !isStuck && !isOld && !(await readName($)) && !waiting && !isStarting
       if (isNameless && !isDealt && !isTyping && !isRefused) deal() // once: after a refusal the field asks for one of their own

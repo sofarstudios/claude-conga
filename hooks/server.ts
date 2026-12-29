@@ -10,7 +10,8 @@ import { lookOf, setStyle, style, styleOf, styles, type Style } from './style'
 
 /** The line everyone is in until they go to another. */
 export const EVERYONE = 'CONGA-0'
-export let room = EVERYONE
+/** The line they are in, by its full name. The server's own word for a line is `rooms`, in its addresses, and so is the folder's: games already out there use both. */
+export let lineName = EVERYONE
 
 let address: Promise<string> | undefined
 /** Where the server is; empty when there is none, and then the game is played alone. A working copy can name its own in `data/server.txt`, or say `none`. */
@@ -29,7 +30,7 @@ export async function filedAs($: EngineInterface) {
 
 /** Goes to a line. Each keeps its pictures apart from the others, and from what was drawn alone. */
 export async function enter($: EngineInterface, name: string) {
-  room = name
+  lineName = name
   if (await filedAs($)) await wear($, styleOf(name))
 }
 
@@ -37,13 +38,13 @@ export async function enter($: EngineInterface, name: string) {
 export async function wear($: EngineInterface, look: Style) {
   const at = await filedAs($), data = await dataDir($)
   setStyle(look)
-  setLine(`${data}/rooms/${at.replace(/^\w+:\/\//, '').replace(/[^\w.-]/g, '-')}/${room}${look.folder}`)
+  setLine(`${data}/rooms/${at.replace(/^\w+:\/\//, '').replace(/[^\w.-]/g, '-')}/${lineName}${look.folder}`)
 }
 
 /** What players see of a line's name: only ever its number. */
-export const numberOf = (room: string) => room.replace('CONGA-', '')
+export const numberOf = (line: string) => line.replace('CONGA-', '')
 /** `CONGA-5412` from what follows /conga: 5412, #5412 or the whole name. Nothing when it is not one. */
-export const roomFrom = (words: string) => { const n = /^(?:conga-|#)?(\d{1,6})$/i.exec(words.trim())?.[1]; return n && `CONGA-${Number(n)}` }
+export const lineFrom = (words: string) => { const n = /^(?:conga-|#)?(\d{1,6})$/i.exec(words.trim())?.[1]; return n && `CONGA-${Number(n)}` }
 
 export type Said = { status: number; error?: string; [k: string]: any }
 export async function ask($: EngineInterface, method: string, path: string, body: object | undefined, where: string | undefined, headers: Record<string, string>): Promise<Said> {
@@ -55,7 +56,7 @@ export async function ask($: EngineInterface, method: string, path: string, body
   } catch { return { status: 0, error: 'The conga line could not be reached.' } }
 }
 
-export async function call($: EngineInterface, method: string, path: string, body?: object, where: string | undefined = room): Promise<Said> {
+export async function call($: EngineInterface, method: string, path: string, body?: object, where: string | undefined = lineName): Promise<Said> {
   if (method === 'GET') return ask($, method, path, body, where, {})
   const key = await myKey($), said = await ask($, method, path, body, where, { 'X-Conga-Key': key })
   // A key this server does not know, as from another server: a new one, once.
@@ -126,14 +127,14 @@ export async function showLive($: EngineInterface, ticket: string, sketch: strin
 export type Live = { isTaken: boolean; by?: string; sketch?: string; isDone?: boolean; stripHeight?: number }
 
 /** The look of the line they are in, by what the server says of it. The main line has its own, whatever anyone says. */
-export const lookHere = (said: unknown): Style => (room !== EVERYONE && lookOf(said)) || styleOf(room)
+export const lookHere = (said: unknown): Style => (lineName !== EVERYONE && lookOf(said)) || styleOf(lineName)
 
 /** Changes the look of a private line, for everyone in it. Gives back what went wrong, if anything did. */
 export async function restyle($: EngineInterface, to: Style): Promise<string | undefined> {
-  const where = room, name = Object.entries(styles).find(([, look]) => look === to)![0]
+  const where = lineName, name = Object.entries(styles).find(([, look]) => look === to)![0]
   const { status, error } = await call($, 'POST', '/style', { style: name }, where)
   if (status !== 200) return (status !== 404 && error) || config.command.style.no
-  if (room === where) await wear($, to)
+  if (lineName === where) await wear($, to)
 }
 
 let syncing: Promise<string | undefined> = Promise.resolve(undefined)
@@ -156,10 +157,10 @@ export function joinReady($: EngineInterface, ready: Ready): Promise<boolean> {
 }
 
 async function fetchNew($: EngineInterface, isWanted: () => boolean, onPiece: () => void, onLive: (live: Live) => void) {
-  const where = room, line = await call($, 'GET', '/lines/1', undefined, where)
+  const where = lineName, line = await call($, 'GET', '/lines/1', undefined, where)
   if (line.status === 404) return // nobody has drawn here yet
   if (line.status !== 200) return line.error ?? 'The line could not be read.'
-  if (room !== where) return // they went to another line meanwhile
+  if (lineName !== where) return // they went to another line meanwhile
   await wear($, lookHere(line.style)) // someone may have changed it
   const dir = await lineDir($)
   const total = line.pieces.length as number

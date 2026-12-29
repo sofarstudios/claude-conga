@@ -6,7 +6,7 @@ export const config = {
   command: {
     /** In the app's list of commands. The desktop app shows neither the hint nor the suggestions, so the words are here too. */
     about: 'Play Claude Conga. Add main for the main line, new for your own line, or a line number like 5412',
-    hint: '[main, new, style or room number]',
+    hint: '[main, new, style or line number]',
     words: { main: 'Go to the main line', new: 'Start your own line' },
     help: 'Use /conga main for the main line, /conga new for a line of your own, or /conga 5412 for a line with a number.',
     /** The look of a line, which only a private one can change. */
@@ -145,8 +145,8 @@ export const config = {
   maxTokens: 32_000,
   /** Claude is stopped after this long and what it has written so far is drawn. With the photograph, about a minute in all. */
   drawMs: 55_000,
-  /** Which look each room has, by its name in hooks/style.ts. Claude draws in the same shorthand for all of them. */
-  styles: { rooms: { 'CONGA-0': 'classic' }, others: 'classic' as const },
+  /** Which look each line has, by its name in hooks/style.ts. Claude draws in the same shorthand for all of them. */
+  styles: { lines: { 'CONGA-0': 'classic' }, others: 'classic' as const },
   /** The length asked for. Sonnet writes about 170 characters a second. */
   sketchCharacters: 3200,
   /** Also tell Claude, in numbers, where each shape crosses the strip. */

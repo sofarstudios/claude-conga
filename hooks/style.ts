@@ -28,8 +28,8 @@ export let style: Style = styles.classic
 /** A look by the name the server knows it by; nothing for one this copy has not heard of. */
 export const lookOf = (name: unknown): Style | undefined => (typeof name === 'string' && Object.hasOwn(styles, name) ? (styles as Record<string, Style>)[name] : undefined)
 
-/** The look a room starts with: its own, if it is in the settings, or the one for all others. */
-export const styleOf = (room: string): Style => styles[(config.styles.rooms as Record<string, keyof typeof styles>)[room] ?? config.styles.others]
+/** The look a line starts with: its own, if it is in the settings, or the one for all others. */
+export const styleOf = (line: string): Style => styles[(config.styles.lines as Record<string, keyof typeof styles>)[line] ?? config.styles.others]
 export function setStyle(to: Style) { style = to }
 
 /** The look a line starts with, by the folder it is kept in: for drawings that do not say their own. Work on a line may go on after the player has left it for one with another look. */
