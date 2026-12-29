@@ -1364,19 +1364,23 @@ export const register: Register = on => {
     const inviting = here && here !== EVERYONE && <Button key="invite" label={config.invite} onPress={() => { void invite($, e.surface, here) }} />
     const isOpen = await isPanelUp($, e.surface)
     const { Svg } = $.ui.resolve(e) as any
+    // With flexGrow the desktop app leaves the row whole. Without, it takes the plain buttons at its end into a row of its own, and then nothing is level.
+    const row = { flexDirection: 'row', gap: 'sm', alignItems: 'center', flexGrow: 1 } as const
+    // The app's own buttons stick out of the line by this much, above and below, so that the bar keeps its height. So do those with a picture.
+    const level = { marginY: -0.4, flexShrink: 0 } as const
     const sounding = e.surface === 'desktop' && isOpen && (
-      <Button key="bar-sound" label={isPlayingMusic() ? 'Sound Off' : 'Sound On'} plain onPress={() => { void switchSound($) }}>
+      <Box {...level}><Button key="bar-sound" label={isPlayingMusic() ? 'Sound Off' : 'Sound On'} plain onPress={() => { void switchSound($) }}>
         <Svg source={barSpeaker(isPlayingMusic())} alt="Sound" width={BAR_KEY.w} height={BAR_KEY.h} />
-      </Button>
+      </Button></Box>
     )
     const pinning = e.surface === 'desktop' && await read($, pin) === 'offered' && (
-      <Button key="pin" label={config.pinButton} plain onPress={() => { void pinSession($) }}><Svg source={barPin()} alt={config.pinButton} width={BAR_KEY.w} height={BAR_KEY.h} /></Button>
+      <Box {...level}><Button key="pin" label={config.pinButton} plain onPress={() => { void pinSession($) }}><Svg source={barPin()} alt={config.pinButton} width={BAR_KEY.w} height={BAR_KEY.h} /></Button></Box>
     )
     // Share is the one that stands out, once there is something to share.
     const opening = !isOpen && <Button key="open" label={config.gameBar.start} variant={mine?.shown ? undefined : 'primary'} onPress={() => { void pressOpen($) }} />
     // A turn that comes at once is taken for them, so while it starts there is nothing to press but Open.
     if (!mine && inLine && !isStarting) return (
-      <Box flexDirection="row" gap={2} alignItems="center">
+      <Box {...row}>
         <Client key="bar" module="./bar.tsx" flexGrow={1} height={1} props={{ ball: config.gameBar.ball, endsAt: inLine.offer?.startBy ?? null, pausedMs: null, call: config.startCall, isDrawing: false, label: inLine.offer ? yourTurn() : news || (inLine.isElsewhere ? config.elsewhere : `${drawing(inLine.by)}. ${aheadWords(inLine.ahead)}`) }} />
         {sounding}
         {opening}
@@ -1385,7 +1389,7 @@ export const register: Register = on => {
       </Box>
     )
     if (!mine && finished?.unsent && finished.error) return ( // not while it is sent for the first time: then all is as after any Share
-      <Box flexDirection="row" gap={2} alignItems="center">
+      <Box {...row}>
         <Client key="bar" module="./bar.tsx" flexGrow={1} height={1} props={{ ball: config.gameBar.ball, endsAt: null, pausedMs: null, call: config.startCall, isDrawing: finished.isJoining, label: finished.isJoining ? config.gameBar.sharing : news || config.gameBar.unshared }} />
         {sounding}
         {opening}
@@ -1400,7 +1404,7 @@ export const register: Register = on => {
     const isNext = isOpen && !!finished // the line is on show, and Get In Line is in the bar
     const isInvited = isOnStart && !isAsked && !isStarting && e.surface === 'desktop' // only Play is
     if (!mine) return (
-      <Box flexDirection="row" gap={2} alignItems="center">
+      <Box {...row}>
         <Client key="bar" module="./bar.tsx" flexGrow={1} height={1} props={{ ball: config.gameBar.ball, endsAt: null, pausedMs: null, call: config.startCall, isDrawing: isStarting || (isSomeone && !isAsked && !isInvited && !isNext), label: isUpdating ? config.startUpdating : isStarting ? config.gameBar.starting : news ? news : isNewer ? config.needsUpdate : isNext ? (here ? live?.isTaken ? config.nextWhile.replace('{name}', nameOf(live.by)).replace('{line}', lineSaid()) : config.nextBar.replace('{here}', hereWords()) : config.nextBar.replace('{here}. ', '')) : updatedTo ? config.gameBar.updated.replace('{version}', updatedTo) : isAsked ? config.nameSeen : isInvited ? config.playBar.replace(here ? '{here}' : '{here}. ', here ? hereWords() : '') : isSomeone ? drawing(live?.by) : config.gameBar.idle }} />
         {sounding}
         {pinning}
@@ -1412,7 +1416,7 @@ export const register: Register = on => {
       </Box>
     )
     return (
-      <Box flexDirection="row" gap={2} alignItems="center">
+      <Box {...row}>
         <Client key="bar" module="./bar.tsx" flexGrow={1} height={1} props={{ ball: config.gameBar.ball,
           endsAt: mine.endsAt,
           pausedMs: mine.pausedMs ?? null,
