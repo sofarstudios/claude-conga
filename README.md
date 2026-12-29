@@ -16,6 +16,8 @@ You need the Claude desktop app with Claude Code 2.1.339 or newer, and Google Ch
 claude plugin install conga --marketplace sofarstudios/claude-conga
 ```
 
+Claude Code will say it couldn't check a hook that "may approve or rewrite" tool calls. It says this about any plugin built this way. This game never approves or changes a tool call, and you can ask Claude to read the code and confirm.
+
 Then start a new session in the desktop app and type `/conga`. When a newer version is out, the game's own button says **Update**.
 
 To remove it with everything it keeps on your computer, type `/conga uninstall`, in the desktop app or in a terminal. It goes at once, without asking. Claude Code's own uninstall leaves your name and key behind.
