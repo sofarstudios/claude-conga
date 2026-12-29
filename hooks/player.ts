@@ -8,8 +8,8 @@ const BEAT = 60_000 / config.music.mix.bpm, BAR = BEAT * 4, LOOP = BAR * 4
 /** One round as sixteen-bit sound in text: four bars that go round, and for each beat what comes after it, fading out. */
 type Made = { loop: string; tails: string[] }
 
-/** Whether the player has it on, kept from one time to the next. It is quiet until they turn it on. */
-export let isSoundOn = false
+/** Whether the player has it on, kept from one time to the next. */
+export let isSoundOn = config.music.isOn
 let isRead = false
 export async function readSound($: EngineInterface) {
   await readGroove($)
@@ -231,4 +231,4 @@ export function follow($: EngineInterface) { if (isWanted) go($) }
 export function rewind() { if (!live) rest = 0 }
 
 /** As on the first day, for a player who is forgotten. */
-export function forgetSound() { stopMusic(); isSoundOn = false; isRead = false; rest = 0; forgetGroove() }
+export function forgetSound() { stopMusic(); isSoundOn = config.music.isOn; isRead = false; rest = 0; forgetGroove() }

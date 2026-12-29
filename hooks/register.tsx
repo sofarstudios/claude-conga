@@ -202,7 +202,7 @@ function once(name: string, key: string, make: () => string) {
 }
 /** They pressed Play with no name yet: from then on the panel keeps one and the same screen until their turn, with the name and the button on it. */
 let hasPlayed = false
-/** The music waits for their first press in the disco room. From then on it plays over every screen, until they turn it off. */
+/** The music waits until they ask for the game, by /conga or a press; a panel that only comes back with the app stays quiet. From then on it plays over every screen, until they turn it off. */
 let isParty = false
 let isInRoom = false
 /** They came to the lobby from the line, so the room dissolves into view as one. */
@@ -911,6 +911,7 @@ async function openGame($: EngineInterface) {
   if (!finished?.unsent) finished = undefined // a drawing not shared yet stays
   await update($, isAtLine, () => false)
   startWidth = undefined
+  isParty = true // they asked for the game, so the music may start
   if (!turn && !waiting) await Promise.all([checkComputer($), checkVersion($)]).catch(() => {})
   const opened = await show($)
   if (opened.isPlaced) beat($) // on screen from now, not from its first pulse, or the bar would show Start for a moment
