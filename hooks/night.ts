@@ -33,10 +33,10 @@ export function nightLayout(width: number, height: number) {
   return {
     at, u,
     play: { ...button, top: playTop },
-    own: { width: Math.round(Math.min(320 * c, width * 0.88)), height: Math.round(64 * c), top: playTop - 10 * c }, // in the lobby, where Start comes later: the biggest button there is
+    own: { ...button, top: playTop }, // in the lobby, where Start comes later: every orange button is the same size
     who: { top: playTop - button.height - gap - headHigh, gap },
     // In the lobby where they are in line stands on the button, so that the two read as one. Who is drawing, and for how long, is a small thing right under the ball.
-    line: { top: playTop - 10 * c - 26 * u - 30 * u - 150 * u, width, height: Math.round(300 * u) },
+    line: { top: playTop - 26 * u - 30 * u - 150 * u, width, height: Math.round(300 * u) },
     card: { most: Math.round(width * 0.88), height: Math.round(28 * c), top: ballAt[2]! + 128 * size[2]! + 14 * u },
     ball: (step: Step) => { const r = 128 * size[step]!; return { x: mid - r, y: ballAt[step]! - r, size: 2 * r } },
     head: { width: button.width, height: headHigh },

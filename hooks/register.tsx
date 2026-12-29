@@ -1672,7 +1672,7 @@ export const register: Register = on => {
             ))}
             {line('line', field.height + at.gap, <Button key={isGone ? 'start-gone' : 'start'} label={says} plain onPress={isGone ? () => {} : pressNow}>{button}</Button>)}
             {under && line('under', 24 * place.u, <Text color={config.startScreen.ink}>{under}</Text>)}
-            {pill && line('tag', pill.height, <Svg source={pill.source} alt={tag} width={pill.width} height={pill.height} />)}
+            {pill && !isGone && line('tag', pill.height, <Svg source={pill.source} alt={tag} width={pill.width} height={pill.height} />)}
           </Box>
         )
       }
