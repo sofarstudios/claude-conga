@@ -135,6 +135,13 @@ export function moveNote(i: number, pitch: number, isDragged = false) {
   if (isDragged) S.tune[S.track[S.round]![6]]![i]![1] = pitch
   else change(tune => { tune[i]![1] = pitch })
 }
+/** Makes a note longer or shorter by a step, as far as the next note or the end. Says whether it could. */
+export function stretchNote(i: number, by: number) {
+  const tune = tuneOf(), [at, , long] = tune[i]! as [number, number, number], to = long + by
+  if (to < 1 || at + to > Math.min(64, ...tune.map(n => n[0]!).filter(x => x > at))) return false
+  change(own => { own[i]![2] = to })
+  return true
+}
 export const dropNote = (i: number) => change(tune => { tune.splice(i, 1) })
 /** One note at a time: a note already on that step moves, a longer one before it is cut short. Says which it is now. */
 export function addNote(at: number, pitch: number) {

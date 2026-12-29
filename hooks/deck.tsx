@@ -1,6 +1,6 @@
 // The sound tool: it covers the disco room while it is open. Six rounds, six lanes of four sounds each, and a tune to draw in the sky. The music is in groove.ts, its sound in player.ts, its looks in stage.ts.
 import type { EngineInterface } from 'claude-code'
-import { addNote, bankOf, dropNote, isHeard, LANES, moveNote, pickRound, pickSound, pickTone, PITCHES, pressMute, pressSolo, rollDice, S, sceneOf, solo, TONES, tuneOf, undo } from './groove'
+import { addNote, bankOf, dropNote, isHeard, LANES, moveNote, pickRound, pickSound, pickTone, PITCHES, pressMute, pressSolo, rollDice, S, sceneOf, solo, stretchNote, TONES, tuneOf, undo } from './groove'
 import { changed, hear, isPlayingMusic, playhead, pressSound, rewind, warmNotes } from './player'
 import { backdrop, ball, closeKey, diceKey, dropKey, floorPicture, muteKey, noteAt, padKey, playKey, roundKey, soloKey, spotAt, toneKey, toolLayout, tunePicture, type ToolLayout } from './stage'
 
@@ -112,8 +112,10 @@ function keyed($: EngineInterface, key: string) {
     moveNote(picked!, to); sing($, to); changed($)
   }
   if (key === 'cmd z') { if (undo()) { picked = undefined; changed($) } }
-  else if (key === 'left') picked = last < 0 ? undefined : picked === undefined ? last : Math.max(0, picked - 1)
-  else if (key === 'right') picked = last < 0 ? undefined : picked === undefined ? 0 : Math.min(last, picked + 1)
+  else if (picked !== undefined && (key === 'left' || key === 'right')) { if (stretchNote(picked, key === 'left' ? -1 : 1)) changed($) } // shorter or longer
+  // With shift, or with none picked yet, they pick the note before or after.
+  else if (key.endsWith('left')) picked = last < 0 ? undefined : picked === undefined ? last : Math.max(0, picked - 1)
+  else if (key.endsWith('right')) picked = last < 0 ? undefined : picked === undefined ? 0 : Math.min(last, picked + 1)
   else if (key === 'up') shift(1)
   else if (key === 'down') shift(-1)
   else if (key === 'delete' || key === 'backspace') drop($)
