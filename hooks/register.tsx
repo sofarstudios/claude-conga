@@ -294,9 +294,11 @@ async function clears($: EngineInterface, e: any, { webp, whole, shown }: Haze, 
   return <Box key="clears" position="absolute" top={-shown} left={0} width="100%" height={shown} overflow="hidden"><Svg source={source} alt=" " width={width} height={height} /></Box>
 }
 
+/** From the panel's edges to the button in its lower corner. */
+const EDGE = 14
 /** The disco room's own buttons: sound on and off in the lower corner, and the ball itself, a secret way to the sound tool, see deck.tsx. Over a drawing there is nothing. */
 async function corner($: EngineInterface, e: any, cell: Cell, width: number, height: number, ball: { x: number; y: number; size: number }) {
-  const { Box, Svg, Button, Client } = $.ui.resolve(e), edge = 14, l = toolLayout(width, height), { w: wide, h: tall } = l.play
+  const { Box, Svg, Button, Client } = $.ui.resolve(e), edge = EDGE, l = toolLayout(width, height), { w: wide, h: tall } = l.play
   const lamp = Math.round(ball.size)
   return [
     <Box key="ball-box" position="absolute" top={ball.y / cell.height} left={ball.x / cell.width}>
@@ -1720,13 +1722,13 @@ export const register: Register = on => {
           )}
           {step === 1 && who()}
           {isOwnShown && (
-            <Box key="own-box" position="absolute" top={up(place.own.top)} left={0} width="100%" flexDirection="column" alignItems="center">
+            <Box key="own-box" position="absolute" top={(height - EDGE - (toolLayout(width, height).play.h + place.own.height) / 2) / cell.height /* level with the sound button */} left={0} width="100%" flexDirection="column" alignItems="center">
               <Button key="own" label={own} plain onPress={pressOwn}>
                 <Svg source={once('own', `${own} ${tick}`, () => (source => from === undefined ? source : fading(source, 'in', config.goMs * 0.6))(sway(clubButton(own, place.own.width, place.own.height, leaving ? 'loading' : 'rest', config.startScreen.button, place.pen))))} alt={own} width={place.own.width} height={place.own.height} />
               </Button>
-              {pill && line('tag', pill.height + 24 * place.u, <Box alignItems="flex-end"><Svg source={pill.source} alt={tag} width={pill.width} height={pill.height} /></Box>)}
             </Box>
           )}
+          {isOwnShown && pill && <Box key="own-tag" position="absolute" top={up(play.top)} left={0} width="100%" justifyContent="center"><Svg source={once('own-tag', `${tag} ${width} ${height}`, () => (from === undefined ? pill.source : fading(pill.source, 'in', config.goMs * 0.6)))} alt={tag} width={pill.width} height={pill.height} /></Box>}
           {(step === 0 || isMine) && ( // in the lobby Start turns into Loading where it is, as on the first screen, and stays until the page is there
             <Box key="play" position="absolute" top={up(play.top)} left={0} width="100%" flexDirection="column" alignItems="center">
               <Button key="start" label={first} plain onPress={pressNow}>
