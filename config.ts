@@ -114,7 +114,7 @@ export const config = {
   /** The first button of all, and what the bar says while it is there. */
   playButton: 'Play',
   playBar: 'Press Play to join the party',
-  /** At the front of all the bar says. The main line has no number. */
+  /** At the front of all the bar says in a private line. The main line goes without saying. */
   front: 'Conga Line {number}',
   /** What /conga line says. {line} is what they would type. */
   here: 'You are in {line}',
