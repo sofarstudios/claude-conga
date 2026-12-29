@@ -5,6 +5,7 @@ import { config } from '../config'
 import { clubButton, clubCard, clubField, clubHead, clubPlace, clubTag, clubWords, NAME_FIT } from './club'
 import { handNote, hazeRows, hazeSvg, tileBox, tilesToLoad, type Cell, type Tile } from './layout'
 import { pencil, readSketch, type Item } from './sketch'
+import { isHeld, leaveBooth, setBooth, watchBooth } from './booth'
 import { deck, freshDeck } from './deck'
 import { isPlayingMusic, isSoundOn, playhead, pressSound, pulse, setDesk, startMusic, stopMusic, warmMusic } from './player'
 import { blurSvg, clearing, drawingNote, fading, glowing, hopping, layerSvg, nightLayout, paperSvg, swaying, type Layer, type Pulse, type Step } from './night'
@@ -28,6 +29,7 @@ const isIn = atom({ plugin: 'conga', key: 'isIn' } as const, '' as InLine)
 /** Whether the button that pins this session is in the bar. */
 const pin = atom({ plugin: 'conga', key: 'pin' } as const, 'none' as Pin)
 async function goTo($: EngineInterface, to: string) {
+  if (to !== lineName) leaveBooth($)
   await enter($, to)
   await update($, isIn, () => to).catch(() => {})
 }
@@ -198,7 +200,8 @@ let isInRoom = false
 /** They came to the lobby from the line, so the room dissolves into view as one. */
 let isRoomNew = false
 let isDeckOpen = false
-setDesk(() => isDeckOpen) // while they are at it the rounds stay as they choose
+setBooth(() => isDeckOpen)
+setDesk(() => isDeckOpen || isHeld()) // while they are at it the rounds stay as they choose
 /** The turn that was offered while the sound tool was open, which shut it once. */
 let offered: unknown
 /** The room's sound button as last drawn, or its waves would start again whenever something else changes. */
@@ -218,7 +221,7 @@ async function switchSound($: EngineInterface) {
 }
 function openDeck($: EngineInterface) {
   isDeckOpen = isParty = true
-  freshDeck(); warmMusic($, true); $.ui.invalidate('ui.render')
+  watchBooth($); freshDeck(); warmMusic($, true); $.ui.invalidate('ui.render')
 }
 function closeDeck($: EngineInterface) { isDeckOpen = false; $.ui.invalidate('ui.render') }
 /** The tool's Play: to the game, whatever is under the tool. On the first screen that is what its own Play does. */
@@ -229,7 +232,7 @@ function playOn($: EngineInterface) {
 /** The sound tool over whatever the panel shows, in the part of it that is in view. */
 async function deckOver($: EngineInterface, e: any, cell: Cell, isStill: boolean, top: number) {
   const { Box } = $.ui.resolve(e)
-  return isDeckOpen && e.surface === 'desktop' && <Box key="tool" position="absolute" top={top} left={0} width="100%" height={Math.max(3, e.props.scroll.bodyRows)} overflow="hidden">{await deck($, e, cell, isStill, () => closeDeck($), () => playOn($))}</Box>
+  return isDeckOpen && e.surface === 'desktop' && <Box key="tool" position="absolute" top={top} left={0} width="100%" height={Math.max(3, e.props.scroll.bodyRows)} overflow="hidden">{await deck($, e, cell, isStill, () => closeDeck($), () => playOn($), words => tell($, words))}</Box>
 }
 
 function leaveNight() {
@@ -912,10 +915,14 @@ let paneWidthPx = 0
 /** Whether the desktop app has the panel on screen, by its pulse. */
 let isUp = false
 let beats = 0
+/** When the panel was closed, until it is up again: one that is opened again soon is no leaving of the line. */
+let shutAt = 0
 function beat($: EngineInterface) {
   const mine = ++beats
   if (!isUp) { freshDeck(); drawnOnce.clear(); $.ui.invalidate('ui.render') }
   isUp = true
+  shutAt = 0
+  if (isPlayingMusic()) watchBooth($)
   if ((isParty || !isInRoom) && isSoundOn && !isPlayingMusic()) void startMusic($).then(() => $.ui.invalidate('ui.render'))
   $.clock.after(1600, () => {
     if (mine !== beats) return
@@ -1188,6 +1195,7 @@ async function uninstall($: EngineInterface, isAll: boolean) {
   if (turn) giveUp($)
   if (finished?.unsent) throwAway($)
   if (waiting) leaveLine($)
+  leaveBooth($)
   await $.ui.close({ id: PANE }).catch(() => {}) // so that nothing writes while it goes
   await update($, isPlaying, () => false, { lasts: 'transcript' })
   finished = undefined
@@ -1373,7 +1381,7 @@ export const register: Register = on => {
         {sounding}
         {opening}
         {inviting}
-        <Button key="leave" label={inLine.offer ? config.gameBar.pass : config.gameBar.leave} onPress={() => leaveLine($)} />
+        <Button key="leave" label={inLine.offer ? config.gameBar.pass : config.gameBar.leave} onPress={() => { if (!inLine.offer) leaveBooth($); leaveLine($) }} />
       </Box>
     )
     if (!mine && finished?.unsent && finished.error) return ( // not while it is sent for the first time: then all is as after any Share
@@ -1438,6 +1446,8 @@ export const register: Register = on => {
     isUp = isLineShown = hasPlayed = isDeckOpen = false
     leaveNight()
     stopMusic()
+    const mine = shutAt = await $.clock.now()
+    $.clock.after(config.dj.keepMs, () => { if (shutAt === mine) leaveBooth($) })
     $.ui.invalidate('ui.render')
     return closed
   })
@@ -1703,7 +1713,7 @@ export const register: Register = on => {
             </Box>
           )}
           {await corner($, e, cell, width, height, place.ball(step))}
-          {isDeckOpen && await deck($, e, cell, isStill, () => closeDeck($), () => playOn($))}
+          {isDeckOpen && await deck($, e, cell, isStill, () => closeDeck($), () => playOn($), words => tell($, words))}
         </Box>
       )
     }

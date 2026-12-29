@@ -199,6 +199,12 @@ export const BAR_KEY = { x: 0, y: 0, w: 38, h: 28 }
 export const barSpeaker = (isOn: boolean) => key(BAR_KEY, 'fill="currentColor" fill-opacity=".07"', `<g opacity="${isOn ? 1 : 0.4}">${icon(BAR_KEY, 18, 24, speaker('currentColor').replaceAll(' opacity=".4"', ''))}</g>`, '<style>svg{color:#1f1e1d}@media(prefers-color-scheme:dark){svg{color:#faf9f5}}</style>', 8)
 /** Pins this session: a red pin, as big a button as the one for the sound. */
 export const barPin = () => key(BAR_KEY, 'fill="currentColor" fill-opacity=".07"', icon(BAR_KEY, 18, 24, '<path fill="#e5383b" d="M15.6 2.3a1 1 0 0 1 1.4 0l4.7 4.7a1 1 0 0 1 0 1.4c-.6.6-1.5.8-2.3.6l-3.6 3.6c.5 1.7.1 3.5-1.1 4.800a1 1 0 0 1-1.400 0l-3.200-3.200-5.600 6.300-1.300.5.5-1.300 6.300-5.600-3.200-3.200a1 1 0 0 1 0-1.400c1.300-1.200 3.100-1.600 4.800-1.100L15 4.600c-.2-.8 0-1.700.6-2.300z"/>'), '<style>svg{color:#1f1e1d}@media(prefers-color-scheme:dark){svg{color:#faf9f5}}</style>', 8)
+/** Who the DJ is, under the title. */
+export function djName(l: ToolLayout, words: string) {
+  const high = l.slim ? 10 : 13, made = spelled(words, true), wide = Math.min(l.go.x - l.title.x - 8, made ? (made.width / made.high) * high : words.length * high), box = { x: l.title.x, y: l.title.y + l.title.size * 0.36 + (l.slim ? 1 : 5), w: Math.max(1, wide), h: high * 1.5 }
+  const k = made ? Math.min(high, (wide * made.high) / made.width) / made.high : 1
+  return { words, box, source: svg(box.w, box.h, made ? `<g transform="scale(${k.toFixed(4)})" fill="${INK}" opacity=".75">${made.body}</g>` : `<text y="${high}" font-family="system-ui, sans-serif" font-weight="700" font-size="${high * 1.2}" fill="${INK}" opacity=".75">${words.replace(/&/g, '&amp;').replace(/</g, '&lt;')}</text>`) }
+}
 /** The way from the desk to the game: the start's Play in the tool's own black. */
 export const goKey = (l: ToolLayout, text: string) => {
   const made = spelled(text)!, high = l.slim ? 12 : 15, wide = (made.width / made.high) * high

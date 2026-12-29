@@ -28,3 +28,5 @@ No accounts, no ads, no tracking, and nothing is sold. We do not use drawings to
 Open an issue at https://github.com/sofarstudios/claude-conga/issues. Issues are public, so leave out anything private.
 
 To remove everything the game keeps on your computer, type `/conga uninstall`; it goes at once, without asking. `/conga uninstall -full` also removes the copy of the game that Claude Code keeps. Drawings you shared stay in their lines.
+
+If you change the music in Conga DJ, the server passes on which sounds you picked and the name you play under to the others in your line. It never gets sound itself, and it does not keep this once the line goes quiet.

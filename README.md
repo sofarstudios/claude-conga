@@ -24,7 +24,7 @@ To leave nothing at all, type `/conga uninstall -full`. It also removes the copy
 
 Type `/conga` and press Play. Keep the name you are dealt or type your own, and press Get In Line. Other players see the name while you draw. One person draws at a time; when it is your turn, press Start within a minute. For a line of your own, where you are first and the page is blank, type `/conga new`. There, Invite gives you a link to send; friends can also type its number, as in `/conga 5412`, and `/conga main` goes back to the main line. `/conga line` says which one you are in. A line of your own can change its look, for everyone in it, with `/conga style party` or `/conga style classic`. Describe what comes next in the chat box. Keep changing it, or press Share. You have three minutes, and the clock keeps running while Claude draws. A drawing under way when time runs out is finished and shared.
 
-There is music, off until you turn it on. The speaker button turns it on and off. The rounds follow one another by themselves, each played twice. To choose for yourself, press the disco ball or type `/conga dj`: six rounds that build up, six lanes with four sounds each, and dice for a new version of a round. It plays while the game is on screen. It is made on your computer, in a hidden Chrome, and played by Claude Code. What you make is kept. Each drawing uses your own Claude plan.
+There is music, off until you turn it on. The speaker button turns it on and off. The rounds follow one another by themselves, each played twice. To choose for yourself, press the disco ball or type `/conga dj`: six rounds that build up, six lanes with four sounds each, and dice for a new version of a round. Whoever changes the music first is the line's DJ until they leave it, and everyone in the line hears it. It plays while the game is on screen. It is made on your computer, in a hidden Chrome, and played by Claude Code. What you make is kept. Each drawing uses your own Claude plan.
 
 To say something to Claude during a turn, start with "Claude".
 
@@ -42,7 +42,7 @@ Three things to try when it is your turn:
 - Claude Code's own `claude plugin` commands: `marketplace update`, `update` and `list` when you press Update, and `uninstall` and `marketplace remove` when you type `/conga uninstall`.
 - `ps`, for those two only, and only if Claude Code does not say where its own program is.
 
-**Network.** One server, `https://playconga.com`, to take turns, share drawings and learn of a newer version. It gets the shapes of your drawing and your random key, never your prompts, chat, images or files. It also gets the name you play under, for others to see while you draw.
+**Network.** One server, `https://playconga.com`, to take turns, share drawings and learn of a newer version. It gets the shapes of your drawing and your random key, never your prompts, chat, images or files. It also gets the name you play under, for others to see while you draw. If you change the music, it gets which sounds you picked, never sound itself, for the others in your line to hear, with your name.
 
 **Claude.** Each drawing is one request on your own Claude plan. It holds what you typed for the drawing, any image you attached to it, your drawing so far, and the bottom strip of the drawing above. Nothing else from the conversation is in it.
 

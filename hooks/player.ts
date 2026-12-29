@@ -1,7 +1,7 @@
 // Plays the music of hooks/groove.ts. picture/sound.html makes each round into a sound file, in a hidden Chrome, and here the files follow one another on the beat.
 import type { EngineInterface } from 'claude-code'
 import { config } from '../config'
-import { forgetGroove, keepGroove, nextRound, readGroove, S, sceneOf, type Scene } from './groove'
+import { forgetGroove, guest, keepGroove, nextRound, readGroove, roundAt, S, sceneOf, type Scene } from './groove'
 import { ask, findChrome } from './picture'
 
 const BEAT = 60_000 / config.music.mix.bpm, BAR = BEAT * 4, LOOP = BAR * 4
@@ -64,7 +64,7 @@ function hush(but?: AbortController) { for (const one of sounding) if (one !== b
 
 export const isPlayingMusic = () => isWanted
 /** For the picture: the round that is heard and where it is in its four bars, or where it stopped. `beat` changes only when the beat falls elsewhere than before: then what goes by it is drawn anew. */
-export const playhead = (now: number) => live ? { round: live.round, key: live.key, isMoving: true, at: (now - live.began - config.music.lagMs + 2 * LOOP) % LOOP, beat: Math.round(live.began % LOOP) } : { round: S.round, key: '', isMoving: false, at: rest * BEAT, beat: 0 }
+export const playhead = (now: number) => live ? { round: live.round, key: live.key, isMoving: true, at: (now - live.began - config.music.lagMs + 2 * LOOP) % LOOP, beat: Math.round(live.began % LOOP) } : { round: roundAt(), key: '', isMoving: false, at: rest * BEAT, beat: 0 }
 
 /** For the lights and all that wobbles: how hard the kick is hit on each of a bar's sixteen steps in what is heard, and where it is in its four bars. A round without one gets a soft beat, and so does silence: it is always a party. */
 export function pulse(now: number) {
@@ -91,7 +91,7 @@ let due: number | undefined
 async function refresh($: EngineInterface, step = BAR) {
   if (!isWanted) return
   due = undefined
-  const mine = ++asked, scene = sceneOf(), key = JSON.stringify(scene), round = S.round
+  const mine = ++asked, scene = sceneOf(), key = JSON.stringify(scene), round = roundAt()
   if (live?.key === key && live.round === round) return // changed back before anything came of it
   await making
   if (mine !== asked) return
@@ -136,7 +136,7 @@ function goOn($: EngineInterface, me: Live, times: number) {
     $.clock.after(Math.max(0, end - SOON - now), () => {
       if (live !== me) return
       const gone = isTaken() ? 0 : times + 1
-      if (gone < config.music.times || S.round !== me.round) return goOn($, me, gone)
+      if (gone < config.music.times || roundAt() !== me.round) return goOn($, me, gone)
       nextRound()
       go($)
       goOn($, me, gone - 1) // this one is over once the next is heard
@@ -149,7 +149,7 @@ function go($: EngineInterface, step?: number) { void refresh($, step).catch(() 
 
 /** The other rounds, the next one first, while this one plays, so that they are there when they are wanted. */
 async function warmRounds($: EngineInterface, me: Live) {
-  for (let i = 1; i < S.track.length; i++) if (live === me) await make($, sceneOf((me.round + i) % S.track.length)).catch(() => {})
+  for (let i = 1; i < S.track.length; i++) if (live === me && !guest) await make($, sceneOf((me.round + i) % S.track.length)).catch(() => {})
 }
 /** Makes the first round while Play is on show or as the tool opens, so that it is there when they press. */
 export function warmMusic($: EngineInterface, isToolUp = false) {
@@ -181,6 +181,8 @@ export function changed($: EngineInterface, isQuick = false) {
   keepGroove($)
   if (isWanted) go($, isQuick ? BEAT : BAR)
 }
+/** What is to be heard has changed by someone else's hand: nothing of the player's own has. */
+export function follow($: EngineInterface) { if (isWanted) go($) }
 /** Another round was picked, so it starts from its first bar. */
 export function rewind() { if (!live) rest = 0 }
 

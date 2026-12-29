@@ -76,14 +76,20 @@ const fresh = (): State => ({ track: ROUNDS.map((lanes, i) => [...lanes, i, ...(
 export let S = fresh()
 /** Alone, a lane beats every mute. It is not kept. */
 export let solo = LANES.map(() => 0)
-export const isHeard = (lane: number) => solo.some(Boolean) ? !!solo[lane] : !S.mute[lane]
+/** What the line's DJ plays, while that is someone else: it is heard and shown in place of the player's own, which stays as it is. */
+type Guest = { at: number; round: Round; heard: number[] }
+export let guest: Guest | undefined
+export function setGuest(to: Guest | undefined) { guest = to }
+export const roundAt = () => guest?.at ?? S.round
+export const roundOf = (r = roundAt()) => (guest?.at === r ? guest.round : S.track[r]!)
+export const isHeard = (lane: number) => guest ? !!guest.heard[lane] : solo.some(Boolean) ? !!solo[lane] : !S.mute[lane]
 export const bankOf = (round: Round, lane: number) => (lane < 5 && round[7]?.p[lane]) || (lane === 5 && round[6] === 5 ? [WAH, ...LANES[5]!.p.slice(1)] : LANES[lane]!.p)
 const patternOf = (round: Round, lane: number) => round[lane] ? bankOf(round, lane)[(round[lane] as number) - 1] : undefined
-export const tuneOf = (r = S.round) => TUNES[S.track[r]![6]]!
+export const tuneOf = (r = roundAt()) => TUNES[S.track[r]![6]]!
 
 /** All that picture/sound.html needs to play a round. */
-export function sceneOf(r = S.round) {
-  const round = S.track[r]!, own = round[7], lead = patternOf(round, 5)
+export function sceneOf(r = roundAt()) {
+  const round = roundOf(r), own = round[7], lead = patternOf(round, 5)
   return {
     lanes: LANES.map((_, i) => patternOf(round, i) ?? null), levels: LANES.map((lane, i) => isHeard(i) ? lane.v : 0),
     roots: own?.r ?? ROOT, chords: own ? own.r.map(root => VOICE[root]!) : CHORD,
@@ -167,4 +173,49 @@ export function rollDice() {
   const p = STYLES.map((styles, i) => draw4(Object.keys(styles).map(n => i + n)).map(g => ({ n: g.slice(1), g, ...styles[g.slice(1)]!() })))
   const was = old[7]?.r.join(), g = draw4(PROGS.filter(q => q.join() !== was).map(q => 'c' + q))[0]!
   S.track[S.round] = [...[0, 1, 2, 3, 4].map(i => old[i] ? 1 : 0), old[5], old[6], { p, r: g.slice(1).split(',').map(Number), g }] as unknown as Round // the first is always the likeliest style
+}
+
+// ---------- to the others in the line and from them
+/** What this player has on, for the server: the round, what is heard of it, and its bank if it has one of its own. */
+export function playedNow() {
+  const round = S.track[S.round]!, bank = round[7]
+  return { at: S.round, lanes: round.slice(0, 6), heard: LANES.map((_, i) => (isHeard(i) ? 1 : 0)), ...(bank && { bank: { r: bank.r, p: bank.p.map(lane => lane.map(({ g, ...sound }) => sound)) } }) }
+}
+const isWhole = (x: unknown, low: number, high: number): x is number => Number.isInteger(x) && (x as number) >= low && (x as number) <= high
+/** The voices each lane has. A voice is sixteen steps, each a dot or how hard. */
+const STEPS = ['krcdt', 'hos', 'alsw', '', 'x'], PADS = ['pad', 'choir', 'tape', 'glow']
+function soundFrom(x: any, lane: number): Pattern | undefined {
+  if (typeof x !== 'object' || !x || typeof x.n !== 'string' || !Object.hasOwn(STYLES[lane]!, x.n)) return
+  const made: Pattern = { n: x.n }
+  for (const voice of STEPS[lane]!) {
+    if (x[voice] === undefined) continue
+    if (typeof x[voice] !== 'string' || !/^[0-9.]{16}$/.test(x[voice])) return
+    made[voice] = x[voice]
+  }
+  if (lane === 0 && !made.k || lane === 4 && !made.x) return
+  if (lane === 4) { if (!PADS.includes(x.t)) return; made.t = x.t }
+  if (lane === 3) {
+    if (!Array.isArray(x.b) || !x.b.length || x.b.length > 16 || !x.b.every((one: any) => Array.isArray(one) && one.length === 3 && isWhole(one[0], 0, 15) && isWhole(one[1], -24, 24) && isWhole(one[2], 1, 16))) return
+    made.b = x.b.map((one: number[]) => [...one])
+    if (x.f !== undefined) { if (typeof x.f !== 'number' || !(x.f >= 0.2 && x.f <= 4)) return; made.f = x.f }
+    if (x.q !== undefined) { if (x.q !== 0 && x.q !== 1) return; made.q = x.q }
+  }
+  return made
+}
+/** What came from the server, made on someone else's computer: only what this game could have made itself, or nothing. */
+export function guestFrom(x: any): Guest | undefined {
+  try {
+    if (!isWhole(x.at, 0, ROUNDS.length - 1) || !Array.isArray(x.lanes) || x.lanes.length !== 6 || !x.lanes.every((one: unknown) => isWhole(one, 0, 4))) return
+    if (!Array.isArray(x.heard) || x.heard.length !== 6 || !x.heard.every((one: unknown) => isWhole(one, 0, 1))) return
+    let bank: Bank | undefined
+    if (x.bank !== undefined) {
+      const { r, p } = x.bank
+      if (!Array.isArray(r) || r.length !== 4 || !r.every((one: unknown) => Number.isInteger(one) && Object.hasOwn(VOICE, String(one)))) return
+      if (!Array.isArray(p) || p.length !== 5 || !p.every((lane: unknown) => Array.isArray(lane) && lane.length === 4)) return
+      const sounds = p.map((lane: unknown[], i: number) => lane.map(one => soundFrom(one, i)))
+      if (sounds.some(lane => lane.includes(undefined))) return
+      bank = { r: [...r], p: sounds as Pattern[][], g: '' }
+    }
+    return { at: x.at, round: [...x.lanes, x.at, ...(bank ? [bank] : [])] as unknown as Round, heard: [...x.heard] }
+  } catch { return }
 }
