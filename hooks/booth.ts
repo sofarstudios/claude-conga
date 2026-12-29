@@ -23,6 +23,7 @@ export const othersWords = () => config.dj.others.replace('{name}', dj ?? '')
 
 /** After a change on the desk: it is kept and played here, and sent to the others. */
 export function mixed($: EngineInterface, isQuick = false) {
+  arrive($) // first, or the change would be forgotten with the line before
   changed($, isQuick)
   isDirty = true
   watchBooth($)
@@ -38,6 +39,9 @@ function empty($: EngineInterface) {
   setGuest(undefined)
   if (had) follow($)
 }
+
+/** In another line than before nothing is known yet. */
+function arrive($: EngineInterface) { if (where !== lineName) { empty($); where = lineName } }
 
 /** Runs while there is a DJ to be or music to follow, and ends by itself. */
 export function watchBooth($: EngineInterface) {
@@ -58,7 +62,7 @@ function isTimeToLook(now: number) {
 }
 async function step($: EngineInterface) {
   if (isBusy || !(await server($))) return
-  if (where !== lineName) { empty($); where = lineName }
+  arrive($)
   const now = await $.clock.now(), here = where
   isBusy = true
   try {
