@@ -5,7 +5,7 @@ import { config } from '../config'
 import { clear, dataDir, isWorkingCopy, lineDir, setLine } from './files'
 import { add, addReady, bookOf, prepare, type Ready } from './picture'
 import { readSketch } from './sketch'
-import { forgetSound } from './music'
+import { forgetSound } from './player'
 import { lookOf, setStyle, style, styleOf, styles, type Style } from './style'
 
 /** The line everyone is in until they go to another. */

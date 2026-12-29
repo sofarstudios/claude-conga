@@ -5,8 +5,9 @@ import { config } from '../config'
 import { clubButton, clubField, clubHead, clubPlace, clubTag, clubWords, NAME_FIT } from './club'
 import { handNote, hazeRows, hazeSvg, tileBox, tilesToLoad, type Cell, type Tile } from './layout'
 import { pencil, readSketch, type Item } from './sketch'
-import { isPlayingMusic, isSoundOn, isTrackOn, pressSound, pressTrack, startMusic, stopMusic, TRACKS, warmMusic } from './music'
-import { blurSvg, clearing, fading, layerSvg, nightLayout, padButton, soundButton, type Layer, type Step } from './night'
+import { deck, freshDeck, touched } from './deck'
+import { isPlayingMusic, isSoundOn, startMusic, stopMusic, warmMusic } from './player'
+import { blurSvg, clearing, fading, layerSvg, nightLayout, soundButton, type Layer, type Step } from './night'
 import { style, styles, type Style } from './style'
 import { draw, type Attached } from './draw'
 import { clear, dataDir, isWorkingCopy, lineDir } from './files'
@@ -183,6 +184,7 @@ let isDeckOpen = false
 function leaveNight() {
   hasPlayed = false
   isInRoom = isDeckOpen = false
+  freshDeck()
   stopMusic()
   seen = undefined
   for (const key of Object.keys(layers)) delete layers[key]
@@ -222,37 +224,16 @@ async function clears($: EngineInterface, e: any, { webp, whole, shown }: Haze, 
   return <Box key="clears" position="absolute" top={-shown} left={0} width="100%" height={shown} overflow="hidden"><Svg source={source} alt=" " width={width} height={height} /></Box>
 }
 
-/** The sound button in the disco room's lower corner, with the DJ's deck behind it. Over a drawing there is nothing. */
+/** The sound button in the disco room's lower corner. It opens the sound tool, see deck.tsx. Over a drawing there is nothing. */
 function corner($: EngineInterface, e: any, cell: Cell) {
-  const { Box, Svg, Button, Client } = $.ui.resolve(e), wide = e.props.bodyColumns * cell.width, edge = 14, tall = 52, up = (px: number) => px / cell.height, across = (px: number) => px / cell.width
-  const top = Math.max(3, e.props.scroll.bodyRows) - up(tall + edge)
-  const deckWide = Math.min(440, Math.round(wide - 2 * edge)), pad = Math.floor((deckWide - 16) / 3), deckRows = up(3 * 46 + 2 * 8 + 10)
-  return [
-    isDeckOpen && (
-      <Box key="deck" position="absolute" top={top - deckRows} left={across(wide - edge - deckWide)} width={across(deckWide) + 0.5} height={deckRows} overflow="hidden" flexDirection="column">
-        <Box key="deck-up-box" flexShrink={0}><Client key="deck-up" module="./drop.tsx" props={{ from: deckRows, to: 0, ms: config.deckMs }} /></Box>
-        {[0, 3].map(from => (
-          <Box key={`pads-${from}`} height={up(46 + 8)} flexShrink={0} flexDirection="row">
-            {TRACKS.slice(from, from + 3).map((track, i) => (
-              <Box key={track} width={across(pad + (i < 2 ? 8 : 0))} flexShrink={0}>
-                <Button key={`pad-${track}`} label={track} plain onPress={() => { isParty = true; void pressTrack($, track).then(() => $.ui.invalidate('ui.render')) }}>
-                  <Svg source={padButton(track, config.music.pads[from + i]!, isSoundOn && isTrackOn(track), pad, 46)} alt={track} width={pad} height={46} />
-                </Button>
-              </Box>
-            ))}
-          </Box>
-        ))}
-        <Button key="sound-off" label={isSoundOn ? config.music.on : config.music.off} plain onPress={() => { isParty = true; void pressSound($).then(() => $.ui.invalidate('ui.render')) }}>
-          <Svg source={padButton(isSoundOn ? config.music.on : config.music.off, '#ffffff', false, deckWide, 46)} alt={isSoundOn ? config.music.on : config.music.off} width={deckWide} height={46} />
-        </Button>
-      </Box>
-    ),
-    <Box key="sound-box" position="absolute" top={top} left={across(wide - edge - tall)}>
-      <Button key="sound" label="Sound" plain onPress={() => { isDeckOpen = !isDeckOpen; if (isDeckOpen) warmMusic($, true); $.ui.invalidate('ui.render') }}>
+  const { Box, Svg, Button } = $.ui.resolve(e), edge = 14, tall = 52
+  return (
+    <Box key="sound-box" position="absolute" top={Math.max(3, e.props.scroll.bodyRows) - (tall + edge) / cell.height} left={e.props.bodyColumns - (edge + tall) / cell.width}>
+      <Button key="sound" label="Sound" plain onPress={() => { isDeckOpen = isParty = true; freshDeck(); warmMusic($, true); $.ui.invalidate('ui.render') }}>
         <Svg source={soundButton(isPlayingMusic())} alt="Sound" width={tall} height={tall} />
       </Button>
-    </Box>,
-  ]
+    </Box>
+  )
 }
 
 /** Someone else's drawing under way, shown in pencil at the end of the line. */
@@ -845,7 +826,7 @@ let isUp = false
 let beats = 0
 function beat($: EngineInterface) {
   const mine = ++beats
-  if (!isUp) $.ui.invalidate('ui.render')
+  if (!isUp) { freshDeck(); $.ui.invalidate('ui.render') }
   isUp = true
   if (isInRoom && isParty && isSoundOn && !isPlayingMusic()) void startMusic($).then(() => $.ui.invalidate('ui.render'))
   $.clock.after(1600, () => {
@@ -1354,7 +1335,7 @@ export const register: Register = on => {
       return next(e)
     }
     if (e.element === 'slide') { void land($); return next(e) }
-    if (e.element === 'deck-up') return next(e)
+    if (e.element === 'sky') { touched($, e.data); return next(e) }
     if (e.element === 'name') {
       const { name, isSent, isPicked } = e.data as { name: string; isSent?: boolean; isPicked?: boolean }
       typeName($, name)
@@ -1503,6 +1484,7 @@ export const register: Register = on => {
       const { Svg } = $.ui.resolve(e), place = nightLayout(width, height), up = (px: number) => Math.round((px / cell.height) * 10) / 10
       const step: Step = leaving || waiting?.isQueued ? 2 : hasPlayed && !isStuck && !isOld ? 1 : 0
       isInRoom = true
+      if (waiting?.offer) isDeckOpen = false // it is their turn: Start is under the tool
       if (step === 0) warmMusic($)
       const { from } = toStep($, step, isStill), first = words === config.startButton ? config.playButton : words
       const drawnLayers = await nightLayers($, e, step, ['beams', 'flecks', 'ball', ...(step < 2 || from !== undefined ? ['name-1', 'name-2'] as const : [])], width, height, isStill)
@@ -1578,6 +1560,7 @@ export const register: Register = on => {
             </Box>
           )}
           {corner($, e, cell)}
+          {isDeckOpen && await deck($, e, cell, isStill, () => { isDeckOpen = false; $.ui.invalidate('ui.render') })}
         </Box>
       )
     }

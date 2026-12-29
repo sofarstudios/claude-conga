@@ -25,9 +25,12 @@ export async function findChrome($: EngineInterface) {
 
 let count = 0
 async function run($: EngineInterface, job: Record<string, unknown>, sketch: string, look: Style): Promise<Files> {
-  const program = await findChrome($), page = await $.fs.read(`${$.plugin.root}/picture/page.html`)
   // Only known words and numbers get through readSketch, so nothing a sketch holds can run in the page.
-  const given = JSON.stringify({ ...job, SKETCH: readSketch(sketch), STYLE: look.ink, HEX: palette, PAPER: config.blank, GROUND: look.ground, small: config.small, haze: config.haze }).replace(/</g, '\\u003c')
+  return ask($, 'page.html', { ...job, SKETCH: readSketch(sketch), STYLE: look.ink, HEX: palette, PAPER: config.blank, GROUND: look.ground, small: config.small, haze: config.haze })
+}
+/** Opens one of the pages in picture/ with what it is given, and reads its answer. */
+export async function ask($: EngineInterface, file: string, about: Record<string, unknown>): Promise<Files> {
+  const program = await findChrome($), page = await $.fs.read(`${$.plugin.root}/picture/${file}`), given = JSON.stringify(about).replace(/</g, '\\u003c')
   const dir = `${await dataDir($)}/chrome/${await $.clock.now()}-${++count}`
   try {
     await $.fs.write(`${dir}/page.html`, page.replace('/*GIVEN*/null', () => given))
@@ -37,7 +40,7 @@ async function run($: EngineInterface, job: Record<string, unknown>, sketch: str
       '--host-resolver-rules=MAP * ~NOTFOUND', '--proxy-server=http://127.0.0.1:9', '--proxy-bypass-list=<-loopback>', '--force-webrtc-ip-handling-policy=disable_non_proxied_udp',
       `--user-data-dir=${dir}/profile`, '--virtual-time-budget=10000', '--dump-dom', `file://${dir.split('/').map(encodeURIComponent).join('/')}/page.html`], { timeoutMs: config.pictureMs })
     const text = /CONGA(\{.*\})CONGA/s.exec(said.stdout)?.[1]
-    if (!text) throw new Error('Chrome gave no picture back. ' + said.stderr.trim().split('\n').at(-1)?.slice(0, 160))
+    if (!text) throw new Error('Chrome gave nothing back. ' + said.stderr.trim().split('\n').at(-1)?.slice(0, 160))
     const answer = JSON.parse(text.replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&amp;/g, '&'))
     if (!answer.ok) throw new Error(answer.error)
     return answer.files

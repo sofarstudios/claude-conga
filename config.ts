@@ -104,16 +104,14 @@ export const config = {
   small: { width: 800, height: 450 },
   /** How long everything takes to move from one step of the start to the next. */
   goMs: 950,
-  /** The small moves: the DJ's deck coming up, Play fading out. */
-  deckMs: 300,
   /** The first button of all, and what the bar says while it is there. */
   playButton: 'Play',
   playBar: 'Press Play to join the party',
   /** What the bar says over the whole line, after a drawing is shared: with nobody drawing, and after "Jazzy Capybara is drawing." */
   nextBar: 'Press Get In Line to draw again',
   nextWhile: 'Press Get In Line to go next.',
-  /** The house band. It is off until the player turns it on; Sound On plays the tracks in `first`, until they choose others. A sound file holds `rounds` times four bars (some computers take no more than 1 MB, which is 3); it is made `aheadMs` before it starts, and the one before goes `crossMs` after that. */
-  music: { bpm: 122, first: ['Beat', 'Congas'], gain: 0.5, rounds: 3, aheadMs: 250, crossMs: 120, on: 'Sound Off', off: 'Sound On', pads: ['#ff4fc3', '#fff04a', '#ff8a1f', '#22b4ff', '#39ff88', '#b06bff'] },
+  /** The music, off until the player turns it on. `mix` is the desk it goes through, 40 is an echo and a room as they were made. A new sound takes about 2.5 seconds to make and comes in on the next bar; `aheadMs` is what it takes to hand it to the app, and what played before goes `crossMs` after that. On a Mac a sound file holds `rounds` times four bars; other computers take no more than 1 MB, which is once at a lower rate. Change `rev` when the tunes in hooks/groove.ts change, and everyone starts from those again. */
+  music: { mix: { bpm: 120, depth: 80, filter: 100, delay: 30, reverb: 40 }, gain: 0.6, rounds: 4, aheadMs: 250, crossMs: 90, rev: 1 },
   /** How blurred the drawing above is during a turn, in the picture's own pixels: more hides more. */
   haze: 80,
   /** Written by hand under the strip, until a player's first drawing. The last line is underlined. */

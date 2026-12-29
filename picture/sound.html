@@ -1,0 +1,159 @@
+<!doctype html><!-- The sound of Claude Conga: every note is made here from sums, with no recordings, in a hidden Chrome. hooks/groove.ts says what to play, hooks/player.ts starts this
+     and reads the answer out of the page. A job is either loops of four bars, or the notes of the lead one by one, to hear a note as it is moved. -->
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'">
+<meta charset=utf8><body><script>
+const GIVEN=/*GIVEN*/null,MIX=GIVEN.mix;
+const SCALE=[0,2,3,5,7,8,10],KEY=[];for(let m=36;m<97;m++)if(SCALE.includes(m%12))KEY.push(m);
+const deg=(d,base)=>base+12*Math.floor(d/7)+SCALE[((d%7)+7)%7];
+const stack=(m,ch)=>ch.map(k=>KEY[KEY.indexOf(m)+k]).filter(Boolean);
+const hz=m=>440*2**((m-69)/12);
+/* 0 is dry, 40 is each lane's own echo and room, above that the whole mix goes in. */
+const over=k=>Math.max(0,MIX[k]-40)/60;
+const wet=k=>MIX[k]/40*(k==='reverb'?1+5*over(k):1-.45*over(k)),send=k=>over(k)*(k==='reverb'?.4:.2);
+const cutoff=()=>MIX.filter>=100?20000:90*2**(MIX.filter/100*7.7);
+const swing=s=>15/MIX.bpm*[0,.1/3,.1/1.5,.1/3][s%4];   // a fixed 10% swing: each offbeat lands a little late
+/** The desk: what the six lanes go through on their way out. `play` puts a lane on it, `kick` makes the rest dip for a moment: the house "pump". */
+function desk(ctx,levels){
+ const G=(v,to)=>{const g=ctx.createGain();g.gain.value=v;if(to)g.connect(to);return g};
+ const F=(t,f,q,to)=>{const b=ctx.createBiquadFilter();b.type=t;b.frequency.value=f;b.Q.value=q;if(to)b.connect(to);return b};
+ const clip=ctx.createWaveShaper(),cv=new Float32Array(2049);
+ for(let i=0;i<2049;i++){const x=i/1024-1;cv[i]=Math.tanh(x*1.5)*.94}
+ clip.curve=cv;clip.connect(ctx.destination);
+ const comp=ctx.createDynamicsCompressor();comp.threshold.value=-14;comp.ratio.value=3;comp.attack.value=.012;comp.release.value=.16;
+ const out=G(.62,clip);comp.connect(out);
+ const dj=F('lowpass',cutoff(),.8,F('highpass',28,.7,comp));
+ const duck=G(1,dj);                                         // dips on every kick: the house "pump"
+ const N=ctx.sampleRate,ir=ctx.createBuffer(2,N*1.8,N);for(let c=0;c<2;c++){const d=ir.getChannelData(c);for(let i=0;i<d.length;i++)d[i]=(Math.random()*2-1)*(1-i/d.length)**3.2}
+ const verb=ctx.createConvolver();verb.buffer=ir;const vin=F('highpass',300,.5,verb);const vOut=G(.5*wet('reverb'),duck);verb.connect(vOut);
+ const echo=ctx.createDelay(2),fb=G(.38,echo),tone=F('lowpass',2600,.5,fb);echo.delayTime.value=60/MIX.bpm*.75;echo.connect(tone);const eOut=G(.8*wet('delay'),duck);echo.connect(eOut);
+ const mix=F('highpass',250,.5),vMix=G(send('reverb'),vin),eMix=G(send('delay'),echo);mix.connect(vMix);mix.connect(eMix);   // the whole mix minus its low end, so the bass stays dry
+ const dip=G(1,dj);                                          // keys dip less on the kick, so chords stay audible
+ const bus=levels.map((v,i)=>G(v,i===4?dip:i?duck:dj));bus.forEach(b=>b.connect(mix));
+ [.05,.04,.16,0,.3,.22].forEach((v,i)=>v&&bus[i].connect(G(v,vin)));
+ [0,0,.08,0,.16,.34].forEach((v,i)=>v&&bus[i].connect(G(v,echo)));
+ return{bus,kick(t,v){duck.gain.setTargetAtTime(1-.72*v,t,.005);duck.gain.setTargetAtTime(1,t+.055,.075);dip.gain.setTargetAtTime(1-.3*v,t,.005);dip.gain.setTargetAtTime(1,t+.045,.05)}}}
+/** One lane's own sound, dry. */
+function voices(ctx,only,to=ctx.destination){
+ const G=(v,to)=>{const g=ctx.createGain();g.gain.value=v;if(to)g.connect(to);return g};
+ const F=(t,f,q,to)=>{const b=ctx.createBiquadFilter();b.type=t;b.frequency.value=f;b.Q.value=q;if(to)b.connect(to);return b};
+ const N=ctx.sampleRate,noise=ctx.createBuffer(1,N,N),nd=noise.getChannelData(0);for(let i=0;i<N;i++)nd[i]=Math.random()*2-1;
+ const bus=Array(6).fill(to);
+ const under=G(.42,bus[5]);
+ const reed=ctx.createPeriodicWave(new Float32Array(9),new Float32Array([0,1,.26,.1,.03,.012,0,0,0]));   // the flute's overtones
+ const string=ctx.createPeriodicWave(new Float32Array(9),new Float32Array([0,.6,.24,.13,.08,.05,.02,.02,.01]));   // the piano's
+ const waves={};const pulse=d=>{if(!waves[d]){const n=40,re=new Float32Array(n),im=new Float32Array(n);
+  for(let k=1;k<n;k++)re[k]=2/(k*Math.PI)*Math.sin(k*Math.PI*d);waves[d]=ctx.createPeriodicWave(re,im)}return waves[d]};
+ const env=(t,a,v,d,to)=>{const g=G(0,to);g.gain.setValueAtTime(0,t);g.gain.linearRampToValueAtTime(v,t+a);g.gain.exponentialRampToValueAtTime(.0001,t+a+d);return g};
+ const hold=(t,a,v,len,r,to)=>{const g=G(0,to);g.gain.setValueAtTime(0,t);g.gain.linearRampToValueAtTime(v,t+a);g.gain.setTargetAtTime(v*.72,t+a,.12);g.gain.setTargetAtTime(0,t+Math.max(len,a),r);return g};
+ const run=(src,t,end,...rest)=>{src.start(t);src.stop(end);src.onended=()=>{src.disconnect();rest.forEach(n=>n.disconnect())};return src};
+ const osc=(type,f,t,end,to,det=0,...rest)=>{const o=ctx.createOscillator();typeof type==='string'?o.type=type:o.setPeriodicWave(type);o.frequency.value=f;o.detune.value=det;o.connect(to);return run(o,t,end,...rest)};
+ const hiss=(t,d,f,q,v,to,type='bandpass')=>{const g=env(t,.001,v,d,to),b=F(type,f,q,g),s=ctx.createBufferSource();s.buffer=noise;s.loop=true;s.connect(b);s.start(t,Math.random()*.8);s.stop(t+d+.02);s.onended=()=>{b.disconnect();g.disconnect()}};
+ const drum=(f0,f1,sw,t,d,v,to)=>{const g=env(t,.002,v,d,to),o=osc('sine',f0,t,t+d+.02,g,0,g);o.frequency.setValueAtTime(f0,t);o.frequency.exponentialRampToValueAtTime(f1,t+sw)};
+ const hit={
+  k(t,v){drum(165,46,.09,t,.42,v*1.05,bus[0]);hiss(t,.012,3200,.7,v*.35,bus[0]);},
+  c(t,v){for(const d of[0,.011,.023])hiss(t+d,.03,1500,1.1,v*.7,bus[0]);hiss(t+.03,.17,1700,.9,v*.65,bus[0])},
+  r(t,v){drum(1700,820,.01,t,.045,v*.4,bus[0])},
+  d(t,v){drum(330,205,.025,t,.11,v*.62,bus[0]);hiss(t,.012,3400,.8,v*.4,bus[0]);hiss(t+.002,.1,2100,.8,v*.75,bus[0])},   // Dembow's snare: short, woody, dry
+  t(t,v){drum(150,98,.05,t,.2,v*.7,bus[0])},                  // and the low tom that leads back to the beat
+  h(t,v){hiss(t,.045,8200,.7,v*.45,bus[1],'highpass')},
+  o(t,v){hiss(t,.2,7400,.7,v*.42,bus[1],'highpass')},
+  s(t,v,s){                                                   // beads: they swish up to the hit, then stop. Forward strokes are brighter, back strokes shorter and duller
+   const fwd=s%2===0,rise=fwd?.022:.014,d=(fwd?.05:.03)+.05*v,g=env(t,rise,v*(fwd?.5:.41),d,bus[1]),hp=F('highpass',3200,.6,g),b=F('bandpass',fwd?7400:5800,.8,hp),n=ctx.createBufferSource();
+   n.buffer=noise;n.loop=true;n.connect(b);n.start(t,Math.random()*.8);n.stop(t+rise+d+.02);n.onended=()=>[b,hp,g].forEach(x=>x.disconnect())}};
+ const conga={
+  a(t,v){drum(355,318,.03,t,.2,v*.75,bus[2]);hiss(t,.012,1800,1,v*.3,bus[2])},
+  l(t,v){drum(228,196,.04,t,.3,v*.9,bus[2]);hiss(t,.012,1100,1,v*.25,bus[2])},
+  s(t,v){drum(420,380,.02,t,.07,v*.5,bus[2]);hiss(t,.05,2300,1.2,v*.7,bus[2])},
+  w(t,v,s){drum(s%4?760:1010,s%4?720:960,.02,t,.075,v*.6,bus[2])}};
+ return{
+  step(sc,bar,s,t){                                           // schedule one sixteenth
+   const sx=15/MIX.bpm;t+=swing(s);
+   const P=i=>i===only&&sc.lanes[i],vel=(str)=>str&&str[s]!=='.'?+str[s]/9:0;let v,p;
+   if(p=P(0))for(const k of'kcrdt')if(v=vel(p[k]))hit[k](t,v);
+   if(p=P(1))for(const k of'hos')if(v=vel(p[k]))hit[k](t,v,s);
+   if(p=P(2))for(const k of'alsw')if(v=vel(p[k]))conga[k](t,v,s);
+   if(p=P(3))for(const[at,d,l]of p.b)if(at===s){
+    const f=hz(deg(sc.roots[bar%4]+d,36)),len=l*sx*.88,end=t+len+.25,deep=MIX.depth/100;
+    const g=hold(t,.006,.85,len,.035,bus[3]),lp=F('lowpass',300,p.q?11:3,g),mid=G(p.q?.5:.34,lp),sub=G(.25+.75*deep,g);
+    lp.frequency.setValueAtTime(p.q?1500:850*(p.f||1),t);lp.frequency.exponentialRampToValueAtTime(p.q?180:170,t+(p.q?.16:.22));
+    osc('sine',f,t,end,sub,0,sub);osc('sawtooth',f,t,end,mid,-6);osc('square',f,t,end,mid,6,mid,lp,g)}
+   if((p=P(4))&&(v=vel(p.x))){const ch=sc.chords[bar%4];
+    for(const[i,m]of ch.entries()){const f=hz(m);
+     if(p.t==='pad'){const len=sx*15.5,g=hold(t,.35,.16,len,.25,bus[4]),lp=F('lowpass',500,1,g);lp.frequency.setValueAtTime(420,t);lp.frequency.linearRampToValueAtTime(1300,t+len*.6);lp.frequency.linearRampToValueAtTime(500,t+len);
+      osc('sawtooth',f,t,t+len+1.2,lp,-9);osc('sawtooth',f,t,t+len+1.2,lp,8+i,lp,g)}
+     if(p.t==='pump'){                                        // breathes with the kick: silent on each beat, full on the offbeat
+      const bt=sx*4,g=G(0,bus[4]),lp=F('lowpass',1100,2,g),end=t+bt*4+.05;g.gain.setValueAtTime(0,t);
+      for(let k=0;k<4;k++){const a=t+k*bt;g.gain.linearRampToValueAtTime(.12,a+bt*.5);g.gain.setValueAtTime(.12,a+bt*.8);g.gain.linearRampToValueAtTime(0,a+bt);
+       lp.frequency.setValueAtTime(400,a);lp.frequency.linearRampToValueAtTime(1500,a+bt*.55);lp.frequency.linearRampToValueAtTime(700,a+bt*.98)}
+      osc(pulse(.5),f,t,end,lp,-8);osc('sawtooth',f,t,end,lp,8,lp,g)}
+     if(p.t==='choir'){                                       // two voices a note through three vowel bands that open from ooh to aah and close again
+      const len=sx*15.5,end=t+len+1.4,g=hold(t,.45,.5,len,.28,bus[4]),bands=[[360,700,5,1],[780,1120,7,.6],[2500,2650,9,.16]].map(([a,b,q,vol])=>{
+       const o=G(vol,g),bp=F('bandpass',a,q,o);bp.frequency.setValueAtTime(a,t);bp.frequency.linearRampToValueAtTime(b,t+len*.5);bp.frequency.linearRampToValueAtTime(a,t+len);return[bp,o]});
+      const src=G(1),vib=G(9);bands.forEach(([bp])=>src.connect(bp));
+      const a=osc('sawtooth',f,t,end,src,-7),b=osc('sawtooth',f,t,end,src,7,src,g,...bands.flat());vib.connect(a.detune);vib.connect(b.detune);osc('sine',4.6+i*.35,t,end,vib,0,vib)}
+     if(p.t==='glow'){                                        // soft bells of light an octave up, each note shimmering at its own speed
+      const len=sx*15.5,end=t+len+1.6,g=hold(t,.6,.13,len,.32,bus[4]),tr=G(.7,g),lfo=G(.3,tr.gain);
+      osc('sine',2.1+i*.7,t,end,lfo,0,lfo);osc('sine',f,t,end,tr);osc('triangle',f*2,t,end,tr,-5);osc('sine',f*2,t,end,tr,6);osc('sine',f*4,t,end,G(.12,tr),3,tr,g)}}}
+   if(p=P(5))for(const[at,top,l,...ch]of sc.notes)if(at===(bar%4)*16+s)for(const[c,m]of[top,...stack(top,ch)].entries()){
+    const out=c?under:bus[5];                                 // chord notes sit under the tune
+    if(p.v==='piano'){                                         // concert grand: strings a hair apart, a fast then a slow decay, and stiff-string overtones that ring sharp and die first
+     const f=hz(m),at=t+c*.017,len=l*sx*1.25,end=at+len+1.1,g=G(0,out),lp=F('lowpass',f*7,.3,g);   // chords roll slightly
+     g.gain.setValueAtTime(0,at);g.gain.linearRampToValueAtTime(.35,at+.004);g.gain.setTargetAtTime(.152,at+.006,.09);g.gain.setTargetAtTime(.03,at+.3,.8);g.gain.setTargetAtTime(0,at+Math.max(len,.32),.14);
+     lp.frequency.setValueAtTime(Math.min(9000,f*8),at);lp.frequency.setTargetAtTime(f*2.6,at,.22);
+     [[2.004,.11,.5],[3.012,.07,.34],[4.03,.045,.22],[5.06,.028,.14],[6.1,.017,.09]].forEach(([n,vol,d])=>{const e=env(at,.002,vol,d,out);osc('sine',f*n,at,at+d+.02,e,0,e)});
+     osc(string,f,at,end,lp,-1.4);osc(string,f,at,end,lp,1.6,lp,g);
+     if(!c)hiss(at,.022,1100,.8,.11,out);continue}
+    if(p.v==='flute'){                                         // blown: a soft start, breath under the whole note, and a deep tremolo that also moves pitch and tone a little
+     const f=hz(m),len=l*sx*.97,end=t+len+.45,g=G(0,out),trem=G(1,g),lp=F('lowpass',f*3,.8,trem);
+     g.gain.setValueAtTime(0,t);g.gain.linearRampToValueAtTime(.33,t+.075);g.gain.setTargetAtTime(0,t+Math.max(len,.12),.06);
+     lp.frequency.setValueAtTime(f*1.3,t);lp.frequency.linearRampToValueAtTime(f*2,t+.1);
+     const o=osc(reed,f,t,end,lp,0,lp,trem,g);o.detune.setValueAtTime(-18,t);o.detune.linearRampToValueAtTime(0,t+.08);
+     if(l>1&&!c){const lfo=(to,depth)=>{const v=G(0,to);v.gain.setValueAtTime(0,t+.05);v.gain.linearRampToValueAtTime(depth,t+.2);return v},a=lfo(o.detune,6),b=lfo(trem.gain,.38),d=lfo(lp.frequency,f*.5),v=osc('sine',5.6+Math.random()*.5,t,end,a,0,a,b,d);v.connect(b);v.connect(d)}
+     if(!c){const air=G(0,out),b1=F('bandpass',f*2,3,air),b2=F('bandpass',2600,.7,G(.2,air)),n=ctx.createBufferSource();n.buffer=noise;n.loop=true;n.connect(b1);n.connect(b2);
+      air.gain.setValueAtTime(0,t);air.gain.linearRampToValueAtTime(.07,t+.06);air.gain.setTargetAtTime(0,t+len,.05);n.start(t,Math.random()*.8);n.stop(end);n.onended=()=>[b1,b2,air].forEach(x=>x.disconnect())}
+     continue}
+    const T=sc.tone||{},f=hz(m),len=l*sx*.9,end=t+Math.max(len,T.pluck||0)+.4+(T.r||0),vol=.3*(T.v||1);
+    const g=T.pluck?env(t,.003,vol*1.3,T.pluck,out):hold(t,T.a||.004,vol,len,T.r||.05,out),lp=F('lowpass',T.cut||4800,T.q||.6,g);
+    if(T.wah){const[from,to,time]=T.wah;lp.frequency.setValueAtTime(Math.min(9000,f*from),t);lp.frequency.exponentialRampToValueAtTime(Math.min(9000,f*to),t+time);if(to>from)lp.frequency.setTargetAtTime(f*2.2,t+time,.12)}
+    const main=[];
+    if(T.sweep){                                               // a pulse whose width drifts: a saw minus a delayed copy of itself
+     const late=ctx.createDelay(.05),neg=G(-.5,lp),dry=G(.5,lp),move=G(.17/f,late.delayTime);late.delayTime.value=.3/f;late.connect(neg);
+     osc('sine',1.3,t,end,move,0,move);const o=osc('sawtooth',f,t,end,dry,0,dry,late,neg);o.connect(late);main.push(o)}
+    else for(const det of T.det||[0])main.push(osc(pulse(T.d||p.d),f,t,end,lp,det));
+    if(T.up&&!c){const top=G(T.up,lp);osc(pulse(.125),f*2,t,end,top,3,top)}
+    if(T.flip&&!c)for(let k=0;k*sx/2<len+.1;k++)main[0].frequency.setValueAtTime(k%2?f*2:f,t+k*sx/2);          // the old computer trick: flick between octaves
+    if(T.glide&&!c){const M=sc.notes,before=M.filter(n=>n[0]<at),prev=(before.length?before:M).reduce((a,b)=>b[0]>a[0]?b:a);
+     main[0].frequency.setValueAtTime(hz(prev[1]),t);main[0].frequency.exponentialRampToValueAtTime(f,t+T.glide)}
+    osc(pulse(T.d2||.5),hz(c?m:m-12),t,end,lp,4,lp,g);
+    if(l>2&&!T.flip){const vib=G(0);vib.gain.setValueAtTime(0,t+.12);vib.gain.linearRampToValueAtTime(14,t+.35);main.forEach(o=>vib.connect(o.detune));osc('sine',5.6,t,end,vib,0,vib)}}}}
+ }
+// ---------- the jobs
+/** Sixteen bits, both ears, as text. */
+const text=(L,R,from,n,fade=0)=>{const out=new Int16Array(n*2);for(let i=0;i<n;i++){const v=32767*(fade?1-i/n:1);out[2*i]=Math.round(Math.max(-1,Math.min(1,L[from+i]))*v);out[2*i+1]=Math.round(Math.max(-1,Math.min(1,R[from+i]))*v)}
+ const b=new Uint8Array(out.buffer),parts=[];for(let i=0;i<b.length;i+=24576)parts.push(btoa(String.fromCharCode(...b.subarray(i,i+24576))));return parts.join('')};
+const bar=240/MIX.bpm,rate=GIVEN.rate;
+/** Four bars of one lane, and a fifth for what still rings. */
+const lane=(scene,i)=>{
+ const off=new OfflineAudioContext(1,Math.round(5*bar*rate),rate),e=voices(off,i),put=b=>{for(let s=0;s<16;s++)e.step(scene,b,s,b*bar+s*bar/16)};
+ put(0);
+ for(let b=1;b<4;b++)off.suspend(b*bar-.1).then(()=>{put(b);off.resume()});  // bar by bar, to keep the graph small
+ return off.startRendering()};
+/** Four bars that go round. The two before them are played as well, so that what still rings from the end is there at the start. */
+async function loop(scene){
+ const lanes=await Promise.all(scene.lanes.map((p,i)=>p&&scene.levels[i]?lane(scene,i):null));   // all at once, each on a processor of its own
+ const off=new OfflineAudioContext(2,Math.round(6*bar*rate)+GIVEN.tail,rate),{bus,kick}=desk(off,scene.levels);
+ lanes.forEach((buffer,i)=>{if(buffer)for(const[at,from]of[[0,2],[2,0],[6,0]]){const s=off.createBufferSource();s.buffer=buffer;s.connect(bus[i]);s.start(at*bar,from*bar)}});
+ if(scene.lanes[0])for(let b=0;b<7;b++)for(let s=0;s<16;s++){const v=scene.lanes[0].k[s];if(v>0)kick(b*bar+s*bar/16+swing(s),v/9)}
+ const buf=await off.startRendering(),L=buf.getChannelData(0),R=buf.getChannelData(1),from=Math.round(2*bar*rate),n=Math.round(4*bar*rate);
+ // `tails`: what comes after each beat, fading out, for when something else takes over there.
+ return{loop:text(L,R,from,n),tails:Array.from({length:16},(_,i)=>text(L,R,from+i*n/16,GIVEN.tail,1))}}
+/** One note of the lead for each pitch, for as long as it rings. */
+async function notes(scene){
+ const long=GIVEN.long,off=new OfflineAudioContext(2,Math.round(GIVEN.pitches.length*long*rate),rate),{bus}=desk(off,scene.levels),e=voices(off,5,bus[5]);
+ GIVEN.pitches.forEach((m,i)=>e.step({...scene,notes:[[0,m,2]]},0,0,i*long+.005));
+ const buf=await off.startRendering(),n=Math.round(long*rate);return GIVEN.pitches.map((_,i)=>text(buf.getChannelData(0),buf.getChannelData(1),i*n,n))}
+// Chrome gives the page back once it has loaded, and a frame that is still being written holds that up until the sound is done.
+const hold=document.body.appendChild(document.createElement('iframe')).contentDocument;hold.open();
+(async()=>{let said;try{const files=[];for(const scene of GIVEN.scenes)files.push(await(GIVEN.job==='notes'?notes:loop)(scene));said={ok:true,files}}catch(e){said={ok:false,error:String(e?.message??e)}}
+ document.body.textContent='CONGA'+JSON.stringify(said)+'CONGA';hold.close()})();
+</script>
