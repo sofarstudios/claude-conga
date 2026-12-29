@@ -16,7 +16,7 @@ import { ink, inkLive, join, start, startFrom, type Made, type Ready } from './p
 import { dealName } from './names'
 import { call, dropName, enter, EVERYONE, filedAs, joinReady, keepName, lookHere, numberOf, playerName, readName, readyPiece, restyle, lineName, lineFrom, server, share, showLive, sync, tidyName, type Live, wear } from './server'
 import { check } from './check'
-import { checkComputer, checkVersion, endUpdateNews, isGone, missing, noticeUpdate, outdated, playedVersion, uninstallGame, updatedTo, updateGame } from './version'
+import { checkComputer, checkVersion, endUpdateNews, isFull, isGone, missing, noticeUpdate, outdated, playedVersion, uninstallGame, updatedTo, updateGame } from './version'
 
 const PANE = 'conga'
 /** Most sessions are for work, so the game keeps out of one until /conga is typed there. Kept with the conversation. */
@@ -1184,7 +1184,7 @@ const signed = (text: string) => {
 }
 
 /** Leaves whatever is going on, and then takes the game off this computer. */
-async function uninstall($: EngineInterface) {
+async function uninstall($: EngineInterface, isAll: boolean) {
   if (turn) giveUp($)
   if (finished?.unsent) throwAway($)
   if (waiting) leaveLine($)
@@ -1192,7 +1192,7 @@ async function uninstall($: EngineInterface) {
   await update($, isPlaying, () => false, { lasts: 'transcript' })
   finished = undefined
   await goTo($, EVERYONE)
-  return { text: await uninstallGame($) }
+  return { text: await uninstallGame($, isAll) }
 }
 
 export const register: Register = on => {
@@ -1239,9 +1239,9 @@ export const register: Register = on => {
 
   on('command.run', { command: 'conga' }, async ($, e) => {
     if (isGone) return { text: 'Claude Conga is uninstalled. Start a new session, and install it again to play.' }
-    void playedVersion($).catch(() => {})
     const words = e.args?.trim().toLowerCase() ?? ''
-    if (words === 'uninstall' || words === 'uninstall yes') return uninstall($) // at once: typing the word is the answer
+    if (words === 'uninstall' || words === 'uninstall yes' || isFull(words)) return uninstall($, isFull(words)) // at once: typing the word is the answer
+    void playedVersion($).catch(() => {})
     let said: string | undefined
     if (/^style\b/.test(words) && await server($)) return { text: await changeStyle($, words.slice(5)) }
     if (words === 'line') return { text: `${await server($) ? hereWords() : config.alone}.` }

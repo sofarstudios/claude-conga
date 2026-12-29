@@ -18,6 +18,8 @@ Then start a new session and type `/conga`. When a newer version is out, the gam
 
 To remove it with everything it keeps on your computer, type `/conga uninstall`. It goes at once, without asking. Claude Code's own uninstall leaves your name and key behind.
 
+To leave nothing at all, type `/conga uninstall -full`. It also removes the copy of the game that Claude Code keeps after an uninstall. If you run the game from a folder of your own, it removes what the game kept and the link in Claude Code's skills folder, and leaves your folder alone. Start a new session afterwards. Drawings you shared stay in their lines.
+
 ## Play
 
 Type `/conga` and press Play. Keep the name you are dealt or type your own, and press Get In Line. Other players see the name while you draw. One person draws at a time; when it is your turn, press Start within a minute. For a line of your own, where you are first and the page is blank, type `/conga new`. There, Invite gives you a link to send; friends can also type its number, as in `/conga 5412`, and `/conga main` goes back to the main line. `/conga line` says which one you are in. A line of your own can change its look, for everyone in it, with `/conga style party` or `/conga style classic`. Describe what comes next in the chat box. Keep changing it, or press Share. You have three minutes, and the clock keeps running while Claude draws. A drawing under way when time runs out is finished and shared.
@@ -48,7 +50,7 @@ Three things to try when it is your turn:
 
 **Tools and commands.** After your first shared drawing it renames the session to Claude Conga, with the desktop app's own tool for that or with `/rename`. After an update in a terminal it runs `/reload-plugins`; the desktop app loads the new version by itself. It runs no other tool or command by itself.
 
-**Files.** It writes only to its own folder in Claude Code's plugin data: sketches, pictures, the pages Chrome opens, and a small log of how the last run went, without what you typed. Your name and key are in Claude Code's store for the plugin. It changes no settings, start-up, build or package files, and no file of the plugin itself; updating and uninstalling are done by Claude Code.
+**Files.** It writes only to its own folder in Claude Code's plugin data: sketches, pictures, the pages Chrome opens, and a small log of how the last run went, without what you typed. Your name and key are in Claude Code's store for the plugin. It changes no settings, start-up, build or package files, and no file of the plugin itself; updating and uninstalling are done by Claude Code. Only `/conga uninstall -full` goes further: once Claude Code has uninstalled the game, it deletes the copy left in Claude Code's plugin cache, or the link to a copy of your own.
 
 [PRIVACY.md](PRIVACY.md) says what is kept. For help, or to report a drawing that should not be there, [open an issue](https://github.com/sofarstudios/claude-conga/issues).
 
