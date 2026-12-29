@@ -243,15 +243,17 @@ async function nightLayers($: EngineInterface, e: any, step: Step, names: Layer[
     return source && <Box key={`layer-${name}`} position="absolute" top={0} left={0}><Svg source={source} alt={name === 'name-1' ? 'Claude' : name === 'name-2' ? 'Conga' : ' '} width={width} height={height} /></Box>
   })
 }
-/** The room out of focus, as far down as the drawing above is shown. */
-async function roomBlur($: EngineInterface, e: any, rows: number, cell: Cell, isAfterLine = false) {
-  const { Box, Svg } = $.ui.resolve(e), { blur } = await readArt($), width = Math.round(e.props.bodyColumns * cell.width), height = Math.round(e.props.scroll.bodyRows * cell.height)
+/** What is behind the blurred drawing above: the room out of focus, or plain paper on a line that is drawn on paper. */
+const behind = async ($: EngineInterface, look: Style) => (look.behind ? `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1 1" preserveAspectRatio="none"><rect width="1" height="1" fill="${look.behind}"/></svg>` : (await readArt($)).blur)
+/** That, as far down as the drawing above is shown. */
+async function roomBlur($: EngineInterface, e: any, rows: number, cell: Cell, look: Style, isAfterLine = false) {
+  const { Box, Svg } = $.ui.resolve(e), blur = await behind($, look), width = Math.round(e.props.bodyColumns * cell.width), height = Math.round(e.props.scroll.bodyRows * cell.height)
   return blur && <Box key="room-blur" position="absolute" top={0} left={0} width="100%" height={rows} overflow="hidden"><Svg source={comes(blurSvg(blur, width, height), isAfterLine)} alt=" " width={width} height={height} /></Box>
 }
 
 /** What was over the page of a turn, just as `roomBlur` and `hazed` showed it, dissolving as the drawing slides: the line itself is under it. */
 async function clears($: EngineInterface, e: any, { webp, whole, shown }: Haze, frame: { rows: number; columns: number; left: number }, cell: Cell) {
-  const { Box, Svg } = $.ui.resolve(e), { blur } = await readArt($), width = Math.round(e.props.bodyColumns * cell.width), height = Math.round(e.props.scroll.bodyRows * cell.height)
+  const { Box, Svg } = $.ui.resolve(e), blur = await behind($, style), width = Math.round(e.props.bodyColumns * cell.width), height = Math.round(e.props.scroll.bodyRows * cell.height)
   const tall = Math.round(whole * cell.height), wide = Math.round((frame.rows * cell.height * 16) / 9), at = { x: frame.left * cell.width + (frame.columns * cell.width - wide) / 2, y: (shown - whole) * cell.height }
   const source = clearing(blur ? blurSvg(blur, width, height) : '', hazeSvg(webp, wide, tall, shown * cell.height), at, width, height, config.slideMs, config.slideWaitMs)
   return <Box key="clears" position="absolute" top={-shown} left={0} width="100%" height={shown} overflow="hidden"><Svg source={source} alt=" " width={width} height={height} /></Box>
@@ -1438,7 +1440,7 @@ export const register: Register = on => {
     if (turn) {
       const mine = turn, above = await hazeOf($, e, mine, frame), look = mine.look ?? style
       if (isInRoom) leaveNight()
-      const blur = above && await roomBlur($, e, above.shown, cell, mine.isAfterLine)
+      const blur = above && await roomBlur($, e, above.shown, cell, look, mine.isAfterLine)
       // While Claude sketches: the bare strip, with the pencil lines so far laid over it.
       const sketch = mine.isDrawing && e.surface === 'desktop' ? mine.sketch : undefined
       const png = (await $.fs.read(`${mine.dir}/v${sketch ? 0 : mine.shown}-${size}.png`, { as: 'bytes' })).base64
@@ -1463,7 +1465,7 @@ export const register: Register = on => {
         )
       })()
       return (
-        <Box flexDirection="column" width="100%" height={Math.max(e.props.scroll.bodyRows, (above?.shown ?? 0) + frame.rows)} overflow="hidden" backgroundColor={blur ? config.startScreen.background : look.ground}>
+        <Box flexDirection="column" width="100%" height={Math.max(e.props.scroll.bodyRows, (above?.shown ?? 0) + frame.rows)} overflow="hidden" backgroundColor={blur && !look.behind ? config.startScreen.background : look.ground}>
           {e.surface === 'desktop' && measure($, e)}
           {blur}
           {above && <Box key="above" width="100%" height={above.shown} flexShrink={0} overflow="hidden">{hazed($, e, above, above.shown - above.whole, frame, cell, mine.isAfterLine)}</Box>}
@@ -1489,7 +1491,7 @@ export const register: Register = on => {
       return (
         <Box flexDirection="column" width="100%" height={Math.max(e.props.scroll.bodyRows, (above?.shown ?? 0) + frame.rows)} overflow="hidden" backgroundColor={style.ground}>
           {e.surface === 'desktop' && measure($, e)}
-          {above && await roomBlur($, e, above.shown, cell, finished.isAfterLine)}
+          {above && await roomBlur($, e, above.shown, cell, style, finished.isAfterLine)}
           {above && <Box key="above" width="100%" height={above.shown} flexShrink={0} overflow="hidden">{hazed($, e, above, above.shown - above.whole, frame, cell, finished.isAfterLine)}</Box>}
           <Box key="page" width="100%" height={frame.rows} flexShrink={0} overflow="hidden">
             <Box position="absolute" top={0} left={frame.left} width={frame.columns} height={frame.rows}>
@@ -1706,7 +1708,7 @@ export const register: Register = on => {
           </Box>
         )}
         {/* The same elements as on the screen before, so the app keeps them as they are instead of making them anew. */}
-        {kept && above && await roomBlur($, e, above.shown, cell, kept.isAfterLine)}
+        {kept && above && await roomBlur($, e, above.shown, cell, style, kept.isAfterLine)}
         {kept && above && <Box key="above" position="absolute" top={0} left={0} width="100%" height={above.shown} flexShrink={0} overflow="hidden">{hazed($, e, above, above.shown - above.whole, frame, cell, kept.isAfterLine)}</Box>}
         {kept && (
           <Box key="page" position="absolute" top={above?.shown ?? 0} left={0} width="100%" height={frame.rows} flexShrink={0} overflow="hidden">
