@@ -131,6 +131,7 @@ export function clubPlace(lines: string[], small: string, width: number, height:
   const each = ({ text, made }: (typeof words)[number]) => (made ? made.width / made.high : text.length * 0.95), big = words.slice(0, lines.length)
   const high = Math.min(height * 0.2, (width * 0.86) / Math.max(...big.map(each))), low = small ? Math.min(high * 0.42, height * 0.075, (width * 0.86) / each(words.at(-1)!)) : 0
   let y = (height - (high * (1 + 1.62 * (lines.length - 1)) + (small ? high * 0.95 + low : 0))) / 2
+  if (!small) y -= high * 0.81 * (lines.length - 1) // the last line stands where a single one would, and the others above it
   return `<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}" viewBox="0 0 ${width} ${height}">` + words.map((word, i) => {
     const isSmall = i >= lines.length, tall = isSmall ? low : high, wide = each(word) * tall, top = y, edge = tall * (isSmall ? 0.4 : 0.3)
     y += i === lines.length - 1 ? high * 1.95 : high * 1.62

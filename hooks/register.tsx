@@ -482,7 +482,9 @@ async function drawWaiting($: EngineInterface, stopped: AbortSignal | undefined)
 }
 /** 1st, 2nd, 3rd, 4th, 11th, 21st. */
 const nth = (place: number) => place + ((place % 100 > 10 && place % 100 < 14) ? 'th' : ['th', 'st', 'nd', 'rd'][place % 10] ?? 'th')
-const aheadWords = (ahead = 0) => (ahead ? config.lobby.more : config.lobby.next)[0]!.replace('{n}', nth(ahead + 1))
+const aheadLines = (ahead = 0) => (ahead ? config.lobby.more : config.lobby.next).map(line => line.replace('{n}', nth(ahead + 1)))
+/** The same in the bar, where nothing ends in a full stop. */
+const aheadWords = (ahead?: number) => aheadLines(ahead).join(' ').replace(/\.$/, '')
 /** What someone who gave no name is called while they draw: nobody is just someone. */
 let stranger = ''
 const nameOf = (by?: string) => by || (stranger ||= dealName())
@@ -1690,7 +1692,7 @@ export const register: Register = on => {
       const { play } = place
       // The lobby says where they are in line, who is drawing and for how long yet. It comes into view once, and is then left alone until it says something else.
       const queued = step === 2 ? leaving ?? waiting : undefined, { lobby } = config, isOwnShown = !!queued && !queued.offer && (!isStarting || !!leaving)
-      const big = !queued ? [] : queued.offer || (isStarting && !leaving) ? lobby.turn : queued.isElsewhere ? lobby.elsewhere : [aheadWords(queued.ahead)]
+      const big = !queued ? [] : queued.offer || (isStarting && !leaving) ? lobby.turn : queued.isElsewhere ? lobby.elsewhere : aheadLines(queued.ahead)
       const isMine = !!queued && (!!queued.offer || (isStarting && !leaving)), small = isMine ? playerName : '', by = queued && !isMine && !queued.isElsewhere ? nameOf(queued.by) : ''
       const now = await $.clock.now(), { card } = place
       const drawer = by ? once('card', `${by} ${queued!.until} ${width} ${height}`, () => (source => from === undefined ? source : fading(source, 'in', config.goMs * 0.6))(clubCard(by, lobby.drawing, queued!.until === undefined ? undefined : queued!.until - now, card.most, card.height))) : ''
