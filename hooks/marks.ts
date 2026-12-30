@@ -1,4 +1,4 @@
-// What a player drew on the bare page with the marker: strokes, each x and y by turns in the canvas's own measure. See marker.tsx.
+// What a player drew on the page with the marker: strokes, each x and y by turns in the canvas's own measure. See marker.tsx.
 export type Marks = number[][]
 const ROUND = 12
 

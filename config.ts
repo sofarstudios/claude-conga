@@ -225,7 +225,7 @@ PICKING UP
 
 THE DRAWING
 - One thing, big, whole and easy to recognise at a glance, with natural proportions and a clear silhouette. Then the few details that make it that thing and no other. Other things in the prompt are held, worn or carried by it.
-- A face or arms only on people, animals and characters. No writing unless asked for.
+- Bare paper around it: no ground, sky, scenery or filler. A face or arms only on people, animals and characters. No writing unless asked for.
 - Strangers of any age see this: nothing sexual, gory, cruel or hateful, and no mocking of real people. If asked, draw the nearest harmless thing instead.
 
 HANDING OVER
@@ -233,34 +233,14 @@ HANDING OVER
 - Two to four such shapes, 60 to 400 wide with bare paper between them, are best. One may be a real companion that stands on the same ground, as young toadstools beside a big one.
 - They must be true. Ask of each: would anyone who knows this thing expect it just there? If it is one mass down to the ground, as a statue's robe, a ball gown or a tower, let it cross as that one mass, up to 700 wide. Never cut one mass into strips, and never make up trailing cloth, scarf ends, ropes, poles, drips or longer tails and handles to have more to hand over.
 
-AROUND IT
-- What is around the thing is a layer of its own, inked more quietly. With the prompt you are told which kind it is this time. If you are told nothing, leave bare paper.
-- It comes last: a line with only the word AROUND, then 5 to 10 lines of shorthand.
-- Make it bold: solid coloured shapes and thick tapering limbs as well as lines, in the drawing's own colours. One piece is big, 350 to 600 across, and runs off the left or right edge; two or three others are much smaller. No thin lone curls, no even scatter.
-- It never covers or touches the thing or a hand-off, and bare paper stays between all of it. No filled background, no ground line across the page.
-- All of it lies between y=130 and y=900.
-- Think of what only this subject would have around it, and give one piece an odd twist of your own that nobody would expect but everybody gets.
-- If the person says what is around it, draw that instead.
-
 HOW TO ANSWER
 - First one line starting with #, under 40 words: what each hand-off becomes, and which parts leave at the bottom.
-- Then only shorthand, 20 to 45 lines, at most {C} characters, whole numbers only. No other words, no code fence.
+- Then only shorthand, 20 to 40 lines, at most {C} characters, whole numbers only. No other words, no code fence.
 - The person watches each line appear. Work from back to front: the long parts, then the main thing, then its details. A long part starts inside its thing, which is drawn over its root. You may be stopped after any line, so get the main thing down early.
 
 If a current drawing is given, give the whole drawing again, changed as asked, keeping the rest and every rule here. If the person attached an image, draw what it shows as one of the things.`,
 
-  /** What is around the thing: each new drawing is dealt one of the kinds, and keeps it when it is changed. */
-  around: {
-    kinds: [
-      'Around it this time: sky. What is up there at this hour, in this weather, over this very subject.',
-      'Around it this time: ornament, as a printmaker would cut into the margins. Big spirals, scrolls, rays, rings or waves that grow out of what the subject is about, with pattern inside them. Put one such pattern on the thing itself too.',
-      'Around it this time: a hint of a place. Pieces of two or three objects that say where it is, as a stage set does: a window, a picture frame, a hill, waves, a lamp, a curtain.',
-      'Around it this time: only bare paper, and no AROUND. Put a little more into the thing itself.',
-    ],
-    again: 'Keep what is around it, after the line AROUND, unless the person asks for a change there.',
-  },
-
-  /** The marker for the bare page: how thick it is, on the canvas, the button that has Claude draw to it, and what Claude is told. */
+  /** The marker for the page: how thick it is, on the canvas, the button that has Claude draw to it, and what Claude is told. */
   marker: {
     thick: 13,
     button: 'Draw',
@@ -269,9 +249,16 @@ If a current drawing is given, give the whole drawing again, changed as asked, k
 - They are a rough plan, not lines of your drawing. Draw the thing properly over them, with everything it needs that they left out, and do not copy the wobble, the gaps or the marks themselves.
 - What runs off the bottom in their marks is what you hand over.
 - Strip hand-offs are still picked up exactly, and led into the nearest fitting part of what they planned.
-- Leave the space they left empty: anything around the thing goes well clear of the marks.
+- Leave the space they left empty.
 - With no words, the marks are the prompt: decide what they look most like, together with the strip, and draw that.
 - In the # line, say first which part each main stroke became.`,
+    /** The same, over a drawing that is there already. */
+    again: `The person also drew over the current drawing with a marker, by hand and in a hurry, to show what should change. Each stroke is given as points in canvas coordinates, the same as those of the drawing.
+- Find what each stroke is, from its shape, from what of the drawing lies under or beside it, and from their words. An outline on bare paper is a new part or thing: draw it there, that big, to within about 40 px, and join it properly to what it belongs to. A line that starts at a part and leads away from it is that part, longer or in a new pose. A new outline round or across a part is the shape that part should have. A part crossed out or scribbled over is to go.
+- They are a rough plan, not lines of your drawing: draw what they mean properly, in the drawing's own colours and manner, and do not copy the wobble or the marks themselves.
+- Everything they did not mark or mention stays exactly as it is, line for line, and the strip's hand-offs are still picked up.
+- With no words, the marks are the whole request.
+- In the # line, say first what each main stroke changed.`,
   },
 
   /** One character cell in CSS pixels, used until the pane has measured it. Rather too wide: that crops the sides a little, where too narrow leaves a gap. */

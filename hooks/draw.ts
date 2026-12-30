@@ -32,9 +32,8 @@ export async function draw($: EngineInterface, job: Job): Promise<Drawn> {
     content.push(words('The hand-offs to pick up, left to right, where they cross the bottom of the strip:\n' + (await $.fs.read(`${job.dir}/edges.txt`))))
   if (job.sketch) content.push(words('The current drawing:\n' + unmarked(job.sketch)))
   for (const image of job.images) content.push(words('An image the person attached, to reinterpret:'), picture(image.mediaType, image.base64))
-  if (job.marks?.length) content.push(words(config.marker.guide), words('The strokes:\n' + inPoints(job.marks)))
+  if (job.marks?.length) content.push(words(job.sketch ? config.marker.again : config.marker.guide), words('The strokes:\n' + inPoints(job.marks)))
   content.push(words(`The person's prompt${job.isFirst ? '' : ', written while looking at the strip'}: ${job.prompt || (job.marks?.length ? '(none, only their marks)' : '(none, only the attached image)')}`))
-  content.push(words(job.sketch ? config.around.again : config.around.kinds[Math.floor(Math.random() * config.around.kinds.length)]))
 
   const asked = await $.clock.now()
   const stream = $.model.stream({

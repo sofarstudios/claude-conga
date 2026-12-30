@@ -1,4 +1,4 @@
-// A marker for the bare page of a turn: rough shapes for Claude to draw to. A part like this one hears the pointer but cannot draw a picture, so the stroke in hand is laid down
+// A marker for the page of a turn, bare or with a drawing on it: rough shapes for Claude to draw to. A part like this one hears the pointer but cannot draw a picture, so the stroke in hand is laid down
 // as small squares at once, and register.tsx draws it as a smooth line once it has it: `held` says how much of each stroke is drawn there, and the squares of that are gone in the same moment.
 import type { ClientModule } from 'claude-code'
 type Props = { columns: number; rows: number; /** Of the canvas: its size, how far the strip reaches into it, and how thick the marker is. */ width: number; height: number; strip: number; thick: number; colour: string; held: number[] }

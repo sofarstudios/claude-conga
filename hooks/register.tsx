@@ -117,7 +117,7 @@ type Turn = {
   /** The shorthand of the version on show, for Claude to change. */
   drawn?: string
   isDrawing?: boolean
-  /** What they drew on the bare page with the marker, for Claude to draw to. */
+  /** What they drew on the page with the marker, for Claude to draw to. */
   marks?: Marks
   /** What Claude has sketched so far, while it draws; `lines` is how many could be read. */
   sketch?: { text: string; lines: number }
@@ -503,7 +503,7 @@ async function drawNow($: EngineInterface, stopped: AbortSignal | undefined): Pr
   const drawn = await draw($, {
     dir: mine.dir, version, stripHeight: mine.stripHeight, sketch: mine.drawn, isFirst: mine.isFirst,
     look: () => mine.look ?? style,
-    prompt: batch.map(b => b.prompt).filter(Boolean).join('\nThen: '), marks: mine.drawn ? undefined : mine.marks, images, signal: stop.signal,
+    prompt: batch.map(b => b.prompt).filter(Boolean).join('\nThen: '), marks: mine.marks, images, signal: stop.signal,
     onText: text => {
       if (turn !== mine) return
       const lines = readSketch(text, false).length
@@ -1640,8 +1640,8 @@ export const register: Register = on => {
         {!mine.isAskingToCancel && sounding}
         {opening}
         {!mine.isAskingToCancel && !mine.shown && !mine.marks && inviting /* then Draw or Share takes its place */}
-        {!mine.isAskingToCancel && !mine.shown && !!mine.marks && !mine.isDrawing && !mine.isTimeUp && isOpen && <Button key="draw" label={config.marker.button} variant="primary" onPress={() => { void pressDraw($, mine) }} />}
-        {!mine.isAskingToCancel && mine.shown > 0 && <Button key="submit" label="Share" variant="primary" onPress={() => { void submit($, mine) }} />}
+        {!mine.isAskingToCancel && !!mine.marks && !mine.isDrawing && !mine.isTimeUp && isOpen && <Button key="draw" label={config.marker.button} variant="primary" onPress={() => { void pressDraw($, mine) }} />}
+        {!mine.isAskingToCancel && mine.shown > 0 && <Button key="submit" label="Share" variant={mine.marks && !mine.isDrawing ? undefined : 'primary'} onPress={() => { void submit($, mine) }} />}
         {mine.isAskingToCancel && <Button key="keep" label="Keep drawing" onPress={() => { mine.isAskingToCancel = false; $.ui.invalidate('ui.render') }} />}
         {mine.isAskingToCancel
           ? <Button key="discard" label="Throw away" onPress={() => giveUp($)} />
@@ -1700,9 +1700,9 @@ export const register: Register = on => {
       return next(e)
     }
     if (e.element === 'ball') { openDeck($); return next(e) }
-    if (e.element === 'marker') {
+    if (e.element === `marker-${turn?.tries}`) {
       const { n, points } = e.data as { n: number; points: unknown }, mine = turn, marks = mine?.marks ?? []
-      if (mine && !mine.shown && !mine.isDrawing && isStroke(points) && Number.isInteger(n) && n >= 0 && n <= marks.length && n < 200) {
+      if (mine && !mine.isDrawing && isStroke(points) && Number.isInteger(n) && n >= 0 && n <= marks.length && n < 200) {
         mine.marks = [...marks.slice(0, n), points, ...marks.slice(n + 1)]
         $.ui.invalidate('ui.render')
       }
@@ -1776,14 +1776,14 @@ export const register: Register = on => {
           </Box>
         )
       })()
-      // The marker, on the bare page only. Once Claude draws, the marks pale under its pencil, and the finished drawing takes their place.
-      const isBare = !mine.shown && !mine.isTimeUp, sheetWide = (frame.rows * cell.height * 16) / 9 / cell.width /* the canvas, without the spare columns at its sides */, spot = { position: 'absolute', top: 0, width: frame.columns, height: frame.rows } as const
-      const marked = isBare && !!mine.marks && (() => {
+      // The marker, on the bare page and over each drawing until it is shared. Once Claude draws, the marks pale under its pencil, and the finished drawing takes their place.
+      const isOpenPage = !mine.isTimeUp, sheetWide = (frame.rows * cell.height * 16) / 9 / cell.width /* the canvas, without the spare columns at its sides */, spot = { position: 'absolute', top: 0, width: frame.columns, height: frame.rows } as const
+      const marked = isOpenPage && !!mine.marks && (() => {
         const { Svg } = $.ui.resolve(e), height = Math.round(frame.rows * cell.height), width = Math.round((height * 16) / 9), opacity = mine.isDrawing ? Math.max(0.12, Math.round((0.6 - (sketch?.lines ?? 0) * 0.02) * 100) / 100) : 1
         return <Box key="marks" {...spot} left={0} justifyContent="center"><Svg source={marksPicture(mine.marks!, { width, height, thick: config.marker.thick, colour: look.marker, opacity })} alt="Your marks" width={width} height={height} /></Box>
       })()
-      const marking = isBare && !mine.isDrawing && !mine.isDev && <Box key="marking" {...spot} left={frame.left + (frame.columns - sheetWide) / 2} width={sheetWide}>
-        <Client key="marker" module="./marker.tsx" width="100%" height="100%" props={{ columns: sheetWide, rows: frame.rows, ...config.full, strip: mine.isFirst ? 0 : mine.stripHeight, thick: config.marker.thick, colour: look.marker, held: (mine.marks ?? []).map(p => p.length) }} />
+      const marking = isOpenPage && !mine.isDrawing && !mine.isDev && <Box key="marking" {...spot} left={frame.left + (frame.columns - sheetWide) / 2} width={sheetWide}>
+        <Client key={`marker-${mine.tries}` /* a new one for each round, as it counts its strokes */} module="./marker.tsx" width="100%" height="100%" props={{ columns: sheetWide, rows: frame.rows, ...config.full, strip: mine.isFirst ? 0 : mine.stripHeight, thick: config.marker.thick, colour: look.marker, held: (mine.marks ?? []).map(p => p.length) }} />
       </Box>
       return (
         <Box flexDirection="column" width="100%" height={Math.max(e.props.scroll.bodyRows, (above?.shown ?? 0) + frame.rows)} overflow="hidden" backgroundColor={blur && !look.isPaper ? config.startScreen.background : look.ground}>
