@@ -763,10 +763,14 @@ async function changeStyle($: EngineInterface, said: string) {
   return done.replace('{line}', lineName === EVERYONE ? 'The main line' : `Line ${numberOf(lineName)}`).replace('{name}', to.name)
 }
 
-/** Leaves this line for a new one, where nobody is ahead. If none can be made, they keep their place. */
+/** A new line, where nobody is ahead, in a session of its own: here they keep their place, and can start as many as they like. Where the app opens no session they leave this line for it. If none can be made, they keep their place too. */
 async function ownLine($: EngineInterface, pictureWidthPx: number) {
   const made = await call($, 'POST', '/rooms', undefined, '')
   if (!made.room) return tell($, made.error ?? 'No new line could be made.')
+  if (await lineSession($, made.room)) {
+    await followLine($, true)
+    return tell($, forLine(config.lineSession.news, made.room))
+  }
   leaveLine($)
   madeHere.add(made.room)
   await goTo($, made.room)
@@ -1047,6 +1051,8 @@ async function rename($: EngineInterface, to: string) {
 
 
 const forLine = (words: string, line: string) => words.replace('{number}', numberOf(line))
+/** Whether this app has a way to open sessions at all. */
+const opensSessions = ($: EngineInterface) => $.tool.list().then(tools => tools.some(tool => tool.name === 'mcp__ccd_session__start_session')).catch(() => false)
 /** Opens a session of its own for a line just made, under this one in the sidebar. False where the app has no such thing or will not have it; then the line opens here. */
 async function lineSession($: EngineInterface, line: string) {
   const { title: name, ask, background } = config.lineSession
@@ -1348,7 +1354,8 @@ export const register: Register = on => {
       const isNew = words === 'new'
       let to = !words ? lineName : words === 'main' ? EVERYONE : lineFrom(words)
       if (!to && !isNew) return { text: config.command.help }
-      if (to !== lineName && (turn || finished?.unsent)) return { text: `Finish or end your turn in ${lineName === EVERYONE ? 'the main line' : `line ${numberOf(lineName)}`} first.` }
+      const isBusy = turn || finished?.unsent ? { text: `Finish or end your turn in ${lineName === EVERYONE ? 'the main line' : `line ${numberOf(lineName)}`} first.` } : undefined
+      if (isBusy && to !== lineName && !(isNew && await opensSessions($))) return isBusy // no number is taken for nothing
       if (isNew) {
         const made = await call($, 'POST', '/rooms', undefined, '')
         if (!made.room) return { text: made.error ?? 'No new line could be made.' }
@@ -1357,6 +1364,7 @@ export const register: Register = on => {
           await followLine($, true)
           return { text: forLine(config.lineSession.made, to) }
         }
+        if (isBusy) return isBusy // with a session of its own there was nothing to leave
         madeHere.add(to)
         said = `New conga line created at /conga ${numberOf(to)}.`
       }
