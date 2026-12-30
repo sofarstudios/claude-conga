@@ -1041,7 +1041,15 @@ async function lineSession($: EngineInterface, line: string) {
 }
 /** The first message of such a session, answered by the game. */
 const ASKED = new RegExp(config.lineSession.ask.replace('.', '\\.').replace('{number}', '(\\d+)'))
-let greeting: string | undefined
+/** The app tells the session that started another one whenever that has done something, and has Claude say something to it. Where it is all about lines made with /conga new, the game answers. Gives the number of the last one. */
+function lineNoted(text: string) {
+  if (!text.includes('<side-sessions-event>')) return
+  const [front] = config.lineSession.title.split('{number}'), titles = [...text.matchAll(/The session "([^"]*)" you started/g)].map(found => found[1]!)
+  const numbers = titles.map(title => (title.startsWith(front!) ? /^\d+$/.exec(title.slice(front!.length))?.[0] : undefined))
+  return numbers.every(Boolean) ? numbers.at(-1) : undefined
+}
+/** What the game says to a message that is not about a drawing, by the message, and then by its chat turn. */
+const replies = new Map<string, string>()
 async function openLine($: EngineInterface, number: string) {
   const line = lineFrom(number)!
   madeHere.add(line)
@@ -1049,7 +1057,7 @@ async function openLine($: EngineInterface, number: string) {
   const trouble = await openGame($)
   if (trouble) await update($, isPlaying, () => true, { lasts: 'transcript' }) // nobody is looking yet: the bar has Open
   isNamed = true
-  greeting = forLine(trouble ? config.lineSession.closed : config.lineSession.here, line)
+  return forLine(trouble ? config.lineSession.closed : config.lineSession.here, line)
 }
 
 /** The bar's Pin: this session goes with the pinned ones in the app's sidebar. The button stays until that has worked. */
@@ -1354,7 +1362,13 @@ export const register: Register = on => {
     const asked = !turn && !e.command && ASKED.exec(e.text)
     if (asked && lineFrom(asked[1]!) && await server($)) {
       void note($, { lineAsked: { origin: e.origin, isMeta: e.isMeta, text: e.text.slice(0, 300) } })
-      await openLine($, asked[1]!)
+      replies.set(e.text, await openLine($, asked[1]!))
+      sent.push(e.text)
+      return next(e)
+    }
+    const noted = !e.turnId && lineNoted(e.text)
+    if (noted) {
+      replies.set(e.text, forLine(config.lineSession.ready, lineFrom(noted)!))
       sent.push(e.text)
       return next(e)
     }
@@ -1378,7 +1392,11 @@ export const register: Register = on => {
       const mine = sent.filter(text => e.text.includes(text))
       if (mine.length) {
         gameTurns.add(e.turnId)
-        for (const text of mine) sent.splice(sent.indexOf(text), 1)
+        for (const text of mine) {
+          sent.splice(sent.indexOf(text), 1)
+          if (replies.has(text)) replies.set(e.turnId, replies.get(text)!)
+          replies.delete(text)
+        }
       } else chatTurn = e.turnId
     }
     return next(e)
@@ -1400,9 +1418,9 @@ export const register: Register = on => {
 
   on('turn.step', async function* ($, e, next) {
     if (e.agentId !== undefined || !gameTurns.has(e.turnId)) return yield* next(e)
-    const hello = turn ? undefined : greeting
-    greeting = undefined
-    const answer = hello ?? await drawWaiting($, next.signal).catch((error: unknown) => 'Claude Conga failed: ' + String(error))
+    const reply = replies.get(e.turnId)
+    replies.delete(e.turnId)
+    const answer = reply ?? await drawWaiting($, next.signal).catch((error: unknown) => 'Claude Conga failed: ' + String(error))
     yield { kind: 'text', index: 0, text: answer }
     yield { kind: 'stop', stopReason: 'end_turn', usage: null }
     return { turnId: e.turnId, index: e.index, answer, toolUses: [], stopReason: 'end_turn', usage: null }

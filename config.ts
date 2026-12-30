@@ -29,6 +29,7 @@ export const config = {
     ask: 'Open Claude Conga line {number}, which is new.',
     background: 'The person made this line of the drawing game Claude Conga, a plugin, by typing its command. The plugin opens the line here by itself, so there is no work to do. If you read this, the plugin has not loaded: use no tools, and answer only with this sentence: Type /conga {number} to open the line.',
     made: 'Line {number} is open in a session of its own. You can find it in the sidebar.',
+    ready: 'Line {number} is ready.',
     here: 'This is line {number}, and it is yours. Press Invite to bring friends.',
     closed: 'This is line {number}, and it is yours. Type /conga to open it.',
   },
