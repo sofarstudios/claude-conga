@@ -5,9 +5,9 @@ export const config = {
   /** /conga: the hint after it, the words suggested as it is typed, and what it says to a word it does not know. */
   command: {
     /** In the app's list of commands. The desktop app shows neither the hint nor the suggestions, so the words are here too. */
-    about: 'Play Claude Conga. Add main for the main line, new for your own line, line to see which you are in, dj to make the music, or a line number like 5412',
-    hint: '[main, new, line, dj, style or line number]',
-    words: { main: 'Go to the main line', new: 'Start your own line', line: 'See which line you are in', dj: 'Make the music' },
+    about: 'Play Claude Conga. Add main for the main line, new for your own line, or a line number like 5412',
+    hint: '[main, new, style or line number]',
+    words: { main: 'Go to the main line', new: 'Start your own line' },
     help: 'Use /conga main for the main line, /conga new for a line of your own, /conga line to see which line you are in, /conga dj to make the music, or /conga 5412 for a line with a number. /conga uninstall -full removes the game and everything it kept.',
     /** All that /conga does anywhere but in the desktop app, and what the list of commands says there. */
     desktopOnly: { about: 'Claude Conga is played in the Claude desktop app', text: 'Claude Conga is a visual game. Open the Claude desktop app and type /conga there' },
