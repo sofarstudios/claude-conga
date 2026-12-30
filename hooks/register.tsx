@@ -326,6 +326,10 @@ let inked: { sketch: string; small?: string; full?: string } | undefined
 let sameFor = 0
 /** While the line moves up to make room for the page of whoever has begun. */
 let isRising = false
+/** The page that rises is in the cover only once that has its place at the start: until then it would lie over the drawing. */
+let isPageIn = false
+/** Whose name the page under way last said, so that it comes into view once for each and does not blink when only the time changes. */
+let noted: string | undefined
 
 /** Whether they watch the line and draw after whoever draws now, so that they may not see that drawing. */
 const isNextUp = () => !!finished && !!waiting && (!!waiting.offer || (!!waiting.isQueued && !waiting.ahead))
@@ -1809,6 +1813,8 @@ export const register: Register = on => {
       // Held until the view is there, so a redraw meanwhile does not show the top.
       if (!isLanding) {
         isLanding = true
+        isPageIn = !rise
+        if (rise) $.clock.after(config.coverMs, () => { isPageIn = true; $.ui.invalidate('ui.render') })
         if (slide) $.clock.after(config.coverMs, () => { isCovered = false; $.ui.invalidate('ui.render') })
         $.clock.after(moves ? config.slideWaitMs + config.slideMs + 600 : 100, () => land($)) // the slide says itself when it is over; this is should it not
       }
@@ -1827,9 +1833,15 @@ export const register: Register = on => {
     // Under the last piece: paper as far as the panel goes, and on it who is drawing, until there is a sketch to see.
     const endAt = state ? Math.min(drawn, (state.height / config.full.height) * frame.rows) : drawn // the last row may be part drawing, part bare
     const spare = tiles.length ? Math.max(total, bodyRows) - endAt : 0, noteTall = 110, sheet = await bare($, e, spare, cell, style), { Svg: Picture } = $.ui.resolve(e) as any, now = await $.clock.now()
-    const said = pageTop !== undefined && !under && (
+    const isSaid = pageTop !== undefined && !under && !moves // not while the page is on its way: it is said once that is there
+    if (!isSaid && !moves) noted = undefined
+    const said = isSaid && (
       <Box key="who-draws" position="absolute" top={Math.max(1, (total - endAt - noteTall / cell.height) / 2)} left={0} width="100%" justifyContent="center">
-        <Picture source={once('who-draws', `${live!.by} ${live!.endsAt} ${width} ${style.word}`, () => drawingNote(drawing(live!.by), live!.endsAt === undefined ? undefined : live!.endsAt - now, Math.round(width * 0.9), noteTall, style.note))} alt={drawing(live!.by)} width={Math.round(width * 0.9)} height={noteTall} />
+        <Picture source={once('who-draws', `${live!.by} ${live!.endsAt} ${width} ${style.word}`, () => {
+          const source = drawingNote(drawing(live!.by), live!.endsAt === undefined ? undefined : live!.endsAt - now, Math.round(width * 0.9), noteTall, style.note), isNew = noted !== nameOf(live!.by)
+          noted = nameOf(live!.by)
+          return isNew ? fading(source, 'in') : source
+        })} alt={drawing(live!.by)} width={Math.round(width * 0.9)} height={noteTall} />
       </Box>
     )
     return (
@@ -1859,7 +1871,7 @@ export const register: Register = on => {
                   </Box>
                 </Box>
               ))}
-              {spare > 0 && <Box key="slide-below" position="absolute" top={endAt - base} left={0} width="100%" height={spare} overflow="hidden" backgroundColor={style.ground}>{sheet}{said}</Box>}
+              {spare > 0 && isPageIn && <Box key="slide-below" position="absolute" top={endAt - base} left={0} width="100%" height={spare} overflow="hidden" backgroundColor={style.ground}>{sheet}</Box>}
               {above && await clears($, e, above, frame, cell)}
             </Box>
           </Box>
