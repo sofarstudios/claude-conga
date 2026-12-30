@@ -1,4 +1,4 @@
-// The looks a line can have. The line decides for every drawing in it, whatever it was made in; the main line is always in the one of the settings. A line is kept once for each look it has been seen in (see `folder`), inked anew from the same sketches.
+// The looks a line can have. The line decides for every drawing in it, whatever it was made in; until someone changes it, it has the one of the settings. A line is kept once for each look it has been seen in (see `folder`), inked anew from the same sketches.
 import { config } from '../config'
 
 export type Style = {

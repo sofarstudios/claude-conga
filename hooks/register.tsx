@@ -751,15 +751,14 @@ async function takeTurn($: EngineInterface, mine: NonNullable<typeof waiting>) {
 
 /** /conga style: the whole line is shown in another look, by everyone in it. A page under way keeps its own until it is shared. */
 async function changeStyle($: EngineInterface, said: string) {
-  const { how, main, done } = config.command.style, word = said.trim().replace(/\s+/g, '-')
-  if (lineName === EVERYONE) return main
+  const { how, done } = config.command.style, word = said.trim().replace(/\s+/g, '-')
   const to = Object.values(styles).find(look => look.word === word)
   if (!to) return how
   const trouble = await restyle($, to)
   if (trouble) return trouble
   void sync($)
   $.ui.invalidate('ui.render')
-  return done.replace('{number}', numberOf(lineName)).replace('{name}', to.name)
+  return done.replace('{line}', lineName === EVERYONE ? 'The main line' : `Line ${numberOf(lineName)}`).replace('{name}', to.name)
 }
 
 /** Leaves this line for a new one, where nobody is ahead. If none can be made, they keep their place. */
@@ -1138,7 +1137,7 @@ async function nextUp($: EngineInterface, pictureWidthPx: number) {
 /** Makes the bare page of a new line before it is asked for, a moment after the screen is there. */
 let warmed: Style | undefined
 function warmFirst($: EngineInterface) {
-  const look = lineName === EVERYONE ? styles[config.styles.others]! : style
+  const look = lineName === EVERYONE ? styles[config.styles.others]! : style // from the main line, Start Your Own Line
   if (warmed === look) return
   warmed = look
   $.clock.after(500, () => { void firstPage($, look).catch(() => {}) })
@@ -1278,7 +1277,7 @@ export const register: Register = on => {
     const { suggestions } = await next(e), before = e.text.slice(0, e.start), token = e.token.toLowerCase()
     const isName = !before && token.length > 2 && '/conga'.startsWith(token), isLook = /^\/conga\s+style\s+$/i.test(before)
     if (isGone || !(isName || isLook || /^\/conga\s+$/i.test(before)) || !(await server($)) || await isElsewhere($)) return { suggestions }
-    const looks = lineName === EVERYONE ? [] : Object.values(styles).map(look => [isLook ? look.word : `style ${look.word}`, config.command.style.row.replace('{name}', look.name)])
+    const looks = Object.values(styles).map(look => [isLook ? look.word : `style ${look.word}`, config.command.style.row.replace('{name}', look.name)])
     const rows = [...(isLook ? [] : Object.entries(config.command.words)), ...looks].filter(([word]) => isName || (word!.startsWith(token) && word !== token))
     return { suggestions: [...suggestions, ...rows.map(([word, description]) => ({ text: isName ? `/conga ${word}` : word!, description: description! }))] }
   })

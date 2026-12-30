@@ -153,8 +153,8 @@ export async function showLive($: EngineInterface, ticket: string, sketch: strin
 /** What someone else is drawing now: `isTaken` as soon as they have the turn, the sketch once Claude draws, `isDone` when Claude has stopped. */
 export type Live = { isTaken: boolean; by?: string; /** When their time is up, if the server says. */ endsAt?: number; sketch?: string; isDone?: boolean; stripHeight?: number }
 
-/** The look of the line they are in, by what the server says of it. The main line has its own, whatever anyone says. */
-export const lookHere = (said: unknown): Style => (lineName !== EVERYONE && lookOf(said)) || styleOf(lineName)
+/** The look of the line they are in, by what the server says of it. */
+export const lookHere = (said: unknown): Style => lookOf(said) ?? styleOf(lineName)
 
 /** Changes the look of a private line, for everyone in it. Gives back what went wrong, if anything did. */
 export async function restyle($: EngineInterface, to: Style): Promise<string | undefined> {

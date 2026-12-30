@@ -13,12 +13,11 @@ export const config = {
     desktopOnly: { about: 'Claude Conga is played in the Claude desktop app', text: 'Claude Conga is a visual game. Open the Claude desktop app and type /conga there' },
     /** Said in the chat when the bar's button turns the sound on or off. */
     sound: { on: 'Sound is on. To DJ, type `/conga dj`', off: 'Sound is off. To DJ, type `/conga dj`' },
-    /** The look of a line, which only a private one can change. */
+    /** The look of a line, the main one too: whoever changes it does so for everyone there. */
     style: {
       how: 'Type /conga style party or /conga style classic',
       row: 'Show this line in {name}',
-      main: 'The main line is always Classic. Start your own with /conga new to change its style.',
-      done: 'Line {number} is changing to {name}.',
+      done: '{line} is changing to {name}.',
       no: 'The style could not be changed.',
     },
   },
