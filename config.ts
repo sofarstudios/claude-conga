@@ -62,8 +62,6 @@ export const config = {
   startOwn: 'Start Your Own Line',
   /** The game bar's button in any line but everyone's, and the two rows it puts in the chat. The link opens the website, which passes the number on. */
   invite: 'Invite',
-  /** Next to it, in a private line: the way back to the line everyone is in. */
-  mainButton: 'Main Line',
   invited: { tell: 'Tell your friends to type `/conga {number}` in Claude Code.', link: "Don't have Claude Conga? Share [this link]({link})." },
   inviteCopied: 'Link copied',
   /** To Get In Line while Claude is in the middle of an answer in the same chat. */
@@ -118,11 +116,14 @@ export const config = {
   front: 'Conga Line {number}',
   /** What /conga line says. {line} is what they would type. */
   here: 'You are in {line}',
-  /** What the bar says over the whole line, after a drawing is shared: with nobody drawing, and with someone. */
-  nextBar: 'Press Get In Line to draw again',
-  nextWhile: '{name} is drawing. Press Get In Line to go next.',
+  /** What the bar says over the line to whoever draws after the one drawing now, whose page is in fog for them. */
+  noPeeking: "You're next. No peeking!",
+  /** How long the fog takes to roll over a drawing they had been watching. */
+  fogMs: 1800,
   /** Buttons over the line once a drawing is shared. Pin puts the session with the pinned ones in the sidebar, and is there until it is pressed. */
   pinButton: 'Pin',
+  /** What it then says in the chat. */
+  pinned: 'Pinned to your favorites. You can find it under Pinned in the sidebar.',
   pinFailed: 'This session could not be pinned',
   /** What /conga line says where there is no server. */
   alone: 'You are playing alone',

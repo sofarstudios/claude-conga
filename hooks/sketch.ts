@@ -42,6 +42,21 @@ export function readSketch(text: string, isWhole = true): Item[] {
   return rows.map(one).filter(it => it !== undefined).slice(0, 400)
 }
 
+/** A drawing in fog, for whoever has to carry it on unseen: over the bare ground, or, with `rollMs`, rolling in from the side over the drawing as they saw it until now. */
+export function fog(sketch: string, { ground, blur, strip, rollMs }: { ground: string; blur: number; strip: number; rollMs?: number }) {
+  const [, width, height] = /width="(\d+)" height="(\d+)"/.exec(sketch)!, inside = sketch.replace(/^<svg /, '<svg x="0" y="0" ').replace(/width="\d+" height="\d+"/, 'width="1920" height="1080"')
+  const puffs = (fill: string) => [20, 210, 400, 590, 780, 970, 1120].map((y, i) => `<circle cx="${1900 + (i % 2) * 190}" cy="${y}" r="${330 + (i % 3) * 60}" fill="url(#${fill})"/>`).join('')
+  const puff = (id: string, colour: string, least: number) => `<radialGradient id="${id}"><stop offset="${least}" stop-color="${colour}"/><stop offset="1" stop-color="${colour}" stop-opacity="0"/></radialGradient>`
+  const defs = `<filter id="fog" filterUnits="userSpaceOnUse" x="-300" y="-300" width="2520" height="1680"><feGaussianBlur stdDeviation="${blur}"/></filter>`, blurred = `<g filter="url(#fog)">${inside}</g>`
+  const start = `<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}" viewBox="0 0 1920 1080"><defs>${defs}`
+  if (!rollMs) return `${start}</defs>${blurred}</svg>`
+  return start + puff('hole', '#fff', 0.45) + puff('wisp', '#cfc8dd', 0)
+    + `<linearGradient id="under" gradientUnits="userSpaceOnUse" x1="0" y1="0" x2="0" y2="${strip}"><stop stop-color="${ground}" stop-opacity="0"/><stop offset="1" stop-color="${ground}"/></linearGradient>`
+    + `<mask id="roll" maskUnits="userSpaceOnUse" x="0" y="0" width="1920" height="1080"><g class="roll"><rect x="-900" y="-300" width="2850" height="1680" fill="#fff"/>${puffs('hole')}</g></mask></defs>`
+    + `<style>.roll{transform:translateX(600px);animation:roll ${rollMs}ms cubic-bezier(.4,0,.4,1)}@keyframes roll{from{transform:translateX(-2600px)}}</style>`
+    + `<g mask="url(#roll)"><rect width="1920" height="1080" fill="url(#under)"/>${blurred}</g><g class="roll" opacity=".55">${puffs('wisp')}</g></svg>`
+}
+
 /** The live sketch, in pencil: see-through where nothing is drawn, faint where it meets the strip, its newest line drawing itself. */
 export function pencil(items: Item[], { width, height, strip, paper, line: grey, fill }: { width: number; height: number; strip: number; paper: string; line: string; fill: number }) {
   const draw = (it: Item): string => {

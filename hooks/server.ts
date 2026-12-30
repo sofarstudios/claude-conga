@@ -138,8 +138,8 @@ export async function restyle($: EngineInterface, to: Style): Promise<string | u
 }
 
 let syncing: Promise<string | undefined> = Promise.resolve(undefined)
-/** Brings this computer's copy of the line up to date, inking each new piece here. Gives back what went wrong, if anything did. `onPiece` hears of each new piece once it can be shown. */
-export function sync($: EngineInterface, isWanted = () => true, onPiece = () => {}, onLive = (_: Live) => {}): Promise<string | undefined> {
+/** Brings this computer's copy of the line up to date, inking each new piece here. Gives back what went wrong, if anything did. `isWanted` is asked before each, and told whether someone else is drawing. `onPiece` hears of each new piece once it can be shown. */
+export function sync($: EngineInterface, isWanted: (isTaken: boolean) => boolean = () => true, onPiece = () => {}, onLive = (_: Live) => {}): Promise<string | undefined> {
   return (syncing = syncing.then(() => fetchNew($, isWanted, onPiece, onLive)).catch(error => String((error as Error)?.message ?? error)))
 }
 
@@ -159,7 +159,7 @@ export function joinReady($: EngineInterface, ready: Ready): Promise<boolean> {
 /** Who is the DJ and the number of their music, as the line last said and when: it saves asking for that by itself. */
 export let lineDj: { where: string; at: number; by?: string; rev: number } | undefined
 
-async function fetchNew($: EngineInterface, isWanted: () => boolean, onPiece: () => void, onLive: (live: Live) => void) {
+async function fetchNew($: EngineInterface, isWanted: (isTaken: boolean) => boolean, onPiece: () => void, onLive: (live: Live) => void) {
   const where = lineName, line = await call($, 'GET', '/lines/1', undefined, where)
   if (line.status === 404) return // nobody has drawn here yet
   if (line.status !== 200) return line.error ?? 'The line could not be read.'
@@ -181,7 +181,7 @@ async function fetchNew($: EngineInterface, isWanted: () => boolean, onPiece: ()
     const { status, pieces, error } = await call($, 'GET', `/lines/1/sketches?after=${held}`, undefined, where)
     if (status !== 200 || !pieces.length) return error ?? 'The line could not be read.'
     for (const piece of pieces) {
-      if (!isWanted()) return
+      if (!isWanted(!!line.taken && (!line.by || line.by !== playerName))) return
       const made = await add($, dir, piece.sketch, piece.stripHeight)
       if (!made.ok) return made.error
       held++

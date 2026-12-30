@@ -4,7 +4,7 @@ import type { AtLine, InLine, Pin, Playing } from '../types'
 import { config } from '../config'
 import { clubButton, clubCard, clubField, clubHead, clubPlace, clubTag, clubWords, NAME_FIT } from './club'
 import { handNote, hazeRows, hazeSvg, tileBox, tilesToLoad, type Cell, type Tile } from './layout'
-import { pencil, readSketch, type Item } from './sketch'
+import { fog, pencil, readSketch, type Item } from './sketch'
 import { isHeld, leaveBooth, setBooth, watchBooth } from './booth'
 import { deck, freshDeck } from './deck'
 import { isPlayingMusic, isSoundOn, playhead, pressSound, pulse, setDesk, startMusic, stopMusic, warmMusic } from './player'
@@ -32,14 +32,6 @@ async function goTo($: EngineInterface, to: string) {
   if (to !== lineName) leaveBooth($)
   await enter($, to)
   await update($, isIn, () => to).catch(() => {})
-}
-/** The way out of a private line, for whoever does not know /conga main, which does the same. */
-async function goMain($: EngineInterface) {
-  if (turn || isStarting || finished?.unsent || lineName === EVERYONE) return
-  leaveLine($)
-  await goTo($, EVERYONE)
-  const trouble = await openGame($)
-  if (trouble) tell($, trouble)
 }
 // The rulers: a blank of known pixels in a known count of cells, the rest measured.
 const RULER = { columns: 250, widthPx: 1200, rows: 200, heightPx: 2400 }
@@ -94,6 +86,17 @@ function pencilled($: EngineInterface, e: any, { items, ink, strip, top }: { ite
   return (
     <Box key="sketch" position="absolute" top={top} left={frame.left} width={frame.columns} height={frame.rows} justifyContent="center">
       <Svg source={pencil(items, { width, height, strip, paper: style.ground, ...style.pencil })} alt="The drawing so far" width={width} height={height} />
+    </Box>
+  )
+}
+
+/** The same page in fog, over what `pencilled` shows while it still rolls in, since `rollsFrom`. */
+function fogged($: EngineInterface, e: any, { items, strip, top }: { items: Item[]; strip: number; top: number }, rollsFrom: number | undefined, frame: { rows: number; columns: number; left: number }, cell: Cell) {
+  const { Box, Svg } = $.ui.resolve(e), height = Math.round(frame.rows * cell.height), width = Math.round((height * 16) / 9)
+  const key = `${rollsFrom ?? JSON.stringify(items)} ${width} ${height} ${style.word}` // while it rolls it stays as it is, or it would start again
+  return (
+    <Box key="fog" position="absolute" top={top} left={frame.left} width={frame.columns} height={frame.rows} justifyContent="center">
+      <Svg source={once('fog', key, () => fog(pencil(items, { width, height, strip, paper: style.ground, ...style.pencil }), { ground: style.ground, blur: config.haze, strip, rollMs: rollsFrom && config.fogMs }))} alt="A drawing in the fog" width={width} height={height} />
     </Box>
   )
 }
@@ -321,23 +324,30 @@ let sameFor = 0
 /** While the line moves up to make room for the page of whoever has begun. */
 let isRising = false
 
+/** Whether they watch the line and draw after whoever draws now, so that they may not see that drawing. */
+const isNextUp = () => !!finished && !!waiting && (!!waiting.offer || (!!waiting.isQueued && !waiting.ahead))
+/** Since when that page is in fog: it rolls in over a drawing they had been watching, and is there from the first line of any other. */
+let foggedAt: number | undefined
+
 /** Looks for new pieces while the line is on screen, and stops by itself when it is not. */
 async function watch($: EngineInterface, surface: string) {
   if (isWatching) return
   isWatching = true
   if (!(await server($))) return // played alone, nobody else adds to it: never asked again
-  const isOn = () => isLineShown && !turn && !waiting && !isStarting && (surface !== 'desktop' || isUp)
+  const isOn = () => isLineShown && !turn && (!waiting || (!!finished && !waiting.offer)) && !isStarting && (surface !== 'desktop' || isUp)
   let quiet = 0, worn = style
   const look = async () => {
     if (isLineShown && isStarting) return void $.clock.after(config.drawingMs, () => void look()) // they pressed Get In Line: what is on show stays as it is until there is something else to show
     if (!isOn()) { // the next time the line is drawn, this starts again
       isWatching = false
+      if (waiting?.offer && finished) return // the page they carry on stays, in its fog, until they do
       if (live) $.ui.invalidate('ui.render') // the bar may still say that someone is drawing
       live = undefined
       return
     }
     quiet++
-    await sync($, isOn, () => {
+    // Whoever is next does not get to see the drawing they carry on: once it is shared, its page stays in the fog.
+    await sync($, isTaken => isOn() && (isTaken || !isNextUp()), () => {
       quiet = 0
       live = undefined // it is this piece now
       stranger = ''
@@ -489,6 +499,8 @@ const aheadWords = (ahead?: number) => aheadLines(ahead).join(' ').replace(/\.$/
 /** What someone who gave no name is called while they draw: nobody is just someone. */
 let stranger = ''
 const nameOf = (by?: string) => by || (stranger ||= dealName())
+/** For a clock that is someone else's: it never hurries whoever looks on. */
+const calm = { orangeMs: -1, redMs: -1, alertMs: -1, words: '', alert: '' }
 /** When their time is up: each answer from the server says so a little differently, and a clock on show is left alone for that. */
 const steady = (was: number | undefined, is: number | undefined) => (was !== undefined && is !== undefined && Math.abs(was - is) < 2000 ? was : is)
 /** The line they are in, as they would type it. */
@@ -610,7 +622,7 @@ async function getInLine($: EngineInterface, pictureWidthPx: number, isOwn = fal
   if (trouble) { if (waiting === mine) waiting = undefined; if (!isRefused) snag = trouble[0]!.toUpperCase() + trouble.slice(1); return tell($, trouble) }
   // They pressed the button a moment ago, so they are here: no need to press again.
   if (mine.offer) return takeTurn($, mine)
-  void sync($, () => waiting === mine && !mine.offer) // so that the line is ready to show after their turn
+  if (!finished) void sync($, () => waiting === mine && !mine.offer) // over the line it is watched already. This is so that the line is ready to show after their turn
 }
 
 /** A refused name is said so in the field for a moment, and then it asks for another. */
@@ -655,12 +667,6 @@ async function askTurn($: EngineInterface, mine: NonNullable<typeof waiting>): P
     mine.ahead = said.ahead
     if (mine.by !== (said.by || undefined)) { mine.by = said.by || undefined; mine.until = undefined }
     mine.until = typeof said.msLeft === 'number' ? steady(mine.until, (await $.clock.now()) + said.msLeft) : undefined
-    if (finished) { // asked for from the finished drawing: now there is something to wait for, so the start screen shows it
-      finished = undefined
-      isRoomNew = true
-      void update($, isAtLine, () => false)
-      $.clock.after(100, () => { void $.ui.scroll({ to: 'start', in: PANE }).catch(() => {}) })
-    }
     $.clock.after(config.askMs, () => void askAgain($, mine))
   }
   $.ui.invalidate('ui.render')
@@ -1018,7 +1024,11 @@ async function nameSession($: EngineInterface) {
 async function pinSession($: EngineInterface) {
   const said: any = await $.tool.call({ tool: 'mcp__ccd_sidebar__set_pinned', session_id: 'self', pinned: true } as any).catch((error: unknown) => ({ deny: String(error) }))
   const isDone = said.deny === undefined && !said.isError
-  if (isDone) await update($, pin, () => 'done' as Pin, { lasts: 'transcript' })
+  if (isDone) {
+    await update($, pin, () => 'done' as Pin, { lasts: 'transcript' })
+    const placed = await $.ui.place({ id: `pinned-${await $.clock.now()}` }).catch(() => undefined)
+    if (!placed?.isPlaced) $.ui.log(signed(config.pinned))
+  }
   else tell($, config.pinFailed)
   await note($, { pinned: { isDone, said: JSON.stringify(said).slice(0, 400) } })
   $.ui.invalidate('ui.render')
@@ -1186,6 +1196,7 @@ function open($: EngineInterface, mine: Turn, ms: number) {
   turn = mine
   leaveNight() // their page is not to be found under the sound tool
   isRoomNew = false
+  live = foggedAt = undefined
   mine.isAfterLine = !!finished
   finished = undefined
   void update($, isAtLine, () => false)
@@ -1367,6 +1378,10 @@ export const register: Register = on => {
       const { Markdown } = $.ui.resolve(e)
       return <Markdown text={signed(config.command.sound[sound])} />
     }
+    if (e.props.plugin === $.plugin.name && e.props.id.startsWith('pinned-')) {
+      const { Markdown } = $.ui.resolve(e)
+      return <Markdown text={signed(config.pinned)} />
+    }
     const [, to, row] = /^invite-(CONGA-\d+)-(tell|link)-/.exec(e.props.id) ?? []
     if (!to || e.props.plugin !== $.plugin.name) return next(e)
     const { Markdown } = $.ui.resolve(e)
@@ -1401,10 +1416,11 @@ export const register: Register = on => {
     // A turn that comes at once is taken for them, so while it starts there is nothing to press but Open.
     if (!mine && inLine && !isStarting) return (
       <Box {...row}>
-        <Client key="bar" module="./bar.tsx" flexGrow={1} height={1} props={{ ball: config.gameBar.ball, front, endsAt: inLine.offer?.startBy ?? null, pausedMs: null, call: config.startCall, isDrawing: false, label: inLine.offer ? yourTurn() : news || (inLine.isElsewhere ? config.elsewhere : `${drawing(inLine.by)}. ${aheadWords(inLine.ahead)}`) }} />
+        <Client key="bar" module="./bar.tsx" flexGrow={1} height={1} props={{ ball: config.gameBar.ball, front, endsAt: inLine.offer?.startBy ?? (finished && inLine.until) ?? null, pausedMs: null, call: inLine.offer ? config.startCall : calm, isDrawing: false, label: inLine.offer ? yourTurn() : news || (inLine.isElsewhere ? config.elsewhere : isNextUp() ? config.noPeeking : `${drawing(inLine.by)}. ${aheadWords(inLine.ahead)}`) }} />
         {sounding}
         {opening}
-        {inviting}
+        {!inLine.offer && inviting}
+        {inLine.offer && finished && isOpen && <Button key="ready" label={config.startReady} variant="primary" onPress={() => { closeDeck($); void startOnce($, paneWidthPx) }} />}
         <Button key="leave" label={inLine.offer ? config.gameBar.pass : config.gameBar.leave} onPress={() => leaveLine($)} />
       </Box>
     )
@@ -1422,16 +1438,14 @@ export const register: Register = on => {
     const isUpdating = isStarting && pressedWords === config.startUpdate, isNewer = outdated && (!isOpen || finished), isSomeone = !isStarting && !news && !isNewer && !updatedTo && !!live?.isTaken
     const isOnStart = !mine && isOpen && !finished && !outdated && !missing, isAsked = isOnStart && (hasPlayed || e.surface !== 'desktop') && !(await readName($)) // the name field is there
     const isNext = isOpen && !!finished // the line is on show, and Get In Line is in the bar
-    const isPrivate = !!here && here !== EVERYONE
     const isInvited = isOnStart && !isAsked && !isStarting && e.surface === 'desktop' // only Play is
     if (!mine) return (
       <Box {...row}>
-        <Client key="bar" module="./bar.tsx" flexGrow={1} height={1} props={{ ball: config.gameBar.ball, front, endsAt: null, pausedMs: null, call: config.startCall, isDrawing: isStarting || (isSomeone && !isAsked && !isInvited && !isNext), label: isUpdating ? config.startUpdating : isStarting ? config.gameBar.starting : news ? news : isNewer ? config.needsUpdate : isNext ? (here && live?.isTaken ? config.nextWhile.replace('{name}', nameOf(live.by)) : config.nextBar) : updatedTo ? config.gameBar.updated.replace('{version}', updatedTo) : isAsked ? config.nameSeen : isInvited ? config.playBar : isSomeone ? drawing(live?.by) : front ? '' : config.gameBar.idle }} />
+        <Client key="bar" module="./bar.tsx" flexGrow={1} height={1} props={{ ball: config.gameBar.ball, front, endsAt: (isNext && isSomeone && live?.endsAt) || null, pausedMs: null, call: calm, isDrawing: isStarting || (isSomeone && !isAsked && !isInvited && !isNext), label: isUpdating ? config.startUpdating : isStarting ? config.gameBar.starting : news ? news : isNewer ? config.needsUpdate : isNext ? (here && live?.isTaken ? drawing(live.by) : front ? '' : config.gameBar.idle) : updatedTo ? config.gameBar.updated.replace('{version}', updatedTo) : isAsked ? config.nameSeen : isInvited ? config.playBar : isSomeone ? drawing(live?.by) : front ? '' : config.gameBar.idle }} />
         {sounding}
         {pinning}
         {isDeckOpen && isOnStart && !isStarting && e.surface === 'desktop' && <Button key="play" label={config.playButton} variant="primary" onPress={() => playOn($)} />}
         {!isStarting && inviting}
-        {!isStarting && isPrivate && <Button key="main" label={config.mainButton} onPress={() => { void goMain($) }} />}
         {!isStarting && isNewer ? <Button key="open" label={config.startUpdate} variant="primary" onPress={() => { void pressUpdate($, e.surface) }} />
           : !isStarting && isOpen && finished ? <Button key="next" label={config.startButton} variant="primary" onPress={() => { closeDeck($); void pressNext($) }} />
           : opening}
@@ -1450,7 +1464,7 @@ export const register: Register = on => {
         {isMaker && !mine.ticket && !mine.isAskingToCancel && <Button key="dev" label={mine.isDev ? 'Back to game' : 'Dev'} onPress={() => toggleDev($, mine)} />}
         {!mine.isAskingToCancel && sounding}
         {opening}
-        {!mine.isAskingToCancel && inviting}
+        {!mine.isAskingToCancel && !mine.shown && inviting /* then Share takes its place */}
         {!mine.isAskingToCancel && mine.shown > 0 && <Button key="submit" label="Share" variant="primary" onPress={() => { void submit($, mine) }} />}
         {mine.isAskingToCancel && <Button key="keep" label="Keep drawing" onPress={() => { mine.isAskingToCancel = false; $.ui.invalidate('ui.render') }} />}
         {mine.isAskingToCancel
@@ -1763,6 +1777,13 @@ export const register: Register = on => {
     // Someone else's drawing under way: a page in pencil whose top lies over the strip it carries on from.
     const under = e.surface === 'desktop' && state && live?.sketch && live.stripHeight
       ? { items: readSketch(live.sketch), ink: inked?.sketch === live.sketch ? inked[size] : undefined, strip: live.stripHeight, top: Math.round(((state.height - live.stripHeight) / config.full.height) * frame.rows * 10) / 10 } : undefined
+    // For whoever draws next it is in fog. The line may be a moment behind the queue: only the page of whoever they wait for is.
+    if (!isNextUp() || !live) foggedAt = undefined
+    else if (foggedAt === undefined && (live.by || undefined) === waiting!.by) {
+      foggedAt = under && !isStill ? await $.clock.now() : -Infinity
+      if (foggedAt > 0) $.clock.after(config.fogMs, () => $.ui.invalidate('ui.render'))
+    }
+    const isRolling = foggedAt !== undefined && (await $.clock.now()) < foggedAt + config.fogMs
     // From the moment someone has the turn there is a page for them, blank until Claude begins.
     const pageTop = under?.top ?? (live?.isTaken && state && e.surface === 'desktop' ? ((state.height - stripFor(pictureWidthPx)) / config.full.height) * frame.rows : undefined)
     const total = pageTop === undefined ? drawn : Math.max(drawn, Math.ceil(pageTop + frame.rows))
@@ -1820,7 +1841,8 @@ export const register: Register = on => {
         ))}
         {total > drawn && <Box key="room-below" width="100%" height={total - drawn} flexShrink={0} />}
         {spare > 0 && <Box key="below" position="absolute" top={endAt} left={0} width="100%" height={spare} overflow="hidden">{sheet}{said}</Box>}
-        {under && pencilled($, e, under, frame, cell)}
+        {under && (foggedAt === undefined || isRolling) && pencilled($, e, under, frame, cell)}
+        {under && foggedAt !== undefined && fogged($, e, under, isRolling ? foggedAt : undefined, frame, cell)}
         {!!moves && (
           <Box key="cover" position="absolute" top={slide ? 0 : offset} left={0} width="100%" height={bodyRows} overflow="hidden" flexDirection="column" backgroundColor={slide ? style.ground : undefined /* its pictures take a moment to unpack: until then the line shows through, or the page would flash */}>
             <Client key="slide" module="./slide.tsx" props={{ from: slide ? above?.shown ?? 0 : rise, rows: slide, ms: config.slideMs, waitMs: config.slideWaitMs }} />

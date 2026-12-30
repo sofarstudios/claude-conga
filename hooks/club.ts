@@ -125,11 +125,11 @@ export function clubTag(text: string, buttonHeight: number) {
   return { source, width, height }
 }
 
-/** Where a player is in line, said big in the title's own letters, and under it who is drawing. A dark edge keeps them clear of the lights. */
+/** Where a player is in line, said in the title's own letters, and under it who is drawing. A dark edge keeps them clear of the lights. */
 export function clubPlace(lines: string[], small: string, width: number, height: number) {
   const words = [...lines, ...(small ? [small] : [])].map(text => ({ text, made: lettered(text, true) }))
   const each = ({ text, made }: (typeof words)[number]) => (made ? made.width / made.high : text.length * 0.95), big = words.slice(0, lines.length)
-  const high = Math.min(height * 0.2, (width * 0.86) / Math.max(...big.map(each))), low = small ? Math.min(high * 0.42, height * 0.075, (width * 0.86) / each(words.at(-1)!)) : 0
+  const high = Math.min(height * 0.105, (width * 0.86) / Math.max(...big.map(each))), low = small ? Math.min(high * 0.58, height * 0.062, (width * 0.86) / each(words.at(-1)!)) : 0
   let y = (height - (high * (1 + 1.62 * (lines.length - 1)) + (small ? high * 0.95 + low : 0))) / 2
   if (!small) y -= high * 0.81 * (lines.length - 1) // the last line stands where a single one would, and the others above it
   return `<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}" viewBox="0 0 ${width} ${height}">` + words.map((word, i) => {
