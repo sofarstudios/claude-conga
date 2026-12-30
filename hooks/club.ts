@@ -99,6 +99,11 @@ export function clubButton(text: string, width: number, height: number, state: '
   return drawnBox(text, width, height, { pen, fill: state === 'off' ? '#878787' : orange, edge: '#fff', ink: '#fff', isLoading: state === 'loading', opacity: state === 'off' ? 0.4 : 1 })
 }
 
+/** What lies over a button the game draws while the pointer is on it: light in the button's own shape. */
+export const clubLight = (width: number, height: number) => `<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}" viewBox="0 0 ${width} ${height}"><path d="${ruled(width, height, 0, 1)}" fill="#fff" fill-opacity=".2"/></svg>`
+/** The same for what is round: a soft glow. */
+export const roundLight = (width: number, height: number) => `<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}" viewBox="0 0 ${width} ${height}"><radialGradient id="g"><stop offset="0" stop-color="#fff" stop-opacity=".34"/><stop offset=".6" stop-color="#fff" stop-opacity=".16"/><stop offset="1" stop-color="#fff" stop-opacity="0"/></radialGradient><ellipse cx="${n(width / 2)}" cy="${n(height / 2)}" rx="${n(width / 2)}" ry="${n(height / 2)}" fill="url(#g)"/></svg>`
+
 /** A box ruled by hand, like the website's: drawn three times over and shown in turn, so the hand seems alive. */
 function drawnBox(text: string, width: number, height: number, { pen, fill, edge, ink, isLoading, opacity = 1 }: Look) {
   const made = lettered(text), wide = made ? made.width / made.high : text.length * 0.95 // how wide the words are for each unit of height

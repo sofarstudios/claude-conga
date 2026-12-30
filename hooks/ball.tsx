@@ -1,4 +1,4 @@
-// The disco ball opens the sound tool, and nothing gives that away: as a Button the app would light it up under the pointer.
+// The disco ball opens the sound tool. Under the pointer it glows a little, see register.tsx; as a Button the app would put a box round it.
 import type { ClientModule } from 'claude-code'
 /** How big the ball is, in cells. */
 type Props = { columns: number; rows: number }

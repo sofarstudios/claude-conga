@@ -1,7 +1,8 @@
 // Plays the music of hooks/groove.ts. picture/sound.html makes each round into a sound file, in a hidden Chrome, and here the files follow one another on the beat.
 import type { EngineInterface } from 'claude-code'
 import { config } from '../config'
-import { forgetGroove, guest, keepGroove, nextRound, readGroove, roundAt, S, sceneOf, type Scene } from './groove'
+import { forgetGroove, guest, nextRound, roundAt, S, sceneOf, type Scene } from './groove'
+import { dataDir } from './files'
 import { ask, findChrome, whenIdle } from './picture'
 
 const BEAT = 60_000 / config.music.mix.bpm, BAR = BEAT * 4
@@ -13,7 +14,6 @@ type Made = { loop: string; tails: string[] }
 export let isSoundOn = config.music.isOn
 let isRead = false
 export async function readSound($: EngineInterface) {
-  await readGroove($)
   if (isRead) return
   isRead = true
   const kept = await $.store.get('sound').catch(() => undefined) as { isOn?: boolean } | undefined
@@ -26,13 +26,41 @@ async function form($: EngineInterface) {
   const isMac = /^\/(Applications|Users)\//.test(await findChrome($))
   return isMac ? { rate: 44_100, tail: 4_410 } : { rate: 30_000, tail: 3_000 }
 }
+/** What a sound depends on, short: all that is in it, and the page that makes it. */
+export function idOf(page: string, rate: number, key: string) {
+  let sum = 2166136261
+  for (const text of [page, String(rate), JSON.stringify(config.music.mix), key]) for (let i = 0; i < text.length; i++) sum = Math.imul(sum ^ text.charCodeAt(i), 16777619) >>> 0
+  return `${sum.toString(36)}-${page.length}`
+}
+/** The first bank is what everyone hears first, so it is not made while they wait. As it comes with the game it is in starter/ (for a Mac; make it anew when the first round or picture/sound.html changes, or it is passed over); elsewhere it is made once and kept beside the drawings. The file is the four bars, then the sixteen tails, as they are. */
+async function firstBank($: EngineInterface, scene: Scene, key: string): Promise<Made> {
+  const { rate, tail } = await form($), id = idOf(await $.fs.read(`${$.plugin.root}/picture/sound.html`).catch(() => ''), rate, key), own = `${await dataDir($)}/ahead`
+  const long = rate * LOOP / 1000 * 4 / 3 * 4, short = tail * 4 / 3 * 4 // in text
+  for (const dir of [`${$.plugin.root}/starter`, own]) {
+    if (await $.fs.read(`${dir}/first-bank.txt`).catch(() => '') !== id) continue
+    const all = await $.fs.read(`${dir}/first-bank.pcm`, { as: 'bytes' }).then(file => file.base64).catch(() => '')
+    if (all.length === long + 16 * short) return { loop: all.slice(0, long), tails: Array.from({ length: 16 }, (_, i) => all.slice(long + i * short, long + (i + 1) * short)) }
+  }
+  const its = await ofChrome($, scene)
+  void (async () => {
+    await $.fs.write(`${own}/first-bank.txt`, '')
+    await $.fs.write(`${own}/first-bank.pcm`, { base64: its.loop + its.tails.join('') })
+    await $.fs.write(`${own}/first-bank.txt`, id)
+  })().catch(() => {})
+  return its
+}
+async function ofChrome($: EngineInterface, scene: Scene): Promise<Made> {
+  const { rate, tail } = await form($)
+  return (await ask($, 'sound.html', { job: 'loops', mix: config.music.mix, rate, tail, scenes: [scene] }))[0] as unknown as Made
+}
+const FIRST = JSON.stringify(sceneOf(0)) // before anyone changes anything
 const made = new Map<string, Promise<Made>>()
 /** The same once they are there. */
 const ready = new Map<string, Made>()
 function make($: EngineInterface, scene: Scene): Promise<Made> {
   const key = JSON.stringify(scene), had = made.get(key)
   made.delete(key)
-  const mine = had ?? form($).then(({ rate, tail }) => ask($, 'sound.html', { job: 'loops', mix: config.music.mix, rate, tail, scenes: [scene] })).then(files => files[0] as Made)
+  const mine = had ?? (key === FIRST ? firstBank($, scene, key) : ofChrome($, scene))
   made.set(key, mine)
   if (!had) mine.then(it => { if (made.get(key) === mine) ready.set(key, it) }, () => made.delete(key))
   if (made.size > 9) { const old = made.keys().next().value!; made.delete(old); ready.delete(old) }
@@ -232,10 +260,9 @@ export async function pressSound($: EngineInterface, isOn = !isSoundOn) {
   if (isOn) return startMusic($)
   stopMusic(await $.clock.now())
 }
-/** After a change to the groove: keeps it, and plays it, from the next bar on or the next beat; another round when this one has gone round. */
+/** After a change to the groove: plays it, from the next bar on or the next beat; another round when this one has gone round. */
 export function changed($: EngineInterface, isQuick = false) {
   touch()
-  keepGroove($)
   if (isWanted) go($, isQuick ? BEAT : BAR)
 }
 /** What is to be heard has changed by someone else's hand: nothing of the player's own has. */

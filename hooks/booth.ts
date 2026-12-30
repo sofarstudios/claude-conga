@@ -24,7 +24,7 @@ export const isOthers = () => !!dj && !isMine
 export const isHeld = () => isMine || !!guest
 export const othersWords = () => config.dj.others.replace('{name}', dj ?? '')
 
-/** After a change on the desk: it is kept and played here, and sent to the others. */
+/** After a change on the desk: it is played here, and sent to the others. */
 export function mixed($: EngineInterface, isQuick = false) {
   arrive($) // first, or the change would be forgotten with the line before
   changed($, isQuick)

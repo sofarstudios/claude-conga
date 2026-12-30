@@ -2,7 +2,7 @@ import { atom, read, update } from 'claude-code'
 import type { EngineInterface, Register } from 'claude-code'
 import type { AtLine, InLine, Pin, Playing, Title } from '../types'
 import { config } from '../config'
-import { clubButton, clubCard, clubField, clubHead, clubPlace, clubTag, clubWords, NAME_FIT } from './club'
+import { clubButton, clubCard, clubField, clubHead, clubLight, clubPlace, clubTag, clubWords, NAME_FIT, roundLight } from './club'
 import { handNote, hazeRows, hazeSvg, tileBox, tilesToLoad, type Cell, type Tile } from './layout'
 import { fog, pencil, readSketch, type Item } from './sketch'
 import { isHeld, leaveBooth, movedOn, setBooth, watchBooth } from './booth'
@@ -221,9 +221,9 @@ setDesk(() => isDeckOpen || isHeld(), movedOn) // while they are at it a round t
 let offered: unknown
 /** The room's sound button as last drawn, or its waves would start again whenever something else changes. */
 let speaker: { key: string; source: string } | undefined
-async function soundPicture($: EngineInterface, looks: string, draw: (at?: number) => string) {
-  const { isMoving, at, beat } = playhead(await $.clock.now()), key = `${looks} ${isMoving} ${beat}`
-  return (speaker?.key === key ? speaker : (speaker = { key, source: draw(isMoving ? at : undefined) })).source
+async function soundPicture($: EngineInterface, looks: string, draw: (isOn: boolean, at?: number) => string) {
+  const { isMoving, at, beat } = playhead(await $.clock.now()), isOn = isPlayingMusic(), key = `${looks} ${isOn} ${isMoving} ${beat}`
+  return (speaker?.key === key ? speaker : (speaker = { key, source: draw(isOn, isMoving ? at : undefined) })).source
 }
 /** The sound button, on the start screen and in the bar: on or off, and in the chat how to do more with it. */
 async function switchSound($: EngineInterface) {
@@ -233,6 +233,21 @@ async function switchSound($: EngineInterface) {
   void $.ui.place({ id: `sound-${now}-${await $.clock.now()}` }).catch(() => undefined).then(placed => { if (!placed?.isPlaced) $.ui.log(signed(config.command.sound[now].replace(/`/g, ''))) })
   await pressSound($, isOn)
   $.ui.invalidate('ui.render')
+}
+/** What the buttons that the game draws do, as last shown. */
+const presses: Record<string, (() => void) | undefined> = {}
+/** A button of the game's own: a picture that lights up under the pointer, and over it what hears the press. The app's Button puts a see-through box round it. Without `onPress` it is only the picture; not `isLit`, it is grey or loading, and stays as it is under the pointer. The pointer itself stays an arrow, for the app lets nothing change it. */
+function ownButton($: EngineInterface, e: any, cell: Cell, key: string, label: string, picture: unknown, width: number, height: number, onPress?: () => void, isLit = true) {
+  const { Box, Svg, Client } = $.ui.resolve(e), columns = width / cell.width, rows = height / cell.height
+  if (!onPress) return <Box width={columns} height={rows} flexShrink={0}>{picture}</Box>
+  presses[key] = onPress
+  return (
+    <Box key={`${key}-press`} width={columns} height={rows} flexShrink={0}>
+      {picture}
+      {isLit && <Box position="absolute" top={0} left={0} display="none" hover={{ display: 'flex' }}><Svg source={(key === 'sound' ? roundLight : clubLight)(width, height)} alt=" " width={width} height={height} /></Box>}
+      <Box position="absolute" top={0} left={0} width="100%" height="100%"><Client key={key} module="./press.tsx" width="100%" height="100%" props={{ columns, rows, label }} /></Box>
+    </Box>
+  )
 }
 function openDeck($: EngineInterface) {
   if (!isDeckOpen) touch()
@@ -307,16 +322,15 @@ async function clears($: EngineInterface, e: any, { webp, whole, shown }: Haze, 
 const EDGE = 14
 /** The disco room's own buttons: sound on and off in the lower corner, and the ball itself, a secret way to the sound tool, see deck.tsx. Over a drawing there is nothing. */
 async function corner($: EngineInterface, e: any, cell: Cell, width: number, height: number, ball: { x: number; y: number; size: number }) {
-  const { Box, Svg, Button, Client } = $.ui.resolve(e), edge = EDGE, l = toolLayout(width, height), { w: wide, h: tall } = l.play
+  const { Box, Svg, Client } = $.ui.resolve(e), edge = EDGE, l = toolLayout(width, height), { w: wide, h: tall } = l.play
   const lamp = Math.round(ball.size)
   return [
-    <Box key="ball-box" position="absolute" top={ball.y / cell.height} left={ball.x / cell.width}>
+    <Box key="ball-box" position="absolute" top={ball.y / cell.height} left={ball.x / cell.width} width={lamp / cell.width} height={lamp / cell.height}>
+      <Box position="absolute" top={0} left={0} display="none" hover={{ display: 'flex' }}><Svg source={roundLight(lamp, lamp)} alt=" " width={lamp} height={lamp} /></Box>
       <Client key="ball" module="./ball.tsx" width={lamp / cell.width} height={lamp / cell.height} props={{ columns: lamp / cell.width, rows: lamp / cell.height }} />
     </Box>,
     <Box key="sound-box" position="absolute" top={Math.max(3, e.props.scroll.bodyRows) - (tall + edge) / cell.height} left={e.props.bodyColumns - (edge + wide) / cell.width}>
-      <Button key="sound" label={isPlayingMusic() ? 'Sound Off' : 'Sound On'} plain onPress={() => { void switchSound($) }}>
-        <Svg source={await soundPicture($, `${width} ${height}`, at => soundKey(l, at))} alt="Sound" width={wide} height={tall} />
-      </Button>
+      {ownButton($, e, cell, 'sound', isPlayingMusic() ? 'Sound Off' : 'Sound On', <Svg source={await soundPicture($, `${width} ${height}`, (isOn, at) => soundKey(l, isOn, at))} alt="Sound" width={wide} height={tall} />, wide, tall, () => { void switchSound($) })}
     </Box>,
   ]
 }
@@ -932,6 +946,7 @@ async function openGame($: EngineInterface) {
   await update($, isAtLine, () => false)
   startWidth = undefined
   isParty = true // they asked for the game, so the music may start
+  warmMusic($) // while the panel opens
   if (!turn && !waiting) await Promise.all([checkComputer($), checkVersion($)]).catch(() => {})
   const opened = await show($)
   if (opened.isPlaced) beat($) // on screen from now, not from its first pulse, or the bar would show Start for a moment
@@ -1604,6 +1619,7 @@ export const register: Register = on => {
       return next(e)
     }
     if (e.element === 'ball') { openDeck($); return next(e) }
+    if (presses[e.element]) { presses[e.element]!(); return next(e) }
     if (e.element === 'slide') { void land($); return next(e) }
     if (e.element === 'name') {
       const { name, isSent, isPicked } = e.data as { name: string; isSent?: boolean; isPicked?: boolean }
@@ -1785,7 +1801,7 @@ export const register: Register = on => {
                 )}
               </Box>
             ))}
-            {line('line', field.height + at.gap, <Button key={isGone ? 'start-gone' : 'start'} label={says} plain onPress={isGone ? () => {} : pressNow}>{button}</Button>)}
+            {line('line', field.height + at.gap, ownButton($, e, cell, 'start', says, button, field.width, field.height, isGone ? undefined : pressNow, !isOff && !isWaiting))}
             {under && line('under', 24 * place.u, <Text color={config.startScreen.ink}>{under}</Text>)}
             {pill && !isGone && line('tag', pill.height, <Svg source={pill.source} alt={tag} width={pill.width} height={pill.height} />)}
           </Box>
@@ -1807,9 +1823,7 @@ export const register: Register = on => {
             const said = step === 1 ? config.playButton : config.startLoading
             return (
               <Box key="play-gone" position="absolute" top={up(play.top)} left={0} width="100%" flexDirection="column" alignItems="center">
-                <Button key="gone" label={said} plain onPress={() => {}}>
                   <Svg source={fading(clubButton(said, play.width, play.height, step === 1 ? 'rest' : 'loading', config.startScreen.button, place.pen), 'out')} alt=" " width={play.width} height={play.height} />
-                </Button>
               </Box>
             )
           })()}
@@ -1827,17 +1841,13 @@ export const register: Register = on => {
           {step === 1 && who()}
           {isOwnShown && seen?.isThere && ( // only once all else is in its place, and then it fades in
             <Box key="own-box" position="absolute" top={(height - EDGE - (toolLayout(width, height).play.h + place.own.height) / 2) / cell.height /* level with the sound button */} left={0} width="100%" flexDirection="column" alignItems="center">
-              <Button key="own" label={own} plain onPress={pressOwn}>
-                <Svg source={once('own', `${own} ${tick}`, () => (source => { const isIn = isStill || seen!.isOwnIn; seen!.isOwnIn = true; return isIn ? source : fading(source, 'in') })(sway(clubButton(own, place.own.width, place.own.height, leaving ? 'loading' : 'rest', config.startScreen.button, place.pen))))} alt={own} width={place.own.width} height={place.own.height} />
-              </Button>
+              {ownButton($, e, cell, 'own', own, <Svg source={once('own', `${own} ${tick}`, () => (source => { const isIn = isStill || seen!.isOwnIn; seen!.isOwnIn = true; return isIn ? source : fading(source, 'in') })(sway(clubButton(own, place.own.width, place.own.height, leaving ? 'loading' : 'rest', config.startScreen.button, place.pen))))} alt={own} width={place.own.width} height={place.own.height} />, place.own.width, place.own.height, pressOwn, !leaving)}
             </Box>
           )}
           {isOwnShown && pill && <Box key="own-tag" position="absolute" top={up(play.top)} left={0} width="100%" justifyContent="center"><Svg source={once('own-tag', `${tag} ${width} ${height}`, () => (from === undefined ? pill.source : fading(pill.source, 'in', config.goMs * 0.6)))} alt={tag} width={pill.width} height={pill.height} /></Box>}
           {(step === 0 || isMine) && ( // in the lobby Start turns into Loading where it is, as on the first screen, and stays until the page is there
             <Box key="play" position="absolute" top={up(play.top)} left={0} width="100%" flexDirection="column" alignItems="center">
-              <Button key="start" label={first} plain onPress={pressNow}>
-                <Svg source={once('play', `${first} ${startLook} ${tick}`, () => sway(clubButton(first, play.width, play.height, startLook, config.startScreen.button, place.pen)))} alt={first} width={play.width} height={play.height} />
-              </Button>
+              {ownButton($, e, cell, 'start', first, <Svg source={once('play', `${first} ${startLook} ${tick}`, () => sway(clubButton(first, play.width, play.height, startLook, config.startScreen.button, place.pen)))} alt={first} width={play.width} height={play.height} />, play.width, play.height, pressNow, startLook === 'rest')}
               {under && <Box key="under" height={up(30 * place.u)} flexShrink={0} alignItems="flex-end"><Text color={config.startScreen.ink}>{under}</Text></Box>}
               {pill && line('tag', pill.height + 24 * place.u, <Box alignItems="flex-end"><Svg source={pill.source} alt={tag} width={pill.width} height={pill.height} /></Box>)}
             </Box>

@@ -34,11 +34,11 @@ export function toolLayout(width: number, height: number) {
   const dot = slim ? 2 : width < 700 ? 3 : 4, W = Math.max(1, Math.round(width / dot)), H = Math.round(sky / dot)
   const button = slim ? { w: 40, h: 40, gap: 6, top: 10, svg: [18, 29] } : { w: 56, h: 52, gap: 8, top: 16, svg: [24, 38] }
   const corner = (i: number): Box => ({ x: width - side - (i + 1) * button.w - i * button.gap, y: button.top, w: button.w, h: button.h })
-  const shut = corner(2)
+  const first = corner(2) // the three buttons begin here
   // The title gives way to the buttons in a very narrow panel.
-  const indent = slim ? 60 : width < 700 ? 96 : 136, size = Math.min(slim ? clamp(18, width * 0.08, 32) : clamp(42, width * 0.054, 60), (shut.x - left - indent - 8) / (86 * 3 / 56)), lineHigh = slim ? 40 : 52, bottom = (slim ? 13 : width < 700 ? 24 : 27) + lineHigh
+  const indent = slim ? 60 : width < 700 ? 96 : 136, size = Math.min(slim ? clamp(18, width * 0.08, 32) : clamp(42, width * 0.054, 60), (first.x - left - indent - 8) / (86 * 3 / 56)), lineHigh = slim ? 40 : 52, bottom = (slim ? 13 : width < 700 ? 24 : 27) + lineHigh
   return {
-    width, height, slim, sky, band, dot, W, H, lanes, play: corner(0), dice: corner(1), close: shut, icon: button.svg, corner: slim ? 10 : 12,
+    width, height, slim, sky, band, dot, W, H, lanes, close: corner(0), play: corner(1), dice: first, icon: button.svg, corner: slim ? 10 : 12,
     title: { x: left + indent, y: bottom - lineHigh / 2, size, bottom, right: left + indent + size * 86 * 3 / 56, left },
     rounds: [0, 1, 2, 3, 4, 5].map(i => ({ x: left + i * (roundWide + roundGap), y: sky + (slim ? 8 : 14) - 1, w: roundWide, h: slim ? 36 : 52 })),
     text: { pad: slim ? clamp(11, width * 0.035, 13) : width <= 820 ? 14 : 16, inset: slim ? 6 : width <= 820 ? 8 : 12, round: slim ? 17 : 22 },
@@ -189,19 +189,19 @@ const small = (box: Box, l: ToolLayout, colour: string, inside: string) => svg(b
 export const muteKey = (l: ToolLayout, lane: number, isOn: boolean) => { const c = isOn ? INK : '#54498c'; return small(l.lanes[lane]!.mute, l, c, `<path fill="${c}" d="M4 9.5h3.5L12 5.5v13l-4.5-4H4z"/><path d="${isOn ? 'M16 9.5l5 5M21 9.5l-5 5' : 'M15.5 9a4.2 4.2 0 0 1 0 6M18.2 6.3a8 8 0 0 1 0 11.4'}"/>`) }
 export const soloKey = (l: ToolLayout, lane: number, isOn: boolean) => { const c = isOn ? LANES[lane]!.c : '#54498c'; return small(l.lanes[lane]!.solo, l, c, `<path d="M4 16v-3a8 8 0 0 1 16 0v3"/><rect fill="${c}" x="3.5" y="14" width="4" height="6" rx="1.5"/><rect fill="${c}" x="16.5" y="14" width="4" height="6" rx="1.5"/>`) }
 export const playKey = (l: ToolLayout, isPlaying: boolean) => key(l.play, glass, icon(l.play, l.icon[0]!, 24, `<path fill="${INK}" d="${isPlaying ? 'M5 3h5v18H5zM14 3h5v18h-5z' : 'M6 3l15 9-15 9z'}"/>`), '', l.corner)
-/** A speaker whose two waves come and go in time while there is music, and are faint and still while there is none. */
-const speaker = (colour: string, at?: number) => `<g fill="none" stroke="${colour}" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path fill="${colour}" d="M4 9.5h3.5L12 5.5v13l-4.5-4H4z"/>${['M15.5 9a4.2 4.2 0 0 1 0 6', 'M18.2 6.3a8 8 0 0 1 0 11.4'].map((d, i) => `<path class="v" ${at === undefined ? 'opacity=".4"' : `style="animation-delay:${((i * 90 - (at % 1000)) / 1000 - 1).toFixed(3)}s"`} d="${d}"/>`).join('')}</g>`
+/** A speaker whose two waves come and go in time while there is music. All of it is faint while the sound is off. */
+const speaker = (colour: string, isOn: boolean, at?: number) => `<g${isOn ? '' : ' opacity=".4"'} fill="none" stroke="${colour}" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path fill="${colour}" d="M4 9.5h3.5L12 5.5v13l-4.5-4H4z"/>${['M15.5 9a4.2 4.2 0 0 1 0 6', 'M18.2 6.3a8 8 0 0 1 0 11.4'].map((d, i) => `<path class="v" ${at === undefined ? '' : `style="animation-delay:${((i * 90 - (at % 1000)) / 1000 - 1).toFixed(3)}s"`} d="${d}"/>`).join('')}</g>`
 const WAVES = `<style>.v{animation:v ${60 / config.music.mix.bpm}s linear infinite}@keyframes v{0%{opacity:.3}10%{opacity:1}45%{opacity:.8}to{opacity:.3}}@media(prefers-reduced-motion:reduce){.v{animation:none}}</style>`
 /** Opens the tool from the disco room, and looks like the buttons in it. `at` is where the music is, if there is any. */
-export const soundKey = (l: ToolLayout, at?: number) => key(l.play, glass, icon(l.play, Math.round(l.icon[0]! * 1.3), 24, speaker(INK, at)), at === undefined ? '' : WAVES, l.corner)
+export const soundKey = (l: ToolLayout, isOn: boolean, at?: number) => key(l.play, glass, icon(l.play, Math.round(l.icon[0]! * 1.3), 24, speaker(INK, isOn, at)), at === undefined ? '' : WAVES, l.corner)
 /** The button in the bar over the chat box: as tall and as round as the app's own beside it, which would put a wide edge round a picture. In the app's black or white, strong while there is music, faint while there is none. */
 export const BAR_KEY = { x: 0, y: 0, w: 38, h: 28 }
-export const barSpeaker = (isOn: boolean) => key(BAR_KEY, 'fill="currentColor" fill-opacity=".07"', `<g opacity="${isOn ? 1 : 0.4}">${icon(BAR_KEY, 18, 24, speaker('currentColor').replaceAll(' opacity=".4"', ''))}</g>`, '<style>svg{color:#1f1e1d}@media(prefers-color-scheme:dark){svg{color:#faf9f5}}</style>', 8)
+export const barSpeaker = (isOn: boolean) => key(BAR_KEY, 'fill="currentColor" fill-opacity=".07"', `${icon(BAR_KEY, 18, 24, speaker('currentColor', isOn))}`, '<style>svg{color:#1f1e1d}@media(prefers-color-scheme:dark){svg{color:#faf9f5}}</style>', 8)
 /** Pins this session: a red pin, as big a button as the one for the sound. */
 export const barPin = () => key(BAR_KEY, 'fill="currentColor" fill-opacity=".07"', icon(BAR_KEY, 18, 24, '<path fill="#e5383b" d="M15.6 2.3a1 1 0 0 1 1.4 0l4.7 4.7a1 1 0 0 1 0 1.4c-.6.6-1.5.8-2.3.6l-3.6 3.6c.5 1.7.1 3.5-1.1 4.800a1 1 0 0 1-1.400 0l-3.200-3.200-5.600 6.300-1.300.5.5-1.300 6.300-5.600-3.200-3.200a1 1 0 0 1 0-1.400c1.300-1.200 3.100-1.600 4.800-1.100L15 4.600c-.2-.8 0-1.700.6-2.300z"/>'), '<style>svg{color:#1f1e1d}@media(prefers-color-scheme:dark){svg{color:#faf9f5}}</style>', 8)
 /** Who the DJ is, under the title. */
 export function djName(l: ToolLayout, words: string) {
-  const high = l.slim ? 10 : 13, made = spelled(words, true), wide = Math.min(l.close.x - l.title.x - 8, made ? (made.width / made.high) * high : words.length * high), box = { x: l.title.x, y: l.title.y + l.title.size * 0.36 + (l.slim ? 1 : 5), w: Math.max(1, wide), h: high * 1.5 }
+  const high = l.slim ? 10 : 13, made = spelled(words, true), wide = Math.min(l.dice.x - l.title.x - 8, made ? (made.width / made.high) * high : words.length * high), box = { x: l.title.x, y: l.title.y + l.title.size * 0.36 + (l.slim ? 1 : 5), w: Math.max(1, wide), h: high * 1.5 }
   const k = made ? Math.min(high, (wide * made.high) / made.width) / made.high : 1
   return { words, box, source: svg(box.w, box.h, made ? `<g transform="scale(${k.toFixed(4)})" fill="${INK}" opacity=".75">${made.body}</g>` : `<text y="${high}" font-family="system-ui, sans-serif" font-weight="700" font-size="${high * 1.2}" fill="${INK}" opacity=".75">${words.replace(/&/g, '&amp;').replace(/</g, '&lt;')}</text>`) }
 }

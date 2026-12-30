@@ -1,7 +1,5 @@
 // The music, as notes and patterns, and all that a player can change in it. Six rounds that build and come back down, in C minor. No sound is made here: see picture/sound.html and hooks/player.ts.
 // Drums: 16 characters a bar, 1-9 = how hard. Bass: step:scale-degree:length, from each bar's root. Tune: step:midi:length, bars split by |.
-import type { EngineInterface } from 'claude-code'
-import { config } from '../config'
 
 export type Note = number[]
 /** One sound of a lane. `g` is its style, for the dice. */
@@ -98,17 +96,8 @@ export function sceneOf(r = roundAt()) {
 }
 export type Scene = ReturnType<typeof sceneOf>
 
-let isRead = false
-export async function readGroove($: EngineInterface) {
-  if (isRead) return
-  isRead = true
-  const kept = await $.store.get('groove').catch(() => undefined) as { rev?: number; state?: State } | undefined
-  if (kept?.state && kept.rev !== config.music.rev) await $.store.set('groove-before', kept).catch(() => {}) // what they had made is not lost
-  if (kept?.rev !== config.music.rev || !kept.state) return
-  S = { ...fresh(), ...kept.state }
-}
-export function keepGroove($: EngineInterface) { void $.store.set('groove', { rev: config.music.rev, state: S }).catch(() => {}) }
-export function forgetGroove() { S = fresh(); solo = LANES.map(() => 0); isRead = false }
+/** Nothing anyone does to the music is kept: each new game starts from the rounds above. */
+export function forgetGroove() { S = fresh(); solo = LANES.map(() => 0) }
 
 export const pickRound = (r: number) => { S.round = r }
 export const pickSound = (lane: number, sound: number) => { const round = S.track[S.round]!; round[lane] = round[lane] === sound ? 0 : sound }
