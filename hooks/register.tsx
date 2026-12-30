@@ -1511,7 +1511,6 @@ export const register: Register = on => {
     const isMaker = await isWorkingCopy($)
     const { Box, Button, Client } = $.ui.resolve(e)
     const inLine = waiting, here = mine ? mine.line : (await server($)) ? lineName : undefined
-    const front = here && here !== EVERYONE ? config.front.replace('{number}', numberOf(here)) : ''
     const inviting = here && here !== EVERYONE && <Button key="invite" label={config.invite} onPress={() => { void invite($, e.surface, here) }} />
     const isOpen = await isPanelUp($, e.surface)
     const { Svg } = $.ui.resolve(e) as any
@@ -1532,7 +1531,7 @@ export const register: Register = on => {
     // A turn that comes at once is taken for them, so while it starts there is nothing to press but Open.
     if (!mine && inLine && !isStarting) return (
       <Box {...row}>
-        <Client key="bar" module="./bar.tsx" flexGrow={1} height={1} props={{ ball: config.gameBar.ball, front, endsAt: inLine.offer?.startBy ?? (finished && inLine.until) ?? null, pausedMs: null, call: inLine.offer ? config.startCall : calm, isDrawing: false, label: inLine.offer ? yourTurn() : news || (inLine.isElsewhere ? config.elsewhere : isNextUp() ? config.noPeeking : `${drawing(inLine.by)}. ${aheadWords(inLine.ahead)}`) }} />
+        <Client key="bar" module="./bar.tsx" flexGrow={1} height={1} props={{ ball: config.gameBar.ball, endsAt: inLine.offer?.startBy ?? (finished && inLine.until) ?? null, pausedMs: null, call: inLine.offer ? config.startCall : calm, isDrawing: false, label: inLine.offer ? yourTurn() : news || (inLine.isElsewhere ? config.elsewhere : isNextUp() ? config.noPeeking : `${drawing(inLine.by)}. ${aheadWords(inLine.ahead)}`) }} />
         {sounding}
         {opening}
         {!inLine.offer && inviting}
@@ -1542,7 +1541,7 @@ export const register: Register = on => {
     )
     if (!mine && finished?.unsent && finished.error) return ( // not while it is sent for the first time: then all is as after any Share
       <Box {...row}>
-        <Client key="bar" module="./bar.tsx" flexGrow={1} height={1} props={{ ball: config.gameBar.ball, front, endsAt: null, pausedMs: null, call: config.startCall, isDrawing: finished.isJoining, label: finished.isJoining ? config.gameBar.sharing : news || config.gameBar.unshared }} />
+        <Client key="bar" module="./bar.tsx" flexGrow={1} height={1} props={{ ball: config.gameBar.ball, endsAt: null, pausedMs: null, call: config.startCall, isDrawing: finished.isJoining, label: finished.isJoining ? config.gameBar.sharing : news || config.gameBar.unshared }} />
         {sounding}
         {opening}
         {!finished.isJoining && <Button key="again" label={config.startAgain} variant="primary" onPress={() => { void sendAgain($) }} />}
@@ -1557,7 +1556,7 @@ export const register: Register = on => {
     const isInvited = isOnStart && !isAsked && !isStarting && e.surface === 'desktop' // only Play is
     if (!mine) return (
       <Box {...row}>
-        <Client key="bar" module="./bar.tsx" flexGrow={1} height={1} props={{ ball: config.gameBar.ball, front, endsAt: (isNext && isSomeone && live?.endsAt) || null, pausedMs: null, call: calm, isDrawing: isStarting || (isSomeone && !isAsked && !isInvited && !isNext), label: isUpdating ? config.startUpdating : isStarting ? config.gameBar.starting : news ? news : isNewer ? config.needsUpdate : isNext ? (here && live?.isTaken ? drawing(live.by) : front ? '' : config.gameBar.idle) : updatedTo ? config.gameBar.updated.replace('{version}', updatedTo) : isAsked ? config.nameSeen : isInvited ? config.playBar : isSomeone ? drawing(live?.by) : front ? '' : config.gameBar.idle }} />
+        <Client key="bar" module="./bar.tsx" flexGrow={1} height={1} props={{ ball: config.gameBar.ball, endsAt: (isNext && isSomeone && live?.endsAt) || null, pausedMs: null, call: calm, isDrawing: isStarting || (isSomeone && !isAsked && !isInvited && !isNext), label: isUpdating ? config.startUpdating : isStarting ? config.gameBar.starting : news ? news : isNewer ? config.needsUpdate : isNext ? (here && live?.isTaken ? drawing(live.by) : config.gameBar.idle) : updatedTo ? config.gameBar.updated.replace('{version}', updatedTo) : isAsked ? config.nameSeen : isInvited ? config.playBar : isSomeone ? drawing(live?.by) : config.gameBar.idle }} />
         {sounding}
         {pinning}
         {isDeckOpen && isOnStart && !isStarting && e.surface === 'desktop' && <Button key="play" label={config.playButton} variant="primary" onPress={() => playOn($)} />}
@@ -1569,7 +1568,7 @@ export const register: Register = on => {
     )
     return (
       <Box {...row}>
-        <Client key="bar" module="./bar.tsx" flexGrow={1} height={1} props={{ ball: config.gameBar.ball, front,
+        <Client key="bar" module="./bar.tsx" flexGrow={1} height={1} props={{ ball: config.gameBar.ball,
           endsAt: mine.endsAt,
           pausedMs: mine.pausedMs ?? null,
           call: config.lastCall,

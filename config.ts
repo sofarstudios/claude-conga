@@ -125,8 +125,6 @@ export const config = {
   /** The first button of all, and what the bar says while it is there. */
   playButton: 'Play',
   playBar: 'Press Play to join the conga line',
-  /** At the front of all the bar says in a private line. The main line goes without saying. */
-  front: 'Conga Line {number}',
   /** What /conga line says. {line} is what they would type. */
   here: 'You are in {line}',
   /** What the bar says over the line to whoever draws after the one drawing now, whose page is in fog for them. */
