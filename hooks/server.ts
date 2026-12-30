@@ -191,6 +191,7 @@ async function fetchNew($: EngineInterface, isWanted: (isTaken: boolean) => bool
   if (line.status === 404) return // nobody has drawn here yet
   if (line.status !== 200) return line.error ?? 'The line could not be read.'
   if (lineName !== where) return // they went to another line meanwhile
+  othersSeen = { where, count: await othersIn($, line.pieces) }
   if (line.dj) lineDj = { where, at: await $.clock.now(), by: typeof line.dj.by === 'string' && line.dj.by ? line.dj.by : undefined, rev: Number(line.dj.rev) || 0 }
   const look = lookHere(line.style), edits = line.edits ?? 0 // someone may have changed it
   const isLater = look !== style && !isFresh && screen.isShown()
@@ -201,6 +202,22 @@ async function fetchNew($: EngineInterface, isWanted: (isTaken: boolean) => bool
   if (trouble) return trouble === STOPPED ? undefined : trouble
   onLive({ isTaken: !!line.taken, by: line.by || undefined, endsAt: typeof line.msLeft === 'number' ? (await $.clock.now()) + line.msLeft : undefined, sketch: line.live?.sketch || undefined, isDone: line.live?.isDone === true, stripHeight: line.live?.stripHeight })
   if (isLater) void remake($, where, look, edits).catch(() => {})
+}
+
+/** How many drawings of other people the line had when it was last on show here. */
+export let othersSeen: { where: string; count: number } | undefined
+async function othersIn($: EngineInterface, pieces: { player?: string }[]) {
+  // Only a key they have: whoever has never been in line has drawn nothing, and gets none for looking.
+  const kept = await $.store.get('key').catch(() => undefined) as { key?: string } | undefined, me = kept?.key?.split('.')[0]
+  return pieces.filter(piece => piece.player !== me).length
+}
+/** Whether somebody else has drawn in the line since. The first look at a line that was not on show only counts. */
+export async function hasNewFromOthers($: EngineInterface): Promise<boolean> {
+  const where = lineName, line = await call($, 'GET', '/lines/1', undefined, where)
+  if (where !== lineName || (line.status !== 200 && line.status !== 404)) return false
+  const count = await othersIn($, line.pieces ?? []), before = othersSeen?.where === where ? othersSeen.count : count
+  othersSeen = { where, count }
+  return count > before
 }
 
 const STOPPED = 'stopped'

@@ -105,6 +105,8 @@ export const config = {
   /** While the line is on screen, this often the game looks for new pieces; six times less often once nothing has come for a while. A private line is asked after more often, as its look can change. */
   watchMs: 10_000,
   watchOwnMs: 5000,
+  /** While they are in another session it only looks whether somebody else has drawn, for the blue dot beside this one: every so often at first, then ever less, and no more after `looks` or once the dot is there. `goneMs` after the bar was last on screen they are elsewhere. */
+  away: { goneMs: 15_000, everyMs: [60_000, 300_000, 900_000], each: 10, looks: 110 },
   /** The same while someone is drawing, and how often the drawer's game sends what Claude has drawn so far. */
   liveMs: 2000,
   /** And how often it looks while Claude is drawing, so that the finished drawing is inked at once. */
@@ -149,9 +151,7 @@ export const config = {
   /** Written by hand under the strip, until a player's first drawing. The last line is underlined. */
   firstTime: ['Continue this drawing.', 'Describe what comes next in the', 'Claude Code prompt.'],
   /** The same, for whoever is first in a line: there is nothing to carry on from. */
-  firstHere: ["You're the first one here!", "It's a brand new drawing.", 'Type what to draw.'],
-  /** The same in an empty line they came to by its number, which may be a wrong one. */
-  firstByNumber: ['Line {number} is empty so far.', 'Invited? Check the number.', 'If not, type what to draw.'],
+  firstHere: ['This conga line is brand new.', 'Type a prompt to get', 'the drawing started.'],
   /** The start screen's background and lettering. */
   startScreen: { background: '#1a1430', ink: '#ffffff', button: { orange: '#e2683a' } },
   /** Words on it. */

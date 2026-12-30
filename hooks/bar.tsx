@@ -8,6 +8,10 @@ const Bar: ClientModule<Props, number> = ({ ball, endsAt, pausedMs, call, label,
   if (surface.state === undefined) {
     surface.setState(Date.now())
     surface.every(400, () => surface.setState(Date.now()))
+    // The session is on screen as long as this says so, whether the panel is open or not.
+    const say = () => surface.post({ isSeen: true })
+    surface.every(3000, say)
+    say()
   }
   // No dots, then one, two, three, over and over: the only sign of progress there is.
   const dots = isDrawing ? '.'.repeat(Math.floor(Date.now() / 400) % 4) : ''

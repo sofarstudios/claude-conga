@@ -15,7 +15,7 @@ import { draw, type Attached } from './draw'
 import { clear, dataDir, isWorkingCopy, lineDir } from './files'
 import { firstPage, ink, inkLive, join, start, startFrom, type Made, type Ready } from './picture'
 import { dealName } from './names'
-import { call, dropName, enter, EVERYONE, filedAs, joinReady, keepName, lookHere, numberOf, playerName, readName, readyPiece, restyle, lineName, lineFrom, server, setScreen, share, showLive, sync, tidyName, type Live, wear } from './server'
+import { call, dropName, enter, EVERYONE, filedAs, hasNewFromOthers, joinReady, keepName, lookHere, numberOf, playerName, readName, readyPiece, restyle, lineName, lineFrom, server, setScreen, share, showLive, sync, tidyName, type Live, wear } from './server'
 import { check } from './check'
 import { checkComputer, checkVersion, endUpdateNews, isElsewhere, isFull, isGone, missing, noticeUpdate, outdated, playedVersion, uninstallGame, updatedTo, updateGame } from './version'
 
@@ -686,6 +686,7 @@ async function askTurn($: EngineInterface, mine: NonNullable<typeof waiting>): P
     if (!finished) await wear($, look)
     mine.offer = { look, isFirst: !said.from, ticket: said.ticket, stripHeight: said.stripHeight, dir, startBy: now + said.msLeft, ready: startFrom($, said.from, said.stripHeight, dir) }
     await hold($, { ticket: said.ticket, line: lineName, at: await filedAs($) })
+    if (seenAt && isAway(await $.clock.now())) void dot($) // their turn has come while they are in another session
   } else {
     mine.isQueued = true
     hasPlayed = false
@@ -786,7 +787,6 @@ async function ownLine($: EngineInterface, pictureWidthPx: number) {
     return tell($, forLine(config.lineSession.news, made.room))
   }
   leaveLine($)
-  madeHere.add(made.room)
   await goTo($, made.room)
   await getInLine($, pictureWidthPx, true)
 }
@@ -805,8 +805,6 @@ async function invite($: EngineInterface, surface: string, to: string) {
 const inviteWords = (row: 'tell' | 'link', to: string, link: string) => config.invited[row].replace('{number}', numberOf(to)).replace('{link}', link)
 const linkTo = (at: string, to: string) => `${at}/${numberOf(to)}`
 
-/** The lines made here. Any other empty one was asked for by a number that may be wrong. */
-const madeHere = new Set<string>()
 let isStarting = false
 /** How the start button looks: it says Loading from the press on. */
 let startLook: 'rest' | 'loading' = 'rest'
@@ -978,6 +976,30 @@ function beat($: EngineInterface) {
     $.ui.invalidate('ui.render')
   })
 }
+/** When the bar was last on screen, and with it this session. */
+let seenAt = 0
+let isGuarding = false
+const isAway = (now: number) => now - seenAt > config.away.goneMs
+/** Whoever is in another session finds a blue dot beside this one once somebody else has drawn in its line. Nothing else is said, and opening the session takes the dot away. */
+function guard($: EngineInterface) {
+  if (isGuarding) return
+  isGuarding = true
+  let looks = 0
+  const { goneMs, everyMs, each, looks: most } = config.away
+  const step = async () => {
+    const isGone = isAway(await $.clock.now())
+    if (isGone && !turn && await hasNewFromOthers($).catch(() => false) && isAway(await $.clock.now())) looks = most, await dot($)
+    if (!isGone) looks = 0
+    else if (++looks > most) return void (isGuarding = false) // the bar starts this again when they are back
+    $.clock.after(isGone ? everyMs[Math.min(everyMs.length - 1, Math.floor(looks / each))]! : goneMs + 1, () => void step())
+  }
+  $.clock.after(goneMs + 1, () => void step())
+}
+async function dot($: EngineInterface) {
+  const said: any = await $.tool.call({ tool: 'mcp__ccd_sidebar__set_unread', session_id: 'self', unread: true } as any).catch((error: unknown) => ({ deny: String(error) }))
+  await note($, { dot: { at: new Date(await $.clock.now()).toString(), isDone: said.deny === undefined && !said.isError, said: JSON.stringify(said).slice(0, 300) } })
+}
+
 /** What is in the name field, before it is kept. */
 let typedName = ''
 let pressName: () => unknown = () => {}
@@ -1102,7 +1124,6 @@ function lineNoted(text: string) {
 const replies = new Map<string, string>()
 async function openLine($: EngineInterface, number: string) {
   const line = lineFrom(number)!
-  madeHere.add(line)
   await goTo($, line)
   const trouble = await openGame($)
   if (trouble) await update($, isPlaying, () => true, { lasts: 'transcript' }) // nobody is looking yet: the bar has Open
@@ -1393,7 +1414,6 @@ export const register: Register = on => {
           return { text: forLine(config.lineSession.made, to) }
         }
         if (isBusy) return isBusy // with a session of its own there was nothing to leave
-        madeHere.add(to)
         said = `New conga line created at /conga ${numberOf(to)}.`
       }
       if (to !== lineName) leaveLine($)
@@ -1623,6 +1643,14 @@ export const register: Register = on => {
     return moved
   })
 
+  on('ui.message', { component: 'AbovePrompt' }, async ($, e, next) => {
+    if (e.element === 'bar') {
+      seenAt = await $.clock.now()
+      if (await server($)) guard($)
+    }
+    return next(e)
+  })
+
   on('ui.message', { requestId: PANE }, async ($, e, next) => {
     if (e.element === 'pulse') {
       const { isStill: said } = e.data as { isStill: boolean }
@@ -1690,7 +1718,7 @@ export const register: Register = on => {
       })()
       const hint = e.surface === 'desktop' && !mine.isDrawing && !mine.shown && (mine.isFirst || !(await drawnIn($)).includes(mine.line ?? 'alone')) && (() => {
         const { Svg } = $.ui.resolve(e)
-        const words = mine.isFirst ? (mine.line && mine.line !== EVERYONE && !madeHere.has(mine.line) ? config.firstByNumber.map(line => line.replace('{number}', numberOf(mine.line!))) : config.firstHere) : config.firstTime
+        const words = mine.isFirst ? config.firstHere : config.firstTime
         const top = mine.isFirst ? 0 : Math.ceil((frame.rows * mine.stripHeight) / 1080), space = (frame.rows - top) * cell.height
         const width = Math.round(Math.min(e.props.bodyColumns * cell.width, (space * 600) / 290) * 0.75)
         return (
