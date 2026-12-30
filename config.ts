@@ -23,6 +23,15 @@ export const config = {
   },
   /** The session's name in the sidebar once a first piece is shared; empty leaves the name alone. */
   sessionTitle: '🪩 Claude Conga',
+  /** The same in a private line. /conga new opens such a session for the new line, where the app lets it; `ask` is the first message there, which the game in that session knows and answers itself, and `background` is for Claude should the game not be there. */
+  lineSession: {
+    title: '🪩 Claude Conga Line {number}',
+    ask: 'Open Claude Conga line {number}, which is new.',
+    background: 'The person made this line of the drawing game Claude Conga, a plugin, by typing its command. The plugin opens the line here by itself, so there is no work to do. If you read this, the plugin has not loaded: use no tools, and answer only with this sentence: Type /conga {number} to open the line.',
+    made: 'Line {number} is open in a session of its own. You can find it in the sidebar.',
+    here: 'This is line {number}, and it is yours. Press Invite to bring friends.',
+    closed: 'This is line {number}, and it is yours. Type /conga to open it.',
+  },
   /** Grey words in the empty chat box during a turn: before the first version, then after it. */
   chatBox: { first: 'Describe what comes next', later: 'Describe a change, or share it' },
   /** Before the name where no picture can be shown. */

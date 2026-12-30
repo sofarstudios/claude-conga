@@ -1019,14 +1019,38 @@ let isNamed = !config.sessionTitle
 async function nameSession($: EngineInterface) {
   if (isNamed) return
   isNamed = true
+  const title = lineName === EVERYONE || !await server($) ? config.sessionTitle : forLine(config.lineSession.title, lineName)
   // The desktop sidebar keeps its own name, which only the app's tool changes. A terminal has no such tool.
-  const inApp: any = await $.tool.call({ tool: 'mcp__ccd_session_mgmt__set_session_title', session_id: 'self', title: config.sessionTitle } as any)
+  const inApp: any = await $.tool.call({ tool: 'mcp__ccd_session_mgmt__set_session_title', session_id: 'self', title } as any)
     .catch((error: unknown) => ({ deny: String(error) }))
   const isDone = inApp.deny === undefined && !inApp.isError
-  if (!isDone) await $.command.run({ command: 'rename', args: config.sessionTitle }).catch(() => {})
+  if (!isDone) await $.command.run({ command: 'rename', args: title }).catch(() => {})
   await note($, { renamed: { isDone, said: JSON.stringify(inApp).slice(0, 400) } })
 }
 
+
+const forLine = (words: string, line: string) => words.replace('{number}', numberOf(line))
+/** Opens a session of its own for a line just made, under this one in the sidebar. False where the app has no such thing or will not have it; then the line opens here. */
+async function lineSession($: EngineInterface, line: string) {
+  const { title, ask, background } = config.lineSession
+  const said: any = await $.tool.call({ tool: 'mcp__ccd_session__start_session', initiation: 'user_asked', context: 'fresh', use_worktree: false, title: forLine(title, line), name: `conga-line-${numberOf(line)}`, prompt: forLine(ask, line), background: forLine(background, line) } as any)
+    .catch((error: unknown) => ({ deny: String(error) }))
+  const isDone = said.deny === undefined && !said.isError
+  await $.fs.write(`${await dataDir($)}/line-session.json`, JSON.stringify({ isDone, said }).slice(0, 2000)).catch(() => {}) // a file of its own: the new session writes the other one too
+  return isDone
+}
+/** The first message of such a session, answered by the game. */
+const ASKED = new RegExp(config.lineSession.ask.replace('.', '\\.').replace('{number}', '(\\d+)'))
+let greeting: string | undefined
+async function openLine($: EngineInterface, number: string) {
+  const line = lineFrom(number)!
+  madeHere.add(line)
+  await goTo($, line)
+  const trouble = await openGame($)
+  if (trouble) await update($, isPlaying, () => true, { lasts: 'transcript' }) // nobody is looking yet: the bar has Open
+  isNamed = true
+  greeting = forLine(trouble ? config.lineSession.closed : config.lineSession.here, line)
+}
 
 /** The bar's Pin: this session goes with the pinned ones in the app's sidebar. The button stays until that has worked. */
 async function pinSession($: EngineInterface) {
@@ -1305,6 +1329,7 @@ export const register: Register = on => {
         const made = await call($, 'POST', '/rooms', undefined, '')
         if (!made.room) return { text: made.error ?? 'No new line could be made.' }
         to = made.room as string
+        if (await lineSession($, to)) return { text: forLine(config.lineSession.made, to) }
         madeHere.add(to)
         said = `New conga line created at /conga ${numberOf(to)}.`
       }
@@ -1326,6 +1351,13 @@ export const register: Register = on => {
   // A drawing prompt enters the chat as usual, so the app shows no "blocked" warning.
   // The game then answers its chat turn itself, below, and no request goes to the chat's model.
   on('prompt.submit', async ($, e, next) => {
+    const asked = !turn && !e.command && ASKED.exec(e.text)
+    if (asked && lineFrom(asked[1]!) && await server($)) {
+      void note($, { lineAsked: { origin: e.origin, isMeta: e.isMeta, text: e.text.slice(0, 300) } })
+      await openLine($, asked[1]!)
+      sent.push(e.text)
+      return next(e)
+    }
     const mine = turn
     const isTyped = ['composer', 'bridge', 'sdk', 'unclassified'].includes(e.origin.kind)
     if (!mine || mine.isDev || !isTyped || e.command || e.isMeta || isForClaude(e.text)) return next(e)
@@ -1368,7 +1400,9 @@ export const register: Register = on => {
 
   on('turn.step', async function* ($, e, next) {
     if (e.agentId !== undefined || !gameTurns.has(e.turnId)) return yield* next(e)
-    const answer = await drawWaiting($, next.signal).catch((error: unknown) => 'Claude Conga failed: ' + String(error))
+    const hello = turn ? undefined : greeting
+    greeting = undefined
+    const answer = hello ?? await drawWaiting($, next.signal).catch((error: unknown) => 'Claude Conga failed: ' + String(error))
     yield { kind: 'text', index: 0, text: answer }
     yield { kind: 'stop', stopReason: 'end_turn', usage: null }
     return { turnId: e.turnId, index: e.index, answer, toolUses: [], stopReason: 'end_turn', usage: null }
