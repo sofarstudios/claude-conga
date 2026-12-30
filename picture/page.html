@@ -135,8 +135,8 @@ function print(){const A='#ff5a3c',B='#12499b',ink={orange:[.8,0],purple:[.5,.45
   const press=(g,col,dx,dy)=>{g.globalCompositeOperation='source-in';g.fillStyle=col;g.fillRect(0,0,W,H);g.globalCompositeOperation='destination-out';for(let i=0;i<26000;i++){g.globalAlpha=.25+R()*.6;const s=.6+R()*1.7;g.fillRect(R()*W,R()*H,s,s)}g.globalAlpha=1;c.drawImage(g.canvas,dx,dy)}
   c.fillStyle=PAPER;c.fillRect(0,0,W,H);c.globalCompositeOperation='multiply'
   const one=plate(pa,.26,10),two=plate(pb,1.31,10);two.drawImage(line.canvas,0,0);press(one,A,7,5);press(two,B,0,0);c.globalCompositeOperation='source-over';paper(c,0,.12,.001)}
-// ---------- 4. black light: deep colour in every body, with light that falls inward from its edge in bands, tubes of light round it, and rings of light round the big ones. What is in front hides what is behind, and nothing hangs in the air by itself
-function blacklight(){
+// ---------- 4. party: deep colour in every body, with light that falls inward from its edge in bands, tubes of light round it, and rings of light round the big ones. What is in front hides what is behind, and nothing hangs in the air by itself
+function party(){
   const uv=LIGHTS // of each colour the depth, the light, and what that shifts to across the page
   const OUT=160 // the layers reach this far past the folds, so that no light dies there
   const layer=(k=1)=>{const e=document.createElement('canvas');e.width=W*k;e.height=(H+2*OUT)*k;const g=e.getContext('2d');g.scale(k,k);g.translate(0,OUT);g.lineJoin=g.lineCap='round';return g}
@@ -177,7 +177,7 @@ function blacklight(){
     for(const[g,w,colour]of[[tubes,small?5.5:9,light],[hot,small?2:3.2,'#fff']]){seed=at;g.save();for(const[x,y,r]of o.gaps){g.beginPath();g.rect(0,-OUT,W,H+2*OUT);g.arc(x,y,r,0,TAU);g.clip('evenodd')}nib(g,edge,w,{shake:2,vary:.3,taper:0,colour});g.restore()}}
   c.globalCompositeOperation='lighter';for(const[b,a]of[[26,.6],[7,.55]]){c.filter='blur('+b+'px)';c.globalAlpha=a;c.drawImage(tubes.canvas,0,-OUT)}
   c.filter='none';c.globalAlpha=1;c.globalCompositeOperation='source-over';c.drawImage(tubes.canvas,0,-OUT);c.globalAlpha=.9;c.drawImage(hot.canvas,0,-OUT);c.globalAlpha=1}
-const inkIn=what=>{shown=what;seed=first;({pen,engraving,print,blacklight})[STYLE]()}
+const inkIn=what=>{shown=what;seed=first;({pen,engraving,print,party})[STYLE]()}
 </script>
 <script>
 // ---------- pictures as rows of red, green and blue
@@ -187,7 +187,7 @@ const sheet=(w=W,h=H)=>{const k=document.createElement('canvas');k.width=w;k.hei
 const given=Object.fromEntries(['above','foot','strip','plain','piece','lastTile','picture'].filter(k=>GIVEN[k]).map(k=>{const i=new Image();i.src='data:image/png;base64,'+GIVEN[k];return[k,i]}))
 const load=k=>{const i=given[k],g=sheet(i.naturalWidth,i.naturalHeight);g.drawImage(i,0,0);return pixels(g,i.naturalWidth,i.naturalHeight)}
 /** The bare ground of a page, with the texture that a finished drawing has. */
-const bareGround=()=>{if(STYLE==='blacklight')return pixels(sheet());inkIn([]);return pixels(c)}
+const bareGround=()=>{if(STYLE==='party')return pixels(sheet());inkIn([]);return pixels(c)}
 const crop=({w,rgb},y,h)=>({w,h,rgb:rgb.subarray(y*w*3,(y+h)*w*3)})
 // Area average, so thin lines survive the smaller size.
 function shrink(src,{width:w,height:h}){
@@ -221,7 +221,7 @@ const bytes=(...parts)=>{const o=new Uint8Array(parts.reduce((n,x)=>n+x.length,0
 const four=n=>[n>>>24,n>>>16&255,n>>>8&255,n&255],chunk=(type,data)=>{const body=bytes([...type].map(ch=>ch.charCodeAt(0)),data);return bytes(four(data.length),body,four(crc(body)))}
 const squeeze=async b=>new Uint8Array(await new Response(new Blob([b]).stream().pipeThrough(new CompressionStream('deflate'))).arrayBuffer())
 async function png({w,h,rgb},colours=128){
-  if(STYLE==='blacklight'){colours=256;rgb=rgb.map((v,i)=>Math.min(255,v+((i/3|0)+((i/3/w|0)&1)*2)%4)&252)} // glows have far too many colours to weigh up, and would show as steps: a fine grain hides those
+  if(STYLE==='party'){colours=256;rgb=rgb.map((v,i)=>Math.min(255,v+((i/3|0)+((i/3/w|0)&1)*2)%4)&252)} // glows have far too many colours to weigh up, and would show as steps: a fine grain hides those
   const pal=palette(rgb,colours),memo=new Map(),raw=new Uint8Array((w+1)*h)
   for(let y=0;y<h;y++)for(let x=0;x<w;x++){
     const i=(y*w+x)*3,k=(rgb[i]<<16)|(rgb[i+1]<<8)|rgb[i+2];let n=memo.get(k)

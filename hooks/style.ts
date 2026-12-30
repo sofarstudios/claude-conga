@@ -6,7 +6,7 @@ export type Style = {
   name: string
   word: string
   /** How picture/page.html inks it. */
-  ink: 'blacklight' | 'pen' | 'engraving' | 'print'
+  ink: 'party' | 'pen' | 'engraving' | 'print'
   /** What it is drawn on: the bare canvas, and the pane round it. */
   ground: string
   /** Drawn on paper, which has a texture: see starter/paper.svg. Otherwise the disco room is out of focus behind the page. */
@@ -21,7 +21,7 @@ export type Style = {
   folder: string
 }
 
-/** No tan and no olive: what is earthy elsewhere is coral, rose and wine under black light, and green is emerald. */
+/** No tan and no olive: what is earthy elsewhere is coral, rose and wine here, and green is emerald. */
 const lights = {
   yellow: ['#b03a00', '#ffe01a', '#ffa200'], orange: ['#9c1637', '#ff7a14', '#ff3d6e'], red: ['#7a0040', '#ff1f4b', '#ff1f9a'], pink: ['#8a0d86', '#ff45b5', '#c04dff'],
   purple: ['#34109c', '#a44dff', '#5a6bff'], blue: ['#06279c', '#1a9dff', '#00e0ff'], green: ['#00505c', '#0cf296', '#00e6d0'], brown: ['#5a0f4a', '#ff5c3d', '#d62a9a'],
@@ -29,15 +29,18 @@ const lights = {
 } as const
 
 export const styles = {
-  blackLight: { name: 'Party', word: 'party', ink: 'blacklight', ground: '#0e0820', note: '#ffffff', pencil: { line: '#e3d9ff', fill: 0.55 }, folder: '-black-light-4', lights },
+  party: { name: 'Party', word: 'party', ink: 'party', ground: '#0e0820', note: '#ffffff', pencil: { line: '#e3d9ff', fill: 0.55 }, folder: '-party', lights },
   classic: { name: 'Classic', word: 'classic', ink: 'pen', ground: '#f1e9d8', isPaper: true, note: '#55565c', pencil: { line: '#55565c', fill: 0.28 }, folder: '' },
 } satisfies Record<string, Style>
 
 /** The look of the line on show. */
 export let style: Style = styles.classic
 
+/** The server, and games up to 0.1.4, have an older word for Party. Only here is it known. */
+const OLD = 'blackLight'
+export const wordFor = (look: Style) => (look === styles.party ? OLD : look.word)
 /** A look by the name the server knows it by; nothing for one this copy has not heard of. */
-export const lookOf = (name: unknown): Style | undefined => (typeof name === 'string' && Object.hasOwn(styles, name) ? (styles as Record<string, Style>)[name] : undefined)
+export const lookOf = (name: unknown): Style | undefined => Object.values(styles).find(look => look.word === (name === OLD ? 'party' : name))
 
 /** The look a line starts with: its own, if it is in the settings, or the one for all others. */
 export const styleOf = (line: string): Style => styles[(config.styles.lines as Record<string, keyof typeof styles>)[line] ?? config.styles.others]

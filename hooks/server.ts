@@ -6,7 +6,7 @@ import { clear, dataDir, isWorkingCopy, lineDir, setLine } from './files'
 import { add, addReady, bookOf, prepare, type Book, type Ready } from './picture'
 import { readSketch } from './sketch'
 import { forgetSound } from './player'
-import { lookOf, setStyle, style, styleOf, styles, type Style } from './style'
+import { lookOf, setStyle, style, styleOf, wordFor, type Style } from './style'
 
 /** The line everyone is in until they go to another. */
 export const EVERYONE = 'CONGA-0'
@@ -158,8 +158,8 @@ export const lookHere = (said: unknown): Style => (lineName !== EVERYONE && look
 
 /** Changes the look of a private line, for everyone in it. Gives back what went wrong, if anything did. */
 export async function restyle($: EngineInterface, to: Style): Promise<string | undefined> {
-  const where = lineName, name = Object.entries(styles).find(([, look]) => look === to)![0]
-  const { status, error } = await call($, 'POST', '/style', { style: name }, where)
+  const where = lineName
+  const { status, error } = await call($, 'POST', '/style', { style: wordFor(to) }, where)
   if (status !== 200) return (status !== 404 && error) || config.command.style.no
   if (lineName === where && !screen.isShown()) await wear($, to)
 }

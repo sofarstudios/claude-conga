@@ -751,7 +751,7 @@ async function takeTurn($: EngineInterface, mine: NonNullable<typeof waiting>) {
 
 /** /conga style: the whole line is shown in another look, by everyone in it. A page under way keeps its own until it is shared. */
 async function changeStyle($: EngineInterface, said: string) {
-  const { how, main, done } = config.command.style, word = said.trim().replace(/\s+/g, '-').replace(/^black-?light$/, 'party')
+  const { how, main, done } = config.command.style, word = said.trim().replace(/\s+/g, '-')
   if (lineName === EVERYONE) return main
   const to = Object.values(styles).find(look => look.word === word)
   if (!to) return how
