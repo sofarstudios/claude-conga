@@ -6,7 +6,7 @@ export type AtLine = boolean
 export type InLine = string
 /** `title`: the name the game last gave this session in the sidebar; empty while it has given none. */
 export type Title = string
-/** `pin`: whether the button that pins this session is in the bar: from the first shared drawing until it is pressed. */
+/** `pin`: whether the button that pins this session is in the bar: from the first shared drawing until the session is pinned, and again once it is unpinned. */
 export type Pin = 'none' | 'offered' | 'done'
 
 declare module 'claude-code' {

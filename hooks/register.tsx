@@ -989,7 +989,7 @@ function guard($: EngineInterface) {
   const step = async () => {
     const isGone = isAway(await $.clock.now())
     if (isGone && !turn && await hasNewFromOthers($).catch(() => false) && isAway(await $.clock.now())) looks = most, await dot($)
-    if (!isGone) looks = 0
+    if (!isGone) looks = 0, void checkPin($).catch(() => {})
     else if (++looks > most) return void (isGuarding = false) // the bar starts this again when they are back
     $.clock.after(isGone ? everyMs[Math.min(everyMs.length - 1, Math.floor(looks / each))]! : goneMs + 1, () => void step())
   }
@@ -1130,6 +1130,16 @@ async function openLine($: EngineInterface, number: string) {
   return forLine(trouble ? config.lineSession.closed : config.lineSession.here, line)
 }
 
+/** Pinned or unpinned in the app's own sidebar: the button is there again, or goes. */
+async function checkPin($: EngineInterface) {
+  const was = await read($, pin)
+  if (was === 'none') return
+  const said = await $.tool.call({ tool: 'mcp__ccd_session_mgmt__get_session', session_id: 'self' } as any)
+  const isPinned = /"pinned\\*"\s*:\s*(true|false)/.exec(JSON.stringify(said) ?? '')?.[1], now: Pin = isPinned === 'true' ? 'done' : 'offered'
+  if (!isPinned || now === was || await read($, pin) !== was) return
+  await update($, pin, () => now, { lasts: 'transcript' })
+  $.ui.invalidate('ui.render')
+}
 /** The bar's Pin: this session goes with the pinned ones in the app's sidebar. The button stays until that has worked. */
 async function pinSession($: EngineInterface) {
   const said: any = await $.tool.call({ tool: 'mcp__ccd_sidebar__set_pinned', session_id: 'self', pinned: true } as any).catch((error: unknown) => ({ deny: String(error) }))
@@ -1394,6 +1404,10 @@ export const register: Register = on => {
     let said: string | undefined
     if (/^style\b/.test(words) && await server($)) return { text: await changeStyle($, words.slice(5)) }
     if (words === 'line') return { text: `${await server($) ? hereWords() : config.alone}.` }
+    if (words === 'pin') { // works, but is in no hint
+      await pinSession($)
+      return {}
+    }
     if (words === 'dj') {
       const trouble = await openGame($)
       if (!trouble) openDeck($)

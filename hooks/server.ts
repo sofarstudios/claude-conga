@@ -4,7 +4,7 @@ import { fitName } from './club'
 import { config } from '../config'
 import { clear, dataDir, isWorkingCopy, lineDir, setLine } from './files'
 import { add, addReady, bookOf, prepare, type Book, type Ready } from './picture'
-import { readSketch } from './sketch'
+import { marked, readSketch } from './sketch'
 import { forgetSound } from './player'
 import { lookOf, setStyle, style, styleOf, wordFor, type Style } from './style'
 
@@ -135,7 +135,7 @@ export async function keepName($: EngineInterface, text: string) {
   await $.store.delete('name').catch(() => {})
 }
 
-const onlyShapes = (sketch: string) => sketch.split('\n').filter(row => readSketch(row).length).join('\n')
+const onlyShapes = (sketch: string) => marked(sketch).split('\n').filter(row => readSketch(row).length).join('\n')
 
 /** Sends a drawing: its shapes only, never Claude's plan, which can repeat what the person typed. */
 export async function share($: EngineInterface, ticket: string, sketch: string, where: string): Promise<Said> {

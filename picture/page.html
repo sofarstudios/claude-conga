@@ -15,10 +15,12 @@ const sample=(d,step=5)=>{el.setAttribute('d',d);const n=el.getTotalLength(),k=M
 const strokes=d=>{const parts=d.match(/[Mm][^Mm]*/g)||[];if(parts.length<2)return[sample(d)];let from=0,so='';return parts.map(p=>{so+=p;el.setAttribute('d',so);const to=el.getTotalLength(),n=to-from-.02,k=Math.max(2,Math.ceil(n/5)),a=from+.01;from=to;return n>0?Array.from({length:k+1},(_,i)=>{const q=el.getPointAtLength(a+n*i/k);return[q.x,q.y]}):[]})}
 const oval=(x,y,a,b,r=0)=>{const n=Math.max(16,Math.ceil((a+b)*.7));return Array.from({length:n+1},(_,i)=>{const t=i/n*TAU,u=Math.cos(t)*a,v=Math.sin(t)*b;return[x+u*Math.cos(r)-v*Math.sin(r),y+u*Math.sin(r)+v*Math.cos(r)]})}
 const normals=p=>p.map((_,i)=>{const a=p[Math.max(0,i-1)],b=p[Math.min(p.length-1,i+1)],l=Math.hypot(b[0]-a[0],b[1]-a[1])||1;return[-(b[1]-a[1])/l,(b[0]-a[0])/l]})
-const items=[]
+/** The form: the thing asked for. Only this is measured, joined to the strip and handed over. What is around it is a layer of its own, behind it: see `setting`. */
+let items=[]
 /** A limb's two sides, from its middle line and its width at each point of it. */
 const limbOf=(o,mid,ws)=>{const n=normals(mid),L=mid.map((p,i)=>[p[0]+n[i][0]*ws[i]/2,p[1]+n[i][1]*ws[i]/2]),Q=mid.map((p,i)=>[p[0]-n[i][0]*ws[i]/2,p[1]-n[i][1]*ws[i]/2]);return Object.assign(o,{mid,n,ws,L,Q,pts:[...L,...Q.slice().reverse()]})}
-for(const it of SKETCH){try{const col=it.colour,tex=it.texture
+const form=items,setting=[]
+for(const it of SKETCH){items=it.isAround?setting:form;try{const col=it.colour,tex=it.texture
   if(it.kind==='oval'){items.push({kind:'oval',col,tex,pts:oval(it.x,it.y,it.rx,it.ry,it.tilt)});continue}
   if(it.kind==='dots'){for(const[x,y]of it.spots)items.push({kind:'oval',col,pts:oval(x,y,it.r,it.r)});continue}
   for(const mid of strokes(it.d)){
@@ -26,9 +28,13 @@ for(const it of SKETCH){try{const col=it.colour,tex=it.texture
   if(mid.length<3)continue
   if(it.kind==='line'){items.push({kind:'line',col,mid,width:it.width});continue}
   items.push(limbOf({kind:'limb',col,tex,width:Math.max(it.width,it.end)},mid,mid.map((_,i)=>it.width+(it.end-it.width)*i/(mid.length-1))))}}catch{}}
+items=form
 const box=o=>{const p=o.pts??o.mid,xs=p.map(q=>q[0]),ys=p.map(q=>q[1]);o.b=[Math.min(...xs),Math.min(...ys),Math.max(...xs),Math.max(...ys)];o.cx=(o.b[0]+o.b[2])/2;o.cy=(o.b[1]+o.b[3])/2;o.rx=Math.max(1,(o.b[2]-o.b[0])/2);o.ry=Math.max(1,(o.b[3]-o.b[1])/2)}
 // Each has its own luck, so that it comes out the same whatever else is drawn.
-items.forEach((o,i)=>{box(o);o.seed=(first+i*7919)%2147483646+1})
+for(const all of[items,setting])all.forEach((o,i)=>{box(o);o.seed=(first+i*7919)%2147483646+1})
+/** What the styles draw behind the form. What would be cut by a fold is left out, as the next drawing knows nothing of it. */
+let around=[]
+const beside=tall=>setting.filter(o=>{o.isAround=true;o.gaps=[];return o.b[3]<H-60&&(!tall||o.b[1]>tall)})
 /** What the styles draw: all of it, unless a job leaves some out. */
 let shown=items
 /** How far a fold reaches into the canvas, at its top and at its bottom. */
@@ -93,11 +99,11 @@ function flat(){c.fillStyle=PAPER;c.fillRect(0,0,W,H);for(const o of shown)if(o.
 // ---------- 1. scratchy pen with loose washes
 function pen(){const INK='#1d1a1c';c.fillStyle=PAPER;c.fillRect(0,0,W,H)
   const wash={...HEX,yellow:'#edb94a',tan:'#d9a06c',green:'#7d9a5a',red:'#cf5a45',brown:'#94643f',dark:'#3a3f4c',orange:'#e08a4a',purple:'#8f6fa6',blue:'#5b86b5'}
-  for(const o of shown){seed=o.seed
-    if(!o.pts){nib(c,o.mid,o.width*(o.col==='silver'?.45:.75),{shake:1.6,colour:o.col==='white'?'#fff8e8':o.width>=12?wash[o.col]:INK});continue}
+  for(const o of[...around,...shown]){seed=o.seed;const quiet=o.isAround?.62:1 // what is around it is in a finer pen and a thinner wash
+    if(!o.pts){nib(c,o.mid,quiet*o.width*(o.col==='silver'?.45:.75),{shake:1.6,colour:o.col==='white'?'#fff8e8':o.width>=12?wash[o.col]:INK});continue}
     fill(c,o.pts,PAPER)
     // the wash misses the line a little and pools at its edge
-    const paint=wash[o.col]+(o.col==='white'?'':'c8')
+    const paint=wash[o.col]+(o.col==='white'?'':o.isAround?'94':'c8')
     clipTo(c,o.pts.map(p=>[p[0]+1,p[1]+1]),()=>openAt(o,()=>{c.translate(-6,-5);fill(c,o.pts,paint);c.globalAlpha=.32;c.strokeStyle=wash[o.col];c.lineWidth=12;trace(c,o.pts);c.closePath();c.stroke()}))
     // at a join it runs right up to the edge, so that no pale seam shows
     if(o.gaps.length)clipTo(c,o.pts,()=>{c.beginPath();for(const[x,y,r]of o.gaps){c.moveTo(x+r,y);c.arc(x,y,r,0,TAU)}c.fillStyle=paint;c.fill()})
@@ -105,14 +111,14 @@ function pen(){const INK='#1d1a1c';c.fillStyle=PAPER;c.fillRect(0,0,W,H)
     const small=Math.min(o.rx,o.ry)<34
     if(o.kind==='limb'){for(let i=2;i<o.mid.length-1;i+=small?3:2){const len=o.ws[i]*(.2+.4*noise(i*.23+o.width)),n=o.n[i],down=n[1]*.7+n[0]*.5<0?1:-1,e=down>0?o.Q[i]:o.L[i];if(calm(e[1])>R())nib(c,sample(`M${e[0]} ${e[1]}l${n[0]*len*down+R()*6} ${n[1]*len*down+R()*8}`,4),2,{shake:.8,taper:.5})}}
     else if(!small)clipTo(c,o.pts,()=>{const runs=(ang,gap,th,w)=>{const u=[Math.cos(ang),Math.sin(ang)],v=[-u[1],u[0]],L=Math.hypot(o.rx,o.ry);for(let k=-L;k<L;k+=gap){let run=[];const end=()=>{if(run.length>3)nib(c,run,w,{shake:1.3,taper:.35});run=[]};for(let t=-L;t<L;t+=6){const x=o.cx+u[0]*t+v[0]*k,y=o.cy+u[1]*t+v[1]*k;shade(o,x,y)+(noise(k*.7+t*.02+50)-.5)*.35>th+(1-calm(y))*1.2?run.push([x,y]):end()}end()}};runs(-.85,9,.33,2.3);runs(-.25,10,.66,2)})
-    openAt(o,()=>{nib(c,o.pts,small?4:5.5,{shake:2.2,heavy:.7,taper:0,colour:INK});if(!small)nib(c,o.pts,1.8,{shake:4.5,taper:0,colour:INK})})}
+    openAt(o,()=>{nib(c,o.pts,quiet*(small?4:5.5),{shake:2.2,heavy:.7,taper:0,colour:INK});if(!small&&!o.isAround)nib(c,o.pts,1.8,{shake:4.5,taper:0,colour:INK})})}
   seed=first
   for(let i=0;i<70;i++){c.fillStyle=INK;c.beginPath();c.arc(R()*W,R()*H,R()*R()*3.4,0,TAU);c.fill()}
   paper(c,0,.16,.002)}
 // ---------- 2. engraving: tone made only of lines that swell
 function engraving(){const INK='#1a1512';c.fillStyle=PAPER;c.fillRect(0,0,W,H)
   const swell=(p,dark)=>{const k=R()*4000;c.strokeStyle=INK;c.lineCap='butt';for(let i=1;i<p.length;i++){const t=dark(p[i][0],p[i][1],i)+(noise(k+i*.2)-.5)*.06;if(t<.05)continue;c.lineWidth=Math.min(6.6,.7+6.2*t);c.beginPath();c.moveTo(...p[i-1]);c.lineTo(p[i][0]+.3,p[i][1]);c.stroke()}}
-  for(const o of shown){seed=o.seed
+  for(const o of[...around,...shown]){seed=o.seed
     if(!o.pts){const ink=o.col==='white'?PAPER:INK;nib(c,o.mid,o.width*(o.col==='silver'?.4:.8),{shake:.3,vary:.5,taper:.4,colour:ink});continue}
     fill(c,o.pts,PAPER);const base=Math.pow(1-lum(HEX[o.col]),1.35)*1.05,depth=o.col==='white'||Math.min(o.rx,o.ry)<34?.2:.42
     if(o.kind==='limb'){for(let i=1;i<o.mid.length;i+=1){const p=[],n=o.n[i],h=o.ws[i]/2,tx=n[1],ty=-n[0];if(i%2&&o.width>30||o.width<=30){for(let s=-1;s<=1.01;s+=.1){const bow=(1-s*s)*h*.34;p.push([o.mid[i][0]+n[0]*h*s+tx*bow,o.mid[i][1]+n[1]*h*s+ty*bow])}const lit=n[0]*.6+n[1]*.75;swell(p,(x,y,j)=>{const s=-1+j*.1;return Math.max(0,base*.75+s*lit*.55+Math.abs(s)**4*.25-.08)})}}}
@@ -125,7 +131,7 @@ function engraving(){const INK='#1a1512';c.fillStyle=PAPER;c.fillRect(0,0,W,H)
 function print(){const A='#ff5a3c',B='#12499b',ink={orange:[.8,0],purple:[.5,.45],blue:[0,.78],yellow:[.42,0],brown:[.85,.55],tan:[.55,.06],green:[.1,.62],dark:[.35,1],white:[0,0],red:[1,.12],pink:[.62,0],cream:[.14,0],silver:[0,.3]}
   const make=()=>{const k=document.createElement('canvas');k.width=W;k.height=H;const g=k.getContext('2d',{willReadFrequently:true});g.fillStyle='#fff';g.fillRect(0,0,W,H);return g},pa=make(),pb=make(),line=make();line.clearRect(0,0,W,H)
   const grey=t=>{const v=Math.round(255*(1-Math.max(0,Math.min(1,t))));return`rgb(${v},${v},${v})`}
-  for(const o of shown){seed=o.seed;const[a,b]=ink[o.col]
+  for(const o of[...around,...shown]){seed=o.seed;const[a,b]=ink[o.col]
     if(!o.pts){if(o.col==='white'){for(const g of[pa,pb])nib(g,o.mid,o.width,{shake:.4,colour:'#fff'});line.globalCompositeOperation='destination-out';nib(line,o.mid,o.width,{shake:.4});line.globalCompositeOperation='source-over'}else nib(line,o.mid,o.width*.8,{shake:.6,colour:'#000'});continue}
     line.globalCompositeOperation='destination-out';fill(line,o.pts,'#000');line.globalCompositeOperation='source-over'
     for(const[g,t,s]of[[pa,a,.25],[pb,b,.42]]){const G=g.createLinearGradient(o.b[0],o.b[1],o.b[2],o.b[3]);G.addColorStop(0,grey(t-.12*(t>0)));G.addColorStop(.5,grey(t));G.addColorStop(1,grey(t+s*(o.col==='white'?.4:1)));fill(g,o.pts,G)}
@@ -145,6 +151,7 @@ function party(){
   // What the fold cuts goes on past it, so that no band of light runs along the fold.
   const past=o=>o.past??=o.pts.map(([x,y])=>[x,y>=H-4?y+500:y<=4?y-500:y])
   c.fillStyle=GROUND;c.fillRect(0,0,W,H);c.lineJoin='round'
+  // ----- the setting
   { // the figure stands in its own light
     const g=layer(.25);for(const o of shown)if(o.pts){g.fillStyle=spread(g,o);trace(g,o.pts);g.closePath();g.fill()}
     c.globalCompositeOperation='lighter';c.globalAlpha=.42;c.filter='blur(46px)';c.drawImage(g.canvas,0,-OUT,W,H+2*OUT);c.filter='none';c.globalAlpha=1;c.globalCompositeOperation='source-over'}
@@ -161,6 +168,17 @@ function party(){
     rings.globalAlpha=1;rings.globalCompositeOperation='destination-in';const L=rings.createLinearGradient(0,0,0,H),at=y=>Math.max(0,Math.min(1,y/H))
     L.addColorStop(at(FOLD),'#0000');L.addColorStop(at(FOLD+150),'#000');L.addColorStop(at(H-FOLD-150),'#000');L.addColorStop(at(H-FOLD),'#0000');rings.fillStyle=L;rings.fillRect(0,-OUT,W,H+2*OUT)
     c.globalCompositeOperation='lighter';c.drawImage(rings.canvas,0,-OUT,W,H+2*OUT);c.globalCompositeOperation='source-over'}
+  { // what Claude drew around it: dark glass with one soft tube of light round it, and nothing white hot, which is for the form
+    const g=layer()
+    for(const o of around){seed=o.seed;const[deep,light,next]=uv[o.col]
+      if(!o.pts){nib(g,o.mid,Math.max(4,o.width*.7),{shake:2,vary:.3,colour:spread(g,o)});continue}
+      const small=Math.min(o.rx,o.ry)<34
+      clipTo(g,o.pts,()=>{g.globalCompositeOperation='destination-out';g.fillRect(0,-OUT,W,H+2*OUT)})
+      fill(c,o.pts,GROUND);c.globalAlpha=small?.75:.3;fill(c,o.pts,small?next:deep);if(!small){c.globalAlpha=.2;fill(c,o.pts,next)}c.globalAlpha=1
+      if(o.tex)clipTo(g,o.pts,()=>texture(o,p=>nib(g,p,3,{shake:2,taper:0,colour:light+'90'}),(x,y,r)=>spot(g,x,y,r,light+'90')))
+      nib(g,o.pts.concat(o.pts.slice(0,3)),small?3:5,{shake:2,vary:.3,taper:0,colour:spread(g,o)})}
+    if(around.length){c.globalCompositeOperation='lighter';c.filter='blur(14px)';c.globalAlpha=.4;c.drawImage(g.canvas,0,-OUT);c.filter='none';c.globalCompositeOperation='source-over';c.globalAlpha=.8;c.drawImage(g.canvas,0,-OUT);c.globalAlpha=1}}
+  // ----- the form
   const tubes=layer(),hot=layer()
   for(const o of shown){seed=o.seed
     if(!o.pts){const at=seed;nib(tubes,o.mid,Math.max(7,o.width),{shake:2,vary:.3,colour:uv[o.col][1]});seed=at;nib(hot,o.mid,Math.max(2.4,o.width*.3),{shake:2,vary:.3,colour:'#fff'});continue}
@@ -177,7 +195,8 @@ function party(){
     for(const[g,w,colour]of[[tubes,small?5.5:9,light],[hot,small?2:3.2,'#fff']]){seed=at;g.save();for(const[x,y,r]of o.gaps){g.beginPath();g.rect(0,-OUT,W,H+2*OUT);g.arc(x,y,r,0,TAU);g.clip('evenodd')}nib(g,edge,w,{shake:2,vary:.3,taper:0,colour});g.restore()}}
   c.globalCompositeOperation='lighter';for(const[b,a]of[[26,.6],[7,.55]]){c.filter='blur('+b+'px)';c.globalAlpha=a;c.drawImage(tubes.canvas,0,-OUT)}
   c.filter='none';c.globalAlpha=1;c.globalCompositeOperation='source-over';c.drawImage(tubes.canvas,0,-OUT);c.globalAlpha=.9;c.drawImage(hot.canvas,0,-OUT);c.globalAlpha=1}
-const inkIn=what=>{shown=what;seed=first;({pen,engraving,print,party})[STYLE]()}
+/** Each style draws two layers: first the setting, which is what is around the form and all that the style itself puts there, then the form. A bare page has neither. */
+const inkIn=what=>{shown=what;around=what.length?beside(given.above||given.strip?FOLD:0):[];seed=first;({pen,engraving,print,party})[STYLE]()}
 </script>
 <script>
 // ---------- pictures as rows of red, green and blue
