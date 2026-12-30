@@ -32,7 +32,7 @@ const title = atom({ plugin: 'conga', key: 'title' } as const, '' as Title)
 async function goTo($: EngineInterface, to: string) {
   if (to !== lineName) leaveBooth($)
   await enter($, to)
-  await update($, isIn, () => to).catch(() => {})
+  await update($, isIn, () => to, { lasts: 'transcript' }).catch(() => {})
   void followLine($).catch(() => {})
 }
 // The rulers: a blank of known pixels in a known count of cells, the rest measured.
@@ -1050,6 +1050,18 @@ async function followLine($: EngineInterface, isMain = false) {
   const had = await read($, title)
   if (isMain || (had && had !== config.sessionTitle)) await giveTitle($, config.lineSession.main)
 }
+/** /clear and a restart can make the game forget the line and the name it gave, while the sidebar still shows that name. So it is read there, and the line it names is the one they are in. */
+async function recall($: EngineInterface) {
+  let name: string | undefined = await read($, title)
+  if (!name) {
+    const said = await $.tool.call({ tool: 'mcp__ccd_session_mgmt__get_session', session_id: 'self' } as any).catch(() => undefined)
+    name = /title\\*"\s*:\s*\\*"([^"\\]*)/.exec(JSON.stringify(said) ?? '')?.[1]
+  }
+  const [front] = config.lineSession.title.split('{number}'), line = name?.startsWith(front!) ? lineFrom(name.slice(front!.length)) : undefined
+  if (!line && name !== config.lineSession.main && name !== config.sessionTitle) return // a name of their own
+  await update($, title, () => name!, { lasts: 'transcript' })
+  if (line && lineName === EVERYONE && !await read($, isIn) && !turn && !waiting && !finished?.unsent) await goTo($, line)
+}
 /** One after the other, or two quick changes could end the wrong way round. A name it has already is not given again, so one the person picks stays until they change lines. */
 const giveTitle = ($: EngineInterface, to: string) => (naming = naming.then(() => rename($, to)).catch(() => {}))
 async function rename($: EngineInterface, to: string) {
@@ -1357,6 +1369,7 @@ export const register: Register = on => {
     if (words === 'uninstall' || words === 'uninstall yes' || isFull(words)) return uninstall($, isFull(words)) // at once: typing the word is the answer
     if (await isElsewhere($)) return { text: config.command.desktopOnly.text }
     void playedVersion($).catch(() => {})
+    if (await server($)) await recall($).catch(() => {})
     let said: string | undefined
     if (/^style\b/.test(words) && await server($)) return { text: await changeStyle($, words.slice(5)) }
     if (words === 'line') return { text: `${await server($) ? hereWords() : config.alone}.` }
