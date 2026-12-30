@@ -1,6 +1,6 @@
 import { atom, read, update } from 'claude-code'
 import type { EngineInterface, Register } from 'claude-code'
-import type { AtLine, InLine, Pin, Playing } from '../types'
+import type { AtLine, InLine, Pin, Playing, HasLines } from '../types'
 import { config } from '../config'
 import { clubButton, clubCard, clubField, clubHead, clubPlace, clubTag, clubWords, NAME_FIT } from './club'
 import { handNote, hazeRows, hazeSvg, tileBox, tilesToLoad, type Cell, type Tile } from './layout'
@@ -28,6 +28,8 @@ const isAtLine = atom({ plugin: 'conga', key: 'isAtLine' } as const, false as At
 const isIn = atom({ plugin: 'conga', key: 'isIn' } as const, '' as InLine)
 /** Whether the button that pins this session is in the bar. */
 const pin = atom({ plugin: 'conga', key: 'pin' } as const, 'none' as Pin)
+/** This session has opened others for lines, so it is the main one. */
+const hasLines = atom({ plugin: 'conga', key: 'hasLines' } as const, false as HasLines)
 async function goTo($: EngineInterface, to: string) {
   if (to !== lineName) leaveBooth($)
   await enter($, to)
@@ -1020,7 +1022,7 @@ async function nameSession($: EngineInterface) {
   if (isNamed) return
   isNamed = true
   if (lineName !== EVERYONE && await server($)) return giveTitle($, forLine(config.lineSession.title, lineName))
-  await giveTitle($, await $.store.get('hasLines').catch(() => false) ? config.lineSession.main : config.sessionTitle)
+  await giveTitle($, await read($, hasLines) === true ? config.lineSession.main : config.sessionTitle)
 }
 async function giveTitle($: EngineInterface, title: string) {
   isNamed = true
@@ -1342,7 +1344,7 @@ export const register: Register = on => {
         if (!made.room) return { text: made.error ?? 'No new line could be made.' }
         to = made.room as string
         if (await lineSession($, to)) {
-          await $.store.set('hasLines', true).catch(() => {})
+          await update($, hasLines, () => true, { lasts: 'transcript' })
           if (lineName === EVERYONE) await giveTitle($, config.lineSession.main)
           return { text: forLine(config.lineSession.made, to) }
         }
