@@ -124,7 +124,7 @@ export const config = {
   goMs: 950,
   /** The first button of all, and what the bar says while it is there. */
   playButton: 'Play',
-  playBar: 'Press Play to join the party',
+  playBar: 'Press Play to join the conga line',
   /** At the front of all the bar says in a private line. The main line goes without saying. */
   front: 'Conga Line {number}',
   /** What /conga line says. {line} is what they would type. */
