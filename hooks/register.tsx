@@ -1451,7 +1451,7 @@ export const register: Register = on => {
     const mine = turn
     const isTyped = ['composer', 'bridge', 'sdk', 'unclassified'].includes(e.origin.kind)
     if (!mine || mine.isDev || !isTyped || e.command || e.isMeta || isForClaude(e.text)) return next(e)
-    if (mine.isTimeUp) return { drop: 'Time is up. Your piece is shared as soon as Claude has drawn it.' }
+    if (mine.isTimeUp) return { drop: 'Time is up. Your piece is shared as soon as it is drawn.' }
     // Claude is mid-answer: this would join that answer, so it cannot be the game's.
     if (e.turnId && !gameTurns.has(e.turnId)) return { drop: 'Claude is still replying. Send this again when it has finished.' }
     const images = await readImages($, e.attachments ?? [])
@@ -1594,7 +1594,7 @@ export const register: Register = on => {
           call: config.lastCall,
           isAsking: !!mine.isAskingToCancel,
           isDrawing: !!mine.isDrawing && !news && !mine.isDev && !mine.isAskingToCancel,
-          label: mine.isAskingToCancel ? 'Throw this drawing away?' : news ? news : mine.isDev ? config.gameBar.dev : mine.isInking ? config.gameBar.inking : mine.isDrawing ? config.gameBar.drawing : mine.shown ? config.gameBar.drawn : yourTurn(),
+          label: mine.isAskingToCancel ? 'Throw this drawing away?' : news ? news : mine.isDev ? config.gameBar.dev : mine.isInking ? config.gameBar.inking : mine.isDrawing ? (playerName ? drawing(playerName) : config.gameBar.drawing) : mine.shown ? config.gameBar.drawn : yourTurn(),
         }} />
         {isMaker && !mine.ticket && !mine.isAskingToCancel && <Button key="dev" label={mine.isDev ? 'Back to game' : 'Dev'} onPress={() => toggleDev($, mine)} />}
         {!mine.isAskingToCancel && sounding}

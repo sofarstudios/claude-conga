@@ -119,7 +119,7 @@ export const config = {
   /** Coming to a line that is further ahead than this, a player gets only its newest pieces: each takes a few seconds to ink. */
   piecesToFetch: 12,
   /** What the game bar says, by state, always with the ball in front. */
-  gameBar: { ball: '🪩', idle: 'Claude Conga', updated: 'Claude Conga updated to {version}', start: 'Open', starting: 'Loading', drawing: 'Claude is drawing', someone: '{name} is drawing', drawn: 'Keep going or share it.', inking: 'Inking', sharing: 'Sharing', unshared: 'Your drawing is not shared yet', yours: 'Your turn {name}!', leave: 'Leave', pass: 'Pass', dev: 'Dev mode' },
+  gameBar: { ball: '🪩', idle: 'Claude Conga', updated: 'Claude Conga updated to {version}', start: 'Open', starting: 'Loading', drawing: 'Drawing', someone: '{name} is drawing', drawn: 'Keep going or share it.', inking: 'Inking', sharing: 'Sharing', unshared: 'Your drawing is not shared yet', yours: 'Your turn {name}!', leave: 'Leave', pass: 'Pass', dev: 'Dev mode' },
   full: { width: 1920, height: 1080 },
   small: { width: 800, height: 450 },
   /** How long everything takes to move from one step of the start to the next. */
