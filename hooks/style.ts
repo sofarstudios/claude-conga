@@ -13,6 +13,8 @@ export type Style = {
   isPaper?: boolean
   /** The handwriting on the bare canvas. */
   note: string
+  /** The player's own marker on it. */
+  marker: string
   /** The live sketch's lines, and how strongly it is coloured in. */
   pencil: { line: string; fill: number }
   /** Its own colours, for those Claude draws in: the depth of a body, the light at its edge, and what that shifts to across the page. The live sketch is in the light ones. Without them it is drawn in those of hooks/sketch.ts. */
@@ -29,8 +31,8 @@ const lights = {
 } as const
 
 export const styles = {
-  party: { name: 'Party', word: 'party', ink: 'party', ground: '#0e0820', note: '#ffffff', pencil: { line: '#e3d9ff', fill: 0.55 }, folder: '-party', lights },
-  classic: { name: 'Classic', word: 'classic', ink: 'pen', ground: '#f1e9d8', isPaper: true, note: '#55565c', pencil: { line: '#55565c', fill: 0.28 }, folder: '' },
+  party: { name: 'Party', word: 'party', ink: 'party', ground: '#0e0820', note: '#ffffff', marker: '#ffffff', pencil: { line: '#e3d9ff', fill: 0.55 }, folder: '-party', lights },
+  classic: { name: 'Classic', word: 'classic', ink: 'pen', ground: '#f1e9d8', isPaper: true, note: '#55565c', marker: '#17171a', pencil: { line: '#55565c', fill: 0.28 }, folder: '' },
 } satisfies Record<string, Style>
 
 /** The look of the line on show. */

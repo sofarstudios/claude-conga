@@ -260,6 +260,20 @@ If a current drawing is given, give the whole drawing again, changed as asked, k
     again: 'Keep what is around it, after the line AROUND, unless the person asks for a change there.',
   },
 
+  /** The marker for the bare page: how thick it is, on the canvas, the button that has Claude draw to it, and what Claude is told. */
+  marker: {
+    thick: 13,
+    button: 'Draw',
+    guide: `The person also drew on the page with a marker, by hand and in a hurry. Each stroke is given as points in canvas coordinates.
+- The marks say where things are: the place, size, pose, tilt and proportions of the main shapes. Work out which part of the thing each stroke stands for, then draw that part there, to within about 40 px. A big belly, a small head far to the left or one long arm is what they want: keep it, even where natural proportions or a central place would be different.
+- They are a rough plan, not lines of your drawing. Draw the thing properly over them, with everything it needs that they left out, and do not copy the wobble, the gaps or the marks themselves.
+- What runs off the bottom in their marks is what you hand over.
+- Strip hand-offs are still picked up exactly, and led into the nearest fitting part of what they planned.
+- Leave the space they left empty: anything around the thing goes well clear of the marks.
+- With no words, the marks are the prompt: decide what they look most like, together with the strip, and draw that.
+- In the # line, say first which part each main stroke became.`,
+  },
+
   /** One character cell in CSS pixels, used until the pane has measured it. Rather too wide: that crops the sides a little, where too narrow leaves a gap. */
   fallbackCell: { width: 9, height: 20 },
 }

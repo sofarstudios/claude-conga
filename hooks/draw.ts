@@ -1,12 +1,13 @@
 // One drawing: ask Claude for a sketch, then have it inked.
 import type { EngineInterface } from 'claude-code'
 import { config } from '../config'
+import { inPoints, type Marks } from './marks'
 import { ink } from './picture'
 import { marked, readSketch, unmarked } from './sketch'
 import type { Style } from './style'
 
 export type Attached = { mediaType: string; base64: string }
-export type Job = { dir: string; version: number; stripHeight: number; prompt: string; sketch?: string; images: Attached[]; signal?: AbortSignal; onText?: (text: string) => void; onInk?: (sketch: string) => void; look?: () => Style; model?: string; measure?: boolean; /** The first of its line: nothing above to carry on from. */ isFirst?: boolean }
+export type Job = { dir: string; version: number; stripHeight: number; prompt: string; marks?: Marks; sketch?: string; images: Attached[]; signal?: AbortSignal; onText?: (text: string) => void; onInk?: (sketch: string) => void; look?: () => Style; model?: string; measure?: boolean; /** The first of its line: nothing above to carry on from. */ isFirst?: boolean }
 export type Drawn =
   | { ok: true; sketch: string; modelMs: number; inkMs: number; tokens: number; isCut: boolean }
   | { ok: false; error: string; isCancelled?: boolean }
@@ -31,7 +32,8 @@ export async function draw($: EngineInterface, job: Job): Promise<Drawn> {
     content.push(words('The hand-offs to pick up, left to right, where they cross the bottom of the strip:\n' + (await $.fs.read(`${job.dir}/edges.txt`))))
   if (job.sketch) content.push(words('The current drawing:\n' + unmarked(job.sketch)))
   for (const image of job.images) content.push(words('An image the person attached, to reinterpret:'), picture(image.mediaType, image.base64))
-  content.push(words(`The person's prompt${job.isFirst ? '' : ', written while looking at the strip'}: ${job.prompt || '(none, only the attached image)'}`))
+  if (job.marks?.length) content.push(words(config.marker.guide), words('The strokes:\n' + inPoints(job.marks)))
+  content.push(words(`The person's prompt${job.isFirst ? '' : ', written while looking at the strip'}: ${job.prompt || (job.marks?.length ? '(none, only their marks)' : '(none, only the attached image)')}`))
   content.push(words(job.sketch ? config.around.again : config.around.kinds[Math.floor(Math.random() * config.around.kinds.length)]))
 
   const asked = await $.clock.now()

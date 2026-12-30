@@ -8,6 +8,7 @@ import { fog, pencil, readSketch, type Item } from './sketch'
 import { isHeld, leaveBooth, movedOn, setBooth, watchBooth } from './booth'
 import { deck, freshDeck } from './deck'
 import { isPlayingMusic, isSoundOn, playhead, pressSound, pulse, setDesk, startMusic, stopMusic, touch, warmMusic } from './player'
+import { isStroke, marksPicture, type Marks } from './marks'
 import { blurSvg, clearing, drawingNote, fading, glowing, hopping, layerSvg, nightLayout, paperSvg, swaying, type Layer, type Pulse, type Step } from './night'
 import { BAR_KEY, barPin, barSpeaker, soundKey, toolLayout } from './stage'
 import { style, styles, type Style } from './style'
@@ -116,6 +117,8 @@ type Turn = {
   /** The shorthand of the version on show, for Claude to change. */
   drawn?: string
   isDrawing?: boolean
+  /** What they drew on the bare page with the marker, for Claude to draw to. */
+  marks?: Marks
   /** What Claude has sketched so far, while it draws; `lines` is how many could be read. */
   sketch?: { text: string; lines: number }
   isInking?: boolean
@@ -459,6 +462,28 @@ async function markDrawn($: EngineInterface, where = 'alone') {
 
 /** Draws every prompt that is waiting, together, and says in a line how it went. */
 async function drawWaiting($: EngineInterface, stopped: AbortSignal | undefined): Promise<string> {
+  while (turn?.isDrawing && underway) await underway // one that the Draw button began
+  const now = drawNow($, stopped)
+  underway = now.catch(() => {})
+  return now
+}
+let underway: Promise<unknown> | undefined
+/** The Draw button: Claude draws to the marks, and to what stands in the chat box, if anything does. */
+async function pressDraw($: EngineInterface, mine: Turn) {
+  if (mine.isDrawing || mine.isTimeUp || mine.waiting.length) return
+  mine.waiting.push({ prompt: '', images: [] })
+  const box = await $.prompt.read().catch(() => undefined), typed = box?.text.trim() ?? ''
+  if (typed && !typed.startsWith('/') && !isForClaude(typed)) {
+    mine.waiting.at(-1)!.prompt = typed
+    await $.prompt.fill({ text: '' }).catch(() => {})
+  }
+  if (turn !== mine) return
+  const before = mine.shown, said = await drawWaiting($, undefined)
+  if (turn !== mine) return
+  if (mine.shown === before) tell($, said)
+  void suggest($)
+}
+async function drawNow($: EngineInterface, stopped: AbortSignal | undefined): Promise<string> {
   const mine = turn
   if (!mine) return 'That turn is over, so this was not drawn.'
   const batch = mine.waiting.splice(0)
@@ -478,7 +503,7 @@ async function drawWaiting($: EngineInterface, stopped: AbortSignal | undefined)
   const drawn = await draw($, {
     dir: mine.dir, version, stripHeight: mine.stripHeight, sketch: mine.drawn, isFirst: mine.isFirst,
     look: () => mine.look ?? style,
-    prompt: batch.map(b => b.prompt).join('\nThen: '), images, signal: stop.signal,
+    prompt: batch.map(b => b.prompt).filter(Boolean).join('\nThen: '), marks: mine.drawn ? undefined : mine.marks, images, signal: stop.signal,
     onText: text => {
       if (turn !== mine) return
       const lines = readSketch(text, false).length
@@ -502,6 +527,7 @@ async function drawWaiting($: EngineInterface, stopped: AbortSignal | undefined)
   if (drawn.ok) {
     mine.drawn = drawn.sketch
     mine.shown = version
+    mine.marks = undefined
     getReady($, mine)
     void keepHeld($, mine)
     timings.push({ version, model: config.model, effort: config.effort, modelMs: drawn.modelMs, inkMs: drawn.inkMs, tokens: drawn.tokens, images: images.length, isCut: drawn.isCut, characters: drawn.sketch.length, sketchSteps: sketchTimes })
@@ -1613,7 +1639,8 @@ export const register: Register = on => {
         {isMaker && !mine.ticket && !mine.isAskingToCancel && <Button key="dev" label={mine.isDev ? 'Back to game' : 'Dev'} onPress={() => toggleDev($, mine)} />}
         {!mine.isAskingToCancel && sounding}
         {opening}
-        {!mine.isAskingToCancel && !mine.shown && inviting /* then Share takes its place */}
+        {!mine.isAskingToCancel && !mine.shown && !mine.marks && inviting /* then Draw or Share takes its place */}
+        {!mine.isAskingToCancel && !mine.shown && !!mine.marks && !mine.isDrawing && !mine.isTimeUp && isOpen && <Button key="draw" label={config.marker.button} variant="primary" onPress={() => { void pressDraw($, mine) }} />}
         {!mine.isAskingToCancel && mine.shown > 0 && <Button key="submit" label="Share" variant="primary" onPress={() => { void submit($, mine) }} />}
         {mine.isAskingToCancel && <Button key="keep" label="Keep drawing" onPress={() => { mine.isAskingToCancel = false; $.ui.invalidate('ui.render') }} />}
         {mine.isAskingToCancel
@@ -1673,6 +1700,14 @@ export const register: Register = on => {
       return next(e)
     }
     if (e.element === 'ball') { openDeck($); return next(e) }
+    if (e.element === 'marker') {
+      const { n, points } = e.data as { n: number; points: unknown }, mine = turn, marks = mine?.marks ?? []
+      if (mine && !mine.shown && !mine.isDrawing && isStroke(points) && Number.isInteger(n) && n >= 0 && n <= marks.length && n < 200) {
+        mine.marks = [...marks.slice(0, n), points, ...marks.slice(n + 1)]
+        $.ui.invalidate('ui.render')
+      }
+      return next(e)
+    }
     if (presses[e.element]) { presses[e.element]!(); return next(e) }
     if (e.element === 'slide') { void land($); return next(e) }
     if (e.element === 'name') {
@@ -1730,7 +1765,7 @@ export const register: Register = on => {
           </Box>
         )
       })()
-      const hint = e.surface === 'desktop' && !mine.isDrawing && !mine.shown && (mine.isFirst || !(await drawnIn($)).includes(mine.line ?? 'alone')) && (() => {
+      const hint = e.surface === 'desktop' && !mine.isDrawing && !mine.shown && !mine.marks && (mine.isFirst || !(await drawnIn($)).includes(mine.line ?? 'alone')) && (() => {
         const { Svg } = $.ui.resolve(e)
         const words = mine.isFirst ? config.firstHere : config.firstTime
         const top = mine.isFirst ? 0 : Math.ceil((frame.rows * mine.stripHeight) / 1080), space = (frame.rows - top) * cell.height
@@ -1741,6 +1776,15 @@ export const register: Register = on => {
           </Box>
         )
       })()
+      // The marker, on the bare page only. Once Claude draws, the marks pale under its pencil, and the finished drawing takes their place.
+      const isBare = !mine.shown && !mine.isTimeUp, sheetWide = (frame.rows * cell.height * 16) / 9 / cell.width /* the canvas, without the spare columns at its sides */, spot = { position: 'absolute', top: 0, width: frame.columns, height: frame.rows } as const
+      const marked = isBare && !!mine.marks && (() => {
+        const { Svg } = $.ui.resolve(e), height = Math.round(frame.rows * cell.height), width = Math.round((height * 16) / 9), opacity = mine.isDrawing ? Math.max(0.12, Math.round((0.6 - (sketch?.lines ?? 0) * 0.02) * 100) / 100) : 1
+        return <Box key="marks" {...spot} left={0} justifyContent="center"><Svg source={marksPicture(mine.marks!, { width, height, thick: config.marker.thick, colour: look.marker, opacity })} alt="Your marks" width={width} height={height} /></Box>
+      })()
+      const marking = isBare && !mine.isDrawing && !mine.isDev && <Box key="marking" {...spot} left={frame.left + (frame.columns - sheetWide) / 2} width={sheetWide}>
+        <Client key="marker" module="./marker.tsx" width="100%" height="100%" props={{ columns: sheetWide, rows: frame.rows, ...config.full, strip: mine.isFirst ? 0 : mine.stripHeight, thick: config.marker.thick, colour: look.marker, held: (mine.marks ?? []).map(p => p.length) }} />
+      </Box>
       return (
         <Box flexDirection="column" width="100%" height={Math.max(e.props.scroll.bodyRows, (above?.shown ?? 0) + frame.rows)} overflow="hidden" backgroundColor={blur && !look.isPaper ? config.startScreen.background : look.ground}>
           {e.surface === 'desktop' && measure($, e)}
@@ -1749,9 +1793,11 @@ export const register: Register = on => {
           <Box key="page" width="100%" height={frame.rows} flexShrink={0} overflow="hidden" backgroundColor={look.ground}>
             <Box position="absolute" top={0} left={frame.left} width={frame.columns} height={frame.rows}>
               <Image source={{ png }} columns={frame.columns} rows={frame.rows} alt="Your piece so far" />
+              {marked}
               {live}
             </Box>
             {hint}
+            {marking}
           </Box>
           <Box key="page-end" width="100%" height={e.props.scroll.bodyRows} flexShrink={0} overflow="hidden" backgroundColor={look.ground}>{await bare($, e, e.props.scroll.bodyRows, cell, look)}</Box>
           {await deckOver($, e, cell, isStill, e.props.scroll.offset)}
