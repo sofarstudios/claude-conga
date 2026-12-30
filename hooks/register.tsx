@@ -1019,7 +1019,11 @@ let isNamed = !config.sessionTitle
 async function nameSession($: EngineInterface) {
   if (isNamed) return
   isNamed = true
-  const title = lineName === EVERYONE || !await server($) ? config.sessionTitle : forLine(config.lineSession.title, lineName)
+  if (lineName !== EVERYONE && await server($)) return giveTitle($, forLine(config.lineSession.title, lineName))
+  await giveTitle($, await $.store.get('hasLines').catch(() => false) ? config.lineSession.main : config.sessionTitle)
+}
+async function giveTitle($: EngineInterface, title: string) {
+  isNamed = true
   // The desktop sidebar keeps its own name, which only the app's tool changes. A terminal has no such tool.
   const inApp: any = await $.tool.call({ tool: 'mcp__ccd_session_mgmt__set_session_title', session_id: 'self', title } as any)
     .catch((error: unknown) => ({ deny: String(error) }))
@@ -1337,7 +1341,11 @@ export const register: Register = on => {
         const made = await call($, 'POST', '/rooms', undefined, '')
         if (!made.room) return { text: made.error ?? 'No new line could be made.' }
         to = made.room as string
-        if (await lineSession($, to)) return { text: forLine(config.lineSession.made, to) }
+        if (await lineSession($, to)) {
+          await $.store.set('hasLines', true).catch(() => {})
+          if (lineName === EVERYONE) await giveTitle($, config.lineSession.main)
+          return { text: forLine(config.lineSession.made, to) }
+        }
         madeHere.add(to)
         said = `New conga line created at /conga ${numberOf(to)}.`
       }
