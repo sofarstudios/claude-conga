@@ -71,7 +71,7 @@ async function remake($: EngineInterface, where: string, to: Style, edits: numbe
 /** What players see of a line's name: only ever its number. */
 export const numberOf = (line: string) => line.replace('CONGA-', '')
 /** `CONGA-5412` from what follows /conga: 5412, #5412 or the whole name. Nothing when it is not one. */
-export const lineFrom = (words: string) => { const n = /^(?:conga-|#)?(\d{1,6})$/i.exec(words.trim())?.[1]; return n && `CONGA-${Number(n)}` }
+export const lineFrom = (words: string) => { const n = /^(?:conga-|#|line\s+)?(\d{1,6})$/i.exec(words.trim())?.[1]; return n && `CONGA-${Number(n)}` }
 
 export type Said = { status: number; error?: string; [k: string]: any }
 export async function ask($: EngineInterface, method: string, path: string, body: object | undefined, where: string | undefined, headers: Record<string, string>): Promise<Said> {

@@ -1,6 +1,6 @@
 import { atom, read, update } from 'claude-code'
 import type { EngineInterface, Register } from 'claude-code'
-import type { AtLine, InLine, Pin, Playing, HasLines } from '../types'
+import type { AtLine, InLine, Pin, Playing, Title } from '../types'
 import { config } from '../config'
 import { clubButton, clubCard, clubField, clubHead, clubPlace, clubTag, clubWords, NAME_FIT } from './club'
 import { handNote, hazeRows, hazeSvg, tileBox, tilesToLoad, type Cell, type Tile } from './layout'
@@ -28,12 +28,12 @@ const isAtLine = atom({ plugin: 'conga', key: 'isAtLine' } as const, false as At
 const isIn = atom({ plugin: 'conga', key: 'isIn' } as const, '' as InLine)
 /** Whether the button that pins this session is in the bar. */
 const pin = atom({ plugin: 'conga', key: 'pin' } as const, 'none' as Pin)
-/** This session has opened others for lines, so it is the main one. */
-const hasLines = atom({ plugin: 'conga', key: 'hasLines' } as const, false as HasLines)
+const title = atom({ plugin: 'conga', key: 'title' } as const, '' as Title)
 async function goTo($: EngineInterface, to: string) {
   if (to !== lineName) leaveBooth($)
   await enter($, to)
   await update($, isIn, () => to).catch(() => {})
+  void followLine($).catch(() => {})
 }
 // The rulers: a blank of known pixels in a known count of cells, the rest measured.
 const RULER = { columns: 250, widthPx: 1200, rows: 200, heightPx: 2400 }
@@ -1013,6 +1013,7 @@ async function pressOpen($: EngineInterface) {
 }
 
 let isNamed = !config.sessionTitle
+let naming = Promise.resolve()
 
 /**
  * Names the session once per load, so a name the person picks later is left alone. Only after a piece is shared:
@@ -1021,16 +1022,26 @@ let isNamed = !config.sessionTitle
 async function nameSession($: EngineInterface) {
   if (isNamed) return
   isNamed = true
-  if (lineName !== EVERYONE && await server($)) return giveTitle($, forLine(config.lineSession.title, lineName))
-  await giveTitle($, await read($, hasLines) === true ? config.lineSession.main : config.sessionTitle)
+  if (await server($)) await followLine($)
+  if (!await read($, title)) await giveTitle($, config.sessionTitle)
 }
-async function giveTitle($: EngineInterface, title: string) {
+/** The session is called after the line it shows. In the main line it has the plain name, or none yet, until it has been in another or opened one; from then on it is Main. */
+async function followLine($: EngineInterface, isMain = false) {
+  if (lineName !== EVERYONE) return giveTitle($, forLine(config.lineSession.title, lineName))
+  const had = await read($, title)
+  if (isMain || (had && had !== config.sessionTitle)) await giveTitle($, config.lineSession.main)
+}
+/** One after the other, or two quick changes could end the wrong way round. A name it has already is not given again, so one the person picks stays until they change lines. */
+const giveTitle = ($: EngineInterface, to: string) => (naming = naming.then(() => rename($, to)).catch(() => {}))
+async function rename($: EngineInterface, to: string) {
+  if (!config.sessionTitle || await read($, title) === to) return
   isNamed = true
+  await update($, title, () => to, { lasts: 'transcript' })
   // The desktop sidebar keeps its own name, which only the app's tool changes. A terminal has no such tool.
-  const inApp: any = await $.tool.call({ tool: 'mcp__ccd_session_mgmt__set_session_title', session_id: 'self', title } as any)
+  const inApp: any = await $.tool.call({ tool: 'mcp__ccd_session_mgmt__set_session_title', session_id: 'self', title: to } as any)
     .catch((error: unknown) => ({ deny: String(error) }))
   const isDone = inApp.deny === undefined && !inApp.isError
-  if (!isDone) await $.command.run({ command: 'rename', args: title }).catch(() => {})
+  if (!isDone) await $.command.run({ command: 'rename', args: to }).catch(() => {})
   await note($, { renamed: { isDone, said: JSON.stringify(inApp).slice(0, 400) } })
 }
 
@@ -1038,8 +1049,8 @@ async function giveTitle($: EngineInterface, title: string) {
 const forLine = (words: string, line: string) => words.replace('{number}', numberOf(line))
 /** Opens a session of its own for a line just made, under this one in the sidebar. False where the app has no such thing or will not have it; then the line opens here. */
 async function lineSession($: EngineInterface, line: string) {
-  const { title, ask, background } = config.lineSession
-  const said: any = await $.tool.call({ tool: 'mcp__ccd_session__start_session', initiation: 'user_asked', context: 'fresh', use_worktree: false, title: forLine(title, line), name: `conga-line-${numberOf(line)}`, prompt: forLine(ask, line), background: forLine(background, line) } as any)
+  const { title: name, ask, background } = config.lineSession
+  const said: any = await $.tool.call({ tool: 'mcp__ccd_session__start_session', initiation: 'user_asked', context: 'fresh', use_worktree: false, title: forLine(name, line), name: `conga-line-${numberOf(line)}`, prompt: forLine(ask, line), background: forLine(background, line) } as any)
     .catch((error: unknown) => ({ deny: String(error) }))
   const isDone = said.deny === undefined && !said.isError
   await $.fs.write(`${await dataDir($)}/line-session.json`, JSON.stringify({ isDone, said }).slice(0, 2000)).catch(() => {}) // a file of its own: the new session writes the other one too
@@ -1062,7 +1073,6 @@ async function openLine($: EngineInterface, number: string) {
   await goTo($, line)
   const trouble = await openGame($)
   if (trouble) await update($, isPlaying, () => true, { lasts: 'transcript' }) // nobody is looking yet: the bar has Open
-  isNamed = true
   return forLine(trouble ? config.lineSession.closed : config.lineSession.here, line)
 }
 
@@ -1344,8 +1354,7 @@ export const register: Register = on => {
         if (!made.room) return { text: made.error ?? 'No new line could be made.' }
         to = made.room as string
         if (await lineSession($, to)) {
-          await update($, hasLines, () => true, { lasts: 'transcript' })
-          if (lineName === EVERYONE) await giveTitle($, config.lineSession.main)
+          await followLine($, true)
           return { text: forLine(config.lineSession.made, to) }
         }
         madeHere.add(to)
@@ -1353,6 +1362,7 @@ export const register: Register = on => {
       }
       if (to !== lineName) leaveLine($)
       await goTo($, to!)
+      if (words === 'main') void followLine($, true)
     }
     const trouble = await openGame($) ?? said
     // Nothing to say when it worked: the pane is there to see.
