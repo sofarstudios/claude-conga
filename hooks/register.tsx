@@ -5,9 +5,9 @@ import { config } from '../config'
 import { clubButton, clubCard, clubField, clubHead, clubPlace, clubTag, clubWords, NAME_FIT } from './club'
 import { handNote, hazeRows, hazeSvg, tileBox, tilesToLoad, type Cell, type Tile } from './layout'
 import { fog, pencil, readSketch, type Item } from './sketch'
-import { isHeld, leaveBooth, setBooth, watchBooth } from './booth'
+import { isHeld, leaveBooth, movedOn, setBooth, watchBooth } from './booth'
 import { deck, freshDeck } from './deck'
-import { isPlayingMusic, isSoundOn, playhead, pressSound, pulse, setDesk, startMusic, stopMusic, warmMusic } from './player'
+import { isPlayingMusic, isSoundOn, playhead, pressSound, pulse, setDesk, startMusic, stopMusic, touch, warmMusic } from './player'
 import { blurSvg, clearing, drawingNote, fading, glowing, hopping, layerSvg, nightLayout, paperSvg, swaying, type Layer, type Pulse, type Step } from './night'
 import { BAR_KEY, barPin, barSpeaker, soundKey, toolLayout } from './stage'
 import { style, styles, type Style } from './style'
@@ -214,7 +214,7 @@ let isDeckOpen = false
 // The line's look changes under nobody's hands, and everything with it at once: also what was inked of the drawing under way.
 setScreen({ isShown: () => !!turn || !!finished, isBusy: () => !!turn || !!waiting?.offer || !!finished?.isJoining || !!finished?.unsent || landing, onWorn: () => { inked = undefined; if (isAtEnd) landing = true } })
 setBooth(() => isDeckOpen, () => isDeckOpen && isUp)
-setDesk(() => isDeckOpen || isHeld()) // while they are at it the rounds stay as they choose
+setDesk(() => isDeckOpen || isHeld(), movedOn) // while they are at it a round they chose stays longer
 /** The turn that was offered while the sound tool was open, which shut it once. */
 let offered: unknown
 /** The room's sound button as last drawn, or its waves would start again whenever something else changes. */
@@ -233,6 +233,7 @@ async function switchSound($: EngineInterface) {
   $.ui.invalidate('ui.render')
 }
 function openDeck($: EngineInterface) {
+  if (!isDeckOpen) touch()
   isDeckOpen = isParty = true
   watchBooth($); freshDeck(); warmMusic($, true); $.ui.invalidate('ui.render')
 }

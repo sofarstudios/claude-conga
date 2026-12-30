@@ -3,7 +3,7 @@
 import type { EngineInterface } from 'claude-code'
 import { config } from '../config'
 import { guest, guestFrom, playedNow, setGuest } from './groove'
-import { changed, follow, isPlayingMusic } from './player'
+import { changed, follow, isPlayingMusic, LOOP, moveOn } from './player'
 import { call, lineDj, lineName, playerName, server } from './server'
 
 /** Who the server says is the DJ, and whether that is this player. */
@@ -20,7 +20,7 @@ export function setBooth(open: () => boolean, seen: () => boolean) { isOpen = op
 
 /** Somebody else is the DJ, so nothing on the desk can be changed. */
 export const isOthers = () => !!dj && !isMine
-/** The rounds stay as they were chosen, instead of following one another. */
+/** Somebody is the DJ, so a round stays longer before the next one comes. */
 export const isHeld = () => isMine || !!guest
 export const othersWords = () => config.dj.others.replace('{name}', dj ?? '')
 
@@ -28,8 +28,20 @@ export const othersWords = () => config.dj.others.replace('{name}', dj ?? '')
 export function mixed($: EngineInterface, isQuick = false) {
   arrive($) // first, or the change would be forgotten with the line before
   changed($, isQuick)
-  isDirty = true
+  isDirty = true; moveAt = undefined
   watchBooth($)
+}
+/** The rounds moved on by themselves, so the others hear of it from the DJ. */
+export function movedOn() { if (isMine) isDirty = true }
+/** A DJ with the sound off hears no round end, so for the others theirs go by the clock. */
+let moveAt: number | undefined
+function keepMoving($: EngineInterface, now: number) {
+  if (!isMine || isPlayingMusic()) return void (moveAt = undefined)
+  moveAt ??= now + LOOP * config.dj.times
+  if (now < moveAt) return
+  moveAt = now + LOOP * config.music.times
+  moveOn()
+  $.ui.invalidate('ui.render')
 }
 /** Given up, by leaving the line or by hiding the panel for a while. Closing the app does the same after half a minute, by saying nothing more. Closing the tool is seen in `step`. */
 export function leaveBooth($: EngineInterface) {
@@ -78,6 +90,7 @@ async function step($: EngineInterface) {
         return void (await call($, 'DELETE', '/dj', undefined, here))
       }
     } else if (isSeen() && !dj && !isMine && playerName && now >= claimAt) isDirty = true // first in gets it
+    keepMoving($, now)
     if (isDirty ? now - sentAt >= config.dj.leastMs : isMine && now - sentAt >= config.dj.keepMs) {
       if (!playerName) return void (isDirty = false) // the server wants a name for the others to see
       const wasDirty = isDirty
