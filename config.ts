@@ -18,7 +18,7 @@ export const config = {
       how: 'Type /conga style party or /conga style classic',
       row: 'Show this line in {name}',
       main: 'The main line is always Classic. Start your own with /conga new to change its style.',
-      done: 'Line {number} is now in {name}.',
+      done: 'Line {number} is changing to {name}.',
       no: 'The style could not be changed.',
     },
   },

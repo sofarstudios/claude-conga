@@ -15,7 +15,7 @@ import { draw, type Attached } from './draw'
 import { clear, dataDir, isWorkingCopy, lineDir } from './files'
 import { firstPage, ink, inkLive, join, start, startFrom, type Made, type Ready } from './picture'
 import { dealName } from './names'
-import { call, dropName, enter, EVERYONE, filedAs, joinReady, keepName, lookHere, numberOf, playerName, readName, readyPiece, restyle, lineName, lineFrom, server, share, showLive, sync, tidyName, type Live, wear } from './server'
+import { call, dropName, enter, EVERYONE, filedAs, joinReady, keepName, lookHere, numberOf, playerName, readName, readyPiece, restyle, lineName, lineFrom, server, setScreen, share, showLive, sync, tidyName, type Live, wear } from './server'
 import { check } from './check'
 import { checkComputer, checkVersion, endUpdateNews, isElsewhere, isFull, isGone, missing, noticeUpdate, outdated, playedVersion, uninstallGame, updatedTo, updateGame } from './version'
 
@@ -85,7 +85,7 @@ function pencilled($: EngineInterface, e: any, { items, ink, strip, top }: { ite
   const height = Math.round(frame.rows * cell.height), width = Math.round((height * 16) / 9)
   return (
     <Box key="sketch" position="absolute" top={top} left={frame.left} width={frame.columns} height={frame.rows} justifyContent="center">
-      <Svg source={pencil(items, { width, height, strip, paper: style.ground, ...style.pencil })} alt="The drawing so far" width={width} height={height} />
+      <Svg source={pencil(items, { width, height, strip, paper: style.ground, ...style.pencil, lights: style.lights })} alt="The drawing so far" width={width} height={height} />
     </Box>
   )
 }
@@ -96,7 +96,7 @@ function fogged($: EngineInterface, e: any, { items, strip, top }: { items: Item
   const key = `${rollsFrom ?? JSON.stringify(items)} ${width} ${height} ${style.word}` // while it rolls it stays as it is, or it would start again
   return (
     <Box key="fog" position="absolute" top={top} left={frame.left} width={frame.columns} height={frame.rows} justifyContent="center">
-      <Svg source={once('fog', key, () => fog(pencil(items, { width, height, strip, paper: style.ground, ...style.pencil }), { ground: style.ground, blur: config.haze, strip, rollMs: rollsFrom && config.fogMs }))} alt="A drawing in the fog" width={width} height={height} />
+      <Svg source={once('fog', key, () => fog(pencil(items, { width, height, strip, paper: style.ground, ...style.pencil, lights: style.lights }), { ground: style.ground, blur: config.haze, strip, rollMs: rollsFrom && config.fogMs }))} alt="A drawing in the fog" width={width} height={height} />
     </Box>
   )
 }
@@ -149,7 +149,7 @@ let turn: Turn | undefined
 type Offer = { look?: Style; isFirst: boolean; ticket: string; stripHeight: number; dir: string; startBy: number; ready: Promise<Made> }
 let waiting: { isElsewhere?: boolean; isQueued?: boolean; ahead?: number; by?: string; /** When the time of whoever is drawing is up, if the server says. */ until?: number; stripHeight: number; offer?: Offer } | undefined
 /** What is kept of a turn on the server, so that it can be picked up again after the app was closed. */
-type Held = { seenAt?: number; ticket: string; line: string; /** What `line` was called before. */ room?: string; at: string; dir?: string; stripHeight?: number; endsAt?: number; shown?: number; tries?: number; drawn?: string; isFirst?: boolean }
+type Held = { seenAt?: number; ticket: string; line: string; /** What `line` was called before. */ room?: string; at: string; dir?: string; stripHeight?: number; endsAt?: number; shown?: number; tries?: number; drawn?: string; isFirst?: boolean; look?: string }
 /** The piece just submitted, on show until the next turn. `unsent` is its turn until the server has the drawing: should that fail, it can be sent again. */
 let finished: { dir: string; stripHeight: number; shown: number; isJoining: boolean; isAfterLine?: boolean; error?: string; unsent?: Turn } | undefined
 /** Set when a piece was just shared: the view starts at the newest piece. */
@@ -211,6 +211,8 @@ let isInRoom = false
 /** They came to the lobby from the line, so the room dissolves into view as one. */
 let isRoomNew = false
 let isDeckOpen = false
+// The line's look changes under nobody's hands, and everything with it at once: also what was inked of the drawing under way.
+setScreen({ isShown: () => !!turn || !!finished, isBusy: () => !!turn || !!waiting?.offer || !!finished?.isJoining || !!finished?.unsent || landing, onWorn: () => { inked = undefined; if (isAtEnd) landing = true } })
 setBooth(() => isDeckOpen, () => isDeckOpen && isUp)
 setDesk(() => isDeckOpen || isHeld()) // while they are at it the rounds stay as they choose
 /** The turn that was offered while the sound tool was open, which shut it once. */
@@ -573,8 +575,8 @@ function dropHeld($: EngineInterface) {
   void myHeldKey($).then(key => $.store.delete(key)).catch(() => {})
 }
 
-async function keepHeld($: EngineInterface, { ticket, line, dir, stripHeight, endsAt, shown, tries, drawn, isFirst }: Turn) {
-  if (ticket) await hold($, { ticket, line: line!, at: await filedAs($), dir, stripHeight, endsAt, shown, tries, drawn, isFirst })
+async function keepHeld($: EngineInterface, { ticket, line, dir, stripHeight, endsAt, shown, tries, drawn, isFirst, look }: Turn) {
+  if (ticket) await hold($, { ticket, line: line!, at: await filedAs($), dir, stripHeight, endsAt, shown, tries, drawn, isFirst, look: look?.word })
 }
 
 /** Turns left open when the app was closed or the game reloaded: the first there is time for is carried on, and the others are given back. Those of windows still open are left alone. */
@@ -607,7 +609,9 @@ async function carryOn($: EngineInterface, held: Held) {
     return false
   }
   if (held.line !== lineName) await goTo($, held.line)
-  const mine: Turn = { ticket: held.ticket, line: lineName, dir: held.dir, stripHeight: held.stripHeight!, endsAt: held.endsAt!, shown: held.shown ?? 0, tries: held.tries ?? 0, drawn: held.drawn, isFirst: held.isFirst, waiting: [], alarm: 0 }
+  const look = Object.values(styles).find(s => s.word === held.look)
+  if (look) await wear($, look)
+  const mine: Turn = { look, ticket: held.ticket, line: lineName, dir: held.dir, stripHeight: held.stripHeight!, endsAt: held.endsAt!, shown: held.shown ?? 0, tries: held.tries ?? 0, drawn: held.drawn, isFirst: held.isFirst, waiting: [], alarm: 0 }
   open($, mine, mine.endsAt - now)
   await keepHeld($, mine)
   return true
@@ -657,8 +661,8 @@ async function askTurn($: EngineInterface, mine: NonNullable<typeof waiting>): P
   if (said.status !== 200 && said.status !== 202) return said.error ?? 'the conga line did not answer.'
   if (said.status === 200) {
     const now = await $.clock.now(), dir = `${await dataDir($)}/turns/${now}`
-    const look = lookHere(said.style)
-    await wear($, look)
+    const look = finished ? style : lookHere(said.style) // over the line, all stays in the look that is on show, and changes with it later
+    if (!finished) await wear($, look)
     mine.offer = { look, isFirst: !said.from, ticket: said.ticket, stripHeight: said.stripHeight, dir, startBy: now + said.msLeft, ready: startFrom($, said.from, said.stripHeight, dir) }
     await hold($, { ticket: said.ticket, line: lineName, at: await filedAs($) })
   } else {
@@ -748,7 +752,7 @@ async function changeStyle($: EngineInterface, said: string) {
   if (!to) return how
   const trouble = await restyle($, to)
   if (trouble) return trouble
-  void sync($, () => true, () => $.ui.invalidate('ui.render')).then(() => { if (isAtEnd) landing = true; $.ui.invalidate('ui.render') })
+  void sync($)
   $.ui.invalidate('ui.render')
   return done.replace('{number}', numberOf(lineName)).replace('{name}', to.name)
 }
@@ -1568,7 +1572,7 @@ export const register: Register = on => {
         const height = Math.round(frame.rows * cell.height), width = Math.round((height * 16) / 9)
         return (
           <Box key="sketch" position="absolute" top={0} left={0} width={frame.columns} height={frame.rows} justifyContent="center">
-            <Svg source={pencil(readSketch(sketch.text, false), { width, height, strip: mine.stripHeight, paper: look.ground, ...look.pencil })} alt="Claude's sketch so far" width={width} height={height} />
+            <Svg source={pencil(readSketch(sketch.text, false), { width, height, strip: mine.stripHeight, paper: look.ground, ...look.pencil, lights: look.lights })} alt="Claude's sketch so far" width={width} height={height} />
           </Box>
         )
       })()

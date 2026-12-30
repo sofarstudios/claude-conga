@@ -58,9 +58,9 @@ export function fog(sketch: string, { ground, blur, strip, rollMs }: { ground: s
 }
 
 /** The live sketch, in pencil: see-through where nothing is drawn, faint where it meets the strip, its newest line drawing itself. */
-export function pencil(items: Item[], { width, height, strip, paper, line: grey, fill }: { width: number; height: number; strip: number; paper: string; line: string; fill: number }) {
+export function pencil(items: Item[], { width, height, strip, paper, line: grey, fill, lights }: { width: number; height: number; strip: number; paper: string; line: string; fill: number; lights?: Record<string, readonly string[]> }) {
   const draw = (it: Item): string => {
-    const tint = palette[it.colour]
+    const tint = lights?.[it.colour]?.[1] ?? palette[it.colour]
     if (it.kind === 'line') return `<path d="${it.d}" stroke="${grey}" stroke-width="${Math.min(5, it.width)}"/>`
     if (it.kind === 'limb') {
       const w = Math.round((it.width + it.end) / 2)

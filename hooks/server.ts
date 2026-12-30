@@ -3,7 +3,7 @@ import type { EngineInterface } from 'claude-code'
 import { fitName } from './club'
 import { config } from '../config'
 import { clear, dataDir, isWorkingCopy, lineDir, setLine } from './files'
-import { add, addReady, bookOf, prepare, type Ready } from './picture'
+import { add, addReady, bookOf, prepare, type Book, type Ready } from './picture'
 import { readSketch } from './sketch'
 import { forgetSound } from './player'
 import { lookOf, setStyle, style, styleOf, styles, type Style } from './style'
@@ -31,14 +31,41 @@ export async function filedAs($: EngineInterface) {
 /** Goes to a line. Each keeps its pictures apart from the others, and from what was drawn alone. */
 export async function enter($: EngineInterface, name: string) {
   lineName = name
+  isFresh = true
   if (await filedAs($)) await wear($, styleOf(name))
 }
+/** Until the server has said what look the line has that they have just come to. */
+let isFresh = true
 
 /** Shows the line they are in with this look, from the folder that is kept in it. */
 export async function wear($: EngineInterface, look: Style) {
-  const at = await filedAs($), data = await dataDir($)
+  const dir = await folderOf($, lineName, look)
   setStyle(look)
-  setLine(`${data}/rooms/${at.replace(/^\w+:\/\//, '').replace(/[^\w.-]/g, '-')}/${lineName}${look.folder}`)
+  setLine(dir)
+}
+async function folderOf($: EngineInterface, name: string, look: Style) {
+  const at = await filedAs($)
+  return `${await dataDir($)}/rooms/${at.replace(/^\w+:\/\//, '').replace(/[^\w.-]/g, '-')}/${name}${look.folder}`
+}
+
+/** What the panel has up. `isShown`: something in the line's look, which then changes all at once. `isBusy`: a drawing under way or on its way into the line, which keeps the look it began in. `onWorn`: it has changed. */
+let screen = { isShown: () => false, isBusy: () => false, onWorn: () => {} }
+export function setScreen(to: typeof screen) { screen = to }
+let isRemaking = false
+/** Someone has changed the line's look while it is on show: all that is on show is inked in the new one out of sight, and only then does everything change, at once. Cut short or in the way of a drawing, it is taken up again the next time the line is asked after. */
+async function remake($: EngineInterface, where: string, to: Style, edits: number) {
+  if (isRemaking || screen.isBusy()) return
+  isRemaking = true
+  try {
+    const from = style, dir = await folderOf($, where, to), sizeOf = (b: Book) => (b.before ?? 0) + b.pieces.length
+    const isStillSo = () => lineName === where && style === from && !screen.isBusy()
+    const upTo = sizeOf(await bookOf($, await lineDir($))) // no further: they may not be meant to see what comes after
+    const trouble = await fill($, dir, where, upTo, edits, isStillSo, () => {})
+    if (trouble || !isStillSo() || sizeOf(await bookOf($, dir)) < sizeOf(await bookOf($, await lineDir($)))) return
+    await wear($, to)
+    screen.onWorn()
+    $.ui.invalidate('ui.render')
+  } finally { isRemaking = false }
 }
 
 /** What players see of a line's name: only ever its number. */
@@ -134,7 +161,7 @@ export async function restyle($: EngineInterface, to: Style): Promise<string | u
   const where = lineName, name = Object.entries(styles).find(([, look]) => look === to)![0]
   const { status, error } = await call($, 'POST', '/style', { style: name }, where)
   if (status !== 200) return (status !== 404 && error) || config.command.style.no
-  if (lineName === where) await wear($, to)
+  if (lineName === where && !screen.isShown()) await wear($, to)
 }
 
 let syncing: Promise<string | undefined> = Promise.resolve(undefined)
@@ -165,28 +192,39 @@ async function fetchNew($: EngineInterface, isWanted: (isTaken: boolean) => bool
   if (line.status !== 200) return line.error ?? 'The line could not be read.'
   if (lineName !== where) return // they went to another line meanwhile
   if (line.dj) lineDj = { where, at: await $.clock.now(), by: typeof line.dj.by === 'string' && line.dj.by ? line.dj.by : undefined, rev: Number(line.dj.rev) || 0 }
-  await wear($, lookHere(line.style)) // someone may have changed it
-  const dir = await lineDir($)
-  const total = line.pieces.length as number
+  const look = lookHere(line.style), edits = line.edits ?? 0 // someone may have changed it
+  const isLater = look !== style && !isFresh && screen.isShown()
+  if (!isLater) await wear($, look)
+  isFresh = false
+  const isOther = !!line.taken && (!line.by || line.by !== playerName)
+  const trouble = await fill($, await lineDir($), where, line.pieces.length, edits, () => isWanted(isOther), onPiece)
+  if (trouble) return trouble === STOPPED ? undefined : trouble
+  onLive({ isTaken: !!line.taken, by: line.by || undefined, endsAt: typeof line.msLeft === 'number' ? (await $.clock.now()) + line.msLeft : undefined, sketch: line.live?.sketch || undefined, isDone: line.live?.isDone === true, stripHeight: line.live?.stripHeight })
+  if (isLater) void remake($, where, look, edits).catch(() => {})
+}
+
+const STOPPED = 'stopped'
+/** Inks what the line `where` has and the folder `dir` does not, up to its piece `total`. Gives back what went wrong, or that it was not wanted any more. */
+async function fill($: EngineInterface, dir: string, where: string, total: number, edits: number, isWanted: () => boolean, onPiece: () => void): Promise<string | undefined> {
   let book = await bookOf($, dir), held = (book.before ?? 0) + book.pieces.length
   // Too far behind, or another line altogether: only the newest pieces are worth the wait.
   // Or a drawing was taken down: what is here still shows it.
-  if (held > total || total - held > config.piecesToFetch || (book.edits ?? 0) !== (line.edits ?? 0)) {
+  if (held > total || total - held > config.piecesToFetch || (book.edits ?? 0) !== edits) {
     for (const old of ['pieces', 'tiles']) await clear($, `${dir}/${old}`)
-    book = { pieces: [], height: 0, before: Math.max(0, total - config.piecesToFetch), edits: line.edits ?? 0 }
+    book = { pieces: [], height: 0, before: Math.max(0, total - config.piecesToFetch), edits }
     held = book.before!
     await $.fs.write(`${dir}/line.json`, JSON.stringify(book))
   }
   while (held < total) {
     const { status, pieces, error } = await call($, 'GET', `/lines/1/sketches?after=${held}`, undefined, where)
-    if (status !== 200 || !pieces.length) return error ?? 'The line could not be read.'
+    if (status !== 200 || !pieces?.length) return error ?? 'The line could not be read.'
     for (const piece of pieces) {
-      if (!isWanted(!!line.taken && (!line.by || line.by !== playerName))) return
+      if (held >= total) break
+      if (!isWanted()) return STOPPED
       const made = await add($, dir, piece.sketch, piece.stripHeight)
       if (!made.ok) return made.error
       held++
       onPiece()
     }
   }
-  onLive({ isTaken: !!line.taken, by: line.by || undefined, endsAt: typeof line.msLeft === 'number' ? (await $.clock.now()) + line.msLeft : undefined, sketch: line.live?.sketch || undefined, isDone: line.live?.isDone === true, stripHeight: line.live?.stripHeight })
 }

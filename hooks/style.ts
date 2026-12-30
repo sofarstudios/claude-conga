@@ -15,12 +15,21 @@ export type Style = {
   note: string
   /** The live sketch's lines, and how strongly it is coloured in. */
   pencil: { line: string; fill: number }
+  /** Its own colours, for those Claude draws in: the depth of a body, the light at its edge, and what that shifts to across the page. The live sketch is in the light ones. Without them it is drawn in those of hooks/sketch.ts. */
+  lights?: Record<string, readonly [string, string, string]>
   /** Added to the name of a line's folder. A new number when the ink changes, so that lines kept in the old one are inked anew. */
   folder: string
 }
 
+/** No tan and no olive: what is earthy elsewhere is coral, rose and wine under black light, and green is emerald. */
+const lights = {
+  yellow: ['#b03a00', '#ffe01a', '#ffa200'], orange: ['#9c1637', '#ff7a14', '#ff3d6e'], red: ['#7a0040', '#ff1f4b', '#ff1f9a'], pink: ['#8a0d86', '#ff45b5', '#c04dff'],
+  purple: ['#34109c', '#a44dff', '#5a6bff'], blue: ['#06279c', '#1a9dff', '#00e0ff'], green: ['#00505c', '#0cf296', '#00e6d0'], brown: ['#5a0f4a', '#ff5c3d', '#d62a9a'],
+  tan: ['#99204f', '#ff8b6e', '#ff5ca8'], cream: ['#d8449c', '#fff0a6', '#ffc4ea'], white: ['#5a6ad0', '#f4f8ff', '#bcd9ff'], silver: ['#2c3c9e', '#8fe6ff', '#ab90ff'], dark: ['#160a4e', '#5546ff', '#a22af0'],
+} as const
+
 export const styles = {
-  blackLight: { name: 'Party', word: 'party', ink: 'blacklight', ground: '#0e0820', note: '#ffffff', pencil: { line: '#cdbfff', fill: 0.4 }, folder: '-black-light-3' },
+  blackLight: { name: 'Party', word: 'party', ink: 'blacklight', ground: '#0e0820', note: '#ffffff', pencil: { line: '#e3d9ff', fill: 0.55 }, folder: '-black-light-4', lights },
   classic: { name: 'Classic', word: 'classic', ink: 'pen', ground: '#f1e9d8', isPaper: true, note: '#55565c', pencil: { line: '#55565c', fill: 0.28 }, folder: '' },
 } satisfies Record<string, Style>
 
