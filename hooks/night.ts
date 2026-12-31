@@ -5,7 +5,7 @@ import { config } from '../config'
 /** 0 Play, 1 the name for whoever has none, 2 the lobby: only with a queue. With none, the button on 0 or 1 says Loading and the turn itself is next, another screen with nothing in between. */
 export type Step = 0 | 1 | 2
 type Place = { x: number; y: number; k: number; o?: number }
-export type Layer = 'beams' | 'glow' | 'flecks' | 'ball' | 'name-1' | 'name-2'
+export type Layer = 'beams' | 'glow' | 'flecks' | 'flecks-2' | 'ball' | 'name-1' | 'name-2'
 
 /** The room's picture and the ball's own: how big they are, and where in each the ball's middle is. */
 const ROOM = { width: 1190, height: 2200, x: 595, y: 186 }, BALL = { width: 320, height: 332, x: 160, y: 186 }, SIGN = { width: 640, height: 140 }
@@ -25,7 +25,7 @@ export function nightLayout(width: number, height: number) {
   const sign = (step: Step, line: 0 | 1): Place => ({ x: mid - (SIGN.width / 2) * titleK[step]!, y: titleTop[step]! + line * 131 * titleK[step]!, k: titleK[step]!, o: step < 2 ? 1 : 0 })
   const fleckK = beamsAt(0).k, down = [0, 9, 26] // the lights sink a little as the ball goes up
   const at = (layer: Layer, step: Step): Place => layer === 'beams' || layer === 'glow' ? beamsAt(step)
-    : layer === 'flecks' ? { ...beamsAt(0), y: beamsAt(0).y + down[step]! * u, k: fleckK }
+    : layer === 'flecks' || layer === 'flecks-2' ? { ...beamsAt(0), y: beamsAt(0).y + down[step]! * u, k: fleckK }
     : layer === 'ball' ? { x: mid - BALL.x * size[step]!, y: ballAt[step]! - BALL.y * size[step]!, k: size[step]! }
     : sign(step, layer === 'name-1' ? 0 : 1)
   // Get In Line is as big as Play and where Play was, so that one turns into the other; the name is just above it.

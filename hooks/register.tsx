@@ -189,7 +189,7 @@ function hazed($: EngineInterface, e: any, { webp, whole, shown }: Haze, top: nu
 }
 
 /** The start screen's pictures, read once: the room in layers, the name's two words and the room out of focus. */
-const ART = { beams: 'room-beams', glow: 'room-glow', flecks: 'room-flecks', ball: 'room-ball', turning: 'room-ball-turning', blur: 'room-blur', paper: 'paper', 'name-1': 'name-1', 'name-2': 'name-2' }
+const ART = { beams: 'room-beams', glow: 'room-glow', flecks: 'room-flecks', 'flecks-2': 'room-flecks-2', ball: 'room-ball', turning: 'room-ball-turning', blur: 'room-blur', paper: 'paper', 'name-1': 'name-1', 'name-2': 'name-2' }
 let art: Promise<Record<keyof typeof ART, string>> | undefined
 function readArt($: EngineInterface) {
   return (art ??= Promise.all(Object.entries(ART).map(async ([key, file]) => [key, await $.fs.read(`${$.plugin.root}/starter/${file}.svg`).catch(() => '')])).then(all => Object.fromEntries(all)))
@@ -293,8 +293,10 @@ async function nightLayers($: EngineInterface, e: any, step: Step, names: Layer[
   const { Box, Svg } = $.ui.resolve(e), pictures = await readArt($), { at } = nightLayout(width, height), size = `${width} ${height}`
   if (!beat) delete layers.glow // next time it starts from where the music is then
   return names.map(name => {
-    const file = name === 'ball' && !isStill ? 'turning' : name, to = at(name, step), key = `${JSON.stringify(to)} ${size} ${file} ${!beat ? '' : name === 'glow' ? `${beat.kicks} ${beat.beat}` : name === 'flecks' ? `beat ${beat.beat}` : ''}`, was = layers[name]
-    if (was?.key !== key && pictures[file]) layers[name] = { key, to, size, source: layerSvg(beat && name === 'glow' ? glowing(pictures[file], beat) : beat && name === 'flecks' ? hopping(pictures[file], beat) : pictures[file], to, was?.size === size && !isStill && JSON.stringify(was.to) !== JSON.stringify(to) ? was.to : undefined, width, height) }
+    const file = name === 'ball' && !isStill ? 'turning' : name, to = at(name, step), key = `${JSON.stringify(to)} ${size} ${file} ${!beat ? '' : name === 'glow' ? `${beat.kicks} ${beat.beat}` : name.startsWith('flecks') ? `beat ${beat.beat}` : ''}`, was = layers[name]
+    if (was?.key !== key && pictures[file]) layers[name] = { key, to, size, source: layerSvg(beat && name === 'glow' ? glowing(pictures[file], beat) : beat && name.startsWith('flecks') ? hopping(pictures[file], beat) : pictures[file], to, was?.size === size && !isStill && JSON.stringify(was.to) !== JSON.stringify(to) ? was.to : undefined, width, height) }
+    // Where the name was there is room for more of them, once it has gone.
+    if (name === 'flecks-2' && !was && layers[name] && !isStill) layers[name]!.source = fading(layers[name]!.source, 'in')
     const source = layers[name] && comes(layers[name]!.source, isRoomNew && step === 2)
     return source && <Box key={`layer-${name}`} position="absolute" top={0} left={0}><Svg source={source} alt={name === 'name-1' ? 'Claude' : name === 'name-2' ? 'Conga' : ' '} width={width} height={height} /></Box>
   })
@@ -1900,7 +1902,8 @@ export const register: Register = on => {
       offered = waiting?.offer
       if (step === 0) warmMusic($)
       const { from } = toStep($, step, isStill), beat = isStill || isDeckOpen ? undefined : pulse(await $.clock.now()), first = words === config.startButton ? config.playButton : words
-      const drawnLayers = await nightLayers($, e, step, ['beams', ...(beat ? ['glow'] as const : []), 'flecks', 'ball', ...(step < 2 || from !== undefined ? ['name-1', 'name-2'] as const : [])], width, height, isStill, beat)
+      if (step < 2) delete layers['flecks-2']
+      const drawnLayers = await nightLayers($, e, step, ['beams', ...(beat ? ['glow'] as const : []), 'flecks', ...(step === 2 ? ['flecks-2'] as const : []), 'ball', ...(step < 2 || from !== undefined ? ['name-1', 'name-2'] as const : [])], width, height, isStill, beat)
       const pill = tag ? clubTag(tag, 66 * place.u) : undefined, tick = `${width} ${height} ${beat?.beat}`, sway = (source: string) => (beat ? swaying(source, beat) : source), line = (key: string, px: number, inside: unknown) => <Box key={key} width="100%" height={up(px)} flexShrink={0} justifyContent="center">{inside as any}</Box>
       // The name, its headline and Get In Line dissolve into view, and there they stay: once pressed, the button says Loading until it is their turn, or until a queue takes them to the lobby.
       const who = (isGone = false) => {
