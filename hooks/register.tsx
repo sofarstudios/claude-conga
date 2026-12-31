@@ -560,7 +560,7 @@ async function drawNow($: EngineInterface, stopped: AbortSignal | undefined): Pr
 const nth = (place: number) => place + ((place % 100 > 10 && place % 100 < 14) ? 'th' : ['th', 'st', 'nd', 'rd'][place % 10] ?? 'th')
 const aheadLines = (ahead = 0) => (ahead ? config.lobby.more : config.lobby.next).map(line => line.replace('{n}', nth(ahead + 1)))
 /** The same in the bar, where nothing ends in a full stop. */
-const aheadWords = (ahead?: number) => aheadLines(ahead).join(' ').replace(/\.$/, '')
+const aheadWords = (ahead?: number) => (ahead ? aheadLines(ahead).join(' ').replace(/\.$/, '') : config.lobby.nextInBar)
 /** What someone who gave no name is called while they draw: nobody is just someone. */
 let stranger = ''
 const nameOf = (by?: string) => by || (stranger ||= dealName())

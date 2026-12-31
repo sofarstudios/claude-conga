@@ -83,7 +83,7 @@ export const config = {
   /** To Get In Line while Claude is in the middle of an answer in the same chat. */
   chatBusy: 'Claude is still answering in this chat. Get in line when it is done',
   /** The lobby, big: where they are in line. {n} is their place, as in 2nd. */
-  lobby: { next: ['You are next', 'in line.'], more: ['You are {n}', 'in line.'], drawing: 'is drawing', turn: ['Your turn'], elsewhere: ['Your turn is open', 'in another window'] },
+  lobby: { next: ['You are next.'], nextInBar: 'You are next in line', more: ['You are {n}', 'in line.'], drawing: 'is drawing', turn: ['Your turn'], elsewhere: ['Your turn is open', 'in another window'] },
   /** In place of how many are ahead, while the player's own turn in another window holds up this one. */
   elsewhere: 'You have a turn open in another window',
   /** When a drawing was shared, but the line could not be fetched to show it in. */
