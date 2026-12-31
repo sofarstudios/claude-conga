@@ -255,7 +255,8 @@ const nameOf=col=>Object.keys(HEX).reduce((a,b)=>far(HEX[b],col)<far(HEX[a],col)
 function runs(img,y){
   const at=x=>[...img.rgb.subarray((y*img.w+x)*3,(y*img.w+x)*3+3)],hex=v=>'#'+v.map(n=>n.toString(16).padStart(2,'0')).join('')
   const out=[];let from=0
-  for(let x=1;x<=img.w;x++)if(x===img.w||apart(at(x),at(x-1))>10){if(x-from>=4)out.push([from,x,hex(at((from+x)>>1))]);from=x}
+  // Against where the run began, not only the pixel before: from white to paper is so little that a soft edge gets there in steps too small to see.
+  for(let x=1,start=at(0);x<=img.w;x++)if(x===img.w||apart(at(x),at(x-1))>10||apart(at(x),start)>10){start=x<img.w?at(x):start;if(x-from>=4)out.push([from,x,hex(at((from+x)>>1))]);from=x}
   // Join neighbours that only a soft edge kept apart.
   return out.reduce((all,r)=>{const p=all.at(-1);if(p&&far(p[2],r[2])<=10)p[1]=r[1];else all.push(r);return all},[]).slice(0,60)}
 /** The parts narrow enough to be a limb, each with its path down through the strip, `up` rows of it. */
