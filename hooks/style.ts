@@ -19,6 +19,8 @@ export type Style = {
   pencil: { line: string; fill: number }
   /** Its own colours, for those Claude draws in: the depth of a body, the light at its edge, and what that shifts to across the page. The live sketch is in the light ones. Without them it is drawn in those of hooks/sketch.ts. */
   lights?: Record<string, readonly [string, string, string]>
+  /** How big its pictures are in the side panel, if not as in the settings. Flat colours take little room, so they can be sharp. */
+  small?: { width: number; height: number }
   /** Added to the name of a line's folder. A new number when the ink changes, so that lines kept in the old one are inked anew. */
   folder: string
 }
@@ -31,7 +33,7 @@ const lights = {
 } as const
 
 export const styles = {
-  party: { name: 'Party', word: 'party', ink: 'party', ground: '#0e0820', note: '#ffffff', marker: '#ffffff', pencil: { line: '#e3d9ff', fill: 0.55 }, folder: '-party-2', lights },
+  party: { name: 'Party', word: 'party', ink: 'party', ground: '#0e0820', note: '#ffffff', marker: '#ffffff', pencil: { line: '#e3d9ff', fill: 0.55 }, folder: '-party-2', small: { width: 1280, height: 720 }, lights },
   classic: { name: 'Classic', word: 'classic', ink: 'pen', ground: '#f1e9d8', isPaper: true, note: '#55565c', marker: '#17171a', pencil: { line: '#55565c', fill: 0.28 }, folder: '' },
 } satisfies Record<string, Style>
 

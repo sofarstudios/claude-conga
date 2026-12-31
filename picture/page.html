@@ -141,7 +141,7 @@ function print(){const A='#ff5a3c',B='#12499b',ink={orange:[.8,0],purple:[.5,.45
   const press=(g,col,dx,dy)=>{g.globalCompositeOperation='source-in';g.fillStyle=col;g.fillRect(0,0,W,H);g.globalCompositeOperation='destination-out';for(let i=0;i<26000;i++){g.globalAlpha=.25+R()*.6;const s=.6+R()*1.7;g.fillRect(R()*W,R()*H,s,s)}g.globalAlpha=1;c.drawImage(g.canvas,dx,dy)}
   c.fillStyle=PAPER;c.fillRect(0,0,W,H);c.globalCompositeOperation='multiply'
   const one=plate(pa,.26,10),two=plate(pb,1.31,10);two.drawImage(line.canvas,0,0);press(one,A,7,5);press(two,B,0,0);c.globalCompositeOperation='source-over';paper(c,0,.12,.001)}
-// ---------- 4. party: one flat colour in every body, a tube of light round it, and rings of light round the big ones. What is in front hides what is behind, and nothing hangs in the air by itself
+// ---------- 4. party: one flat colour in every body, one line of light round it, in one colour, and rings of light round the big ones. What is in front hides what is behind, and nothing hangs in the air by itself
 function party(){
   const uv=LIGHTS // of each colour the depth, the light, and what that shifts to across the page
   const OUT=160 // the layers reach this far past the folds, so that no light dies there
@@ -168,7 +168,7 @@ function party(){
     rings.globalAlpha=1;rings.globalCompositeOperation='destination-in';const L=rings.createLinearGradient(0,0,0,H),at=y=>Math.max(0,Math.min(1,y/H))
     L.addColorStop(at(FOLD),'#0000');L.addColorStop(at(FOLD+150),'#000');L.addColorStop(at(H-FOLD-150),'#000');L.addColorStop(at(H-FOLD),'#0000');rings.fillStyle=L;rings.fillRect(0,-OUT,W,H+2*OUT)
     c.globalCompositeOperation='lighter';c.drawImage(rings.canvas,0,-OUT,W,H+2*OUT);c.globalCompositeOperation='source-over'}
-  { // what Claude drew around it: dark glass with one soft tube of light round it, and nothing white hot, which is for the form
+  { // what Claude drew around it: dark glass with one soft tube of light round it
     const g=layer()
     for(const o of around){seed=o.seed;const[deep,light,next]=uv[o.col]
       if(!o.pts){nib(g,o.mid,Math.max(4,o.width*.7),{shake:2,vary:.3,colour:spread(g,o)});continue}
@@ -179,21 +179,20 @@ function party(){
       nib(g,o.pts.concat(o.pts.slice(0,3)),small?3:5,{shake:2,vary:.3,taper:0,colour:spread(g,o)})}
     if(around.length){c.globalCompositeOperation='lighter';c.filter='blur(14px)';c.globalAlpha=.4;c.drawImage(g.canvas,0,-OUT);c.filter='none';c.globalCompositeOperation='source-over';c.globalAlpha=.8;c.drawImage(g.canvas,0,-OUT);c.globalAlpha=1}}
   // ----- the form
-  const tubes=layer(),hot=layer()
+  const tubes=layer()
   for(const o of shown){seed=o.seed
-    if(!o.pts){const at=seed;nib(tubes,o.mid,Math.max(7,o.width),{shake:2,vary:.3,colour:uv[o.col][1]});seed=at;nib(hot,o.mid,Math.max(2.4,o.width*.3),{shake:2,vary:.3,colour:'#fff'});continue}
-    const small=Math.min(o.rx,o.ry)<34,at=seed,[deep,light]=uv[o.col]
+    if(!o.pts){nib(tubes,o.mid,Math.max(10,o.width),{shake:1,vary:.12,taper:.04,colour:uv[o.col][1]});continue} // bold enough to be a line in the panel too
+    const small=Math.min(o.rx,o.ry)<34,[deep,light]=uv[o.col]
     clipTo(c,o.pts,()=>{
       if(Math.min(o.rx,o.ry)<22){fill(c,o.pts,light);return} // eyes, dots and sticks are light all through
-      fill(c,o.pts,deep);c.globalAlpha=.25;fill(c,o.pts,light);c.globalAlpha=1
-      if(o.tex&&!small)texture(o,p=>nib(c,p,4,{shake:2,taper:0,colour:light+'d0'}),(x,y,r)=>spot(c,x,y,r,light+'d0'))})
+      fill(c,o.pts,deep);c.globalAlpha=.25;fill(c,o.pts,light);c.globalAlpha=1})
     // light behind a body does not cross it
-    for(const g of[tubes,hot])clipTo(g,o.pts,()=>{g.globalCompositeOperation='destination-out';g.fillRect(0,-OUT,W,H+2*OUT)})
-    for(const g of[tubes,hot]){g.globalCompositeOperation='source-over'}
+    clipTo(tubes,o.pts,()=>{tubes.globalCompositeOperation='destination-out';tubes.fillRect(0,-OUT,W,H+2*OUT)})
+    tubes.globalCompositeOperation='source-over'
     const edge=o.pts.concat(o.pts.slice(0,3))
-    for(const[g,w,colour]of[[tubes,small?5.5:9,light],[hot,small?2:3.2,'#fff']]){seed=at;g.save();for(const[x,y,r]of o.gaps){g.beginPath();g.rect(0,-OUT,W,H+2*OUT);g.arc(x,y,r,0,TAU);g.clip('evenodd')}nib(g,edge,w,{shake:2,vary:.3,taper:0,colour});g.restore()}}
+    tubes.save();for(const[x,y,r]of o.gaps){tubes.beginPath();tubes.rect(0,-OUT,W,H+2*OUT);tubes.arc(x,y,r,0,TAU);tubes.clip('evenodd')}nib(tubes,edge,small?7:10,{shake:1,vary:.12,taper:0,colour:light});tubes.restore()}
   c.globalCompositeOperation='lighter';for(const[b,a]of[[26,.6],[7,.55]]){c.filter='blur('+b+'px)';c.globalAlpha=a;c.drawImage(tubes.canvas,0,-OUT)}
-  c.filter='none';c.globalAlpha=1;c.globalCompositeOperation='source-over';c.drawImage(tubes.canvas,0,-OUT);c.globalAlpha=.9;c.drawImage(hot.canvas,0,-OUT);c.globalAlpha=1}
+  c.filter='none';c.globalAlpha=1;c.globalCompositeOperation='source-over';c.drawImage(tubes.canvas,0,-OUT)}
 /** Each style draws two layers: first the setting, which is what is around the form and all that the style itself puts there, then the form. A bare page has neither. */
 const inkIn=what=>{shown=what;around=what.length?beside(given.above||given.strip?FOLD:0):[];seed=first;({pen,engraving,print,party})[STYLE]()}
 </script>
@@ -207,14 +206,14 @@ const load=k=>{const i=given[k],g=sheet(i.naturalWidth,i.naturalHeight);g.drawIm
 /** The bare ground of a page, with the texture that a finished drawing has. */
 const bareGround=()=>{if(STYLE==='party')return pixels(sheet());inkIn([]);return pixels(c)}
 const crop=({w,rgb},y,h)=>({w,h,rgb:rgb.subarray(y*w*3,(y+h)*w*3)})
-// Area average, so thin lines survive the smaller size.
+// Area average, so thin lines survive the smaller size. A pixel that falls in two counts in each for its part, or lines would come out jagged.
 function shrink(src,{width:w,height:h}){
-  const rgb=new Uint8Array(w*h*3),fx=src.w/w,fy=src.h/h
+  const part=(n,f)=>Array.from({length:n},(_,k)=>{const a=k*f,b=(k+1)*f,on=[];for(let i=Math.floor(a);i<b-1e-6;i++)on.push([i,(Math.min(b,i+1)-Math.max(a,i))/f]);return on})
+  const rgb=new Uint8Array(w*h*3),xs=part(w,src.w/w),ys=part(h,src.h/h)
   for(let y=0;y<h;y++)for(let x=0;x<w;x++){
-    const x0=Math.floor(x*fx),x1=Math.max(x0+1,Math.floor((x+1)*fx)),y0=Math.floor(y*fy),y1=Math.max(y0+1,Math.floor((y+1)*fy))
-    let r=0,g=0,b=0,n=0
-    for(let v=y0;v<y1;v++)for(let u=x0;u<x1;u++){const i=(v*src.w+u)*3;r+=src.rgb[i];g+=src.rgb[i+1];b+=src.rgb[i+2];n++}
-    const o=(y*w+x)*3;rgb[o]=r/n;rgb[o+1]=g/n;rgb[o+2]=b/n}
+    let r=.5,g=.5,b=.5
+    for(const[v,p]of ys[y])for(const[u,q]of xs[x]){const i=(v*src.w+u)*3,n=p*q;r+=src.rgb[i]*n;g+=src.rgb[i+1]*n;b+=src.rgb[i+2]*n}
+    const o=(y*w+x)*3;rgb[o]=r;rgb[o+1]=g;rgb[o+2]=b}
   return{w,h,rgb}}
 // ---------- small PNG files: a canvas would write every colour, four times the size
 function palette(rgb,max){ // median cut

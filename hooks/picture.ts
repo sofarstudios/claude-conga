@@ -26,7 +26,7 @@ export async function findChrome($: EngineInterface) {
 let count = 0
 async function run($: EngineInterface, job: Record<string, unknown>, sketch: string, look: Style): Promise<Files> {
   // Only known words and numbers get through readSketch, so nothing a sketch holds can run in the page.
-  return ask($, 'page.html', { ...job, SKETCH: readSketch(sketch), STYLE: look.ink, HEX: palette, PAPER: config.blank, GROUND: look.ground, LIGHTS: look.lights, small: config.small, haze: config.haze })
+  return ask($, 'page.html', { ...job, SKETCH: readSketch(sketch), STYLE: look.ink, HEX: palette, PAPER: config.blank, GROUND: look.ground, LIGHTS: look.lights, small: look.small ?? config.small, haze: config.haze })
 }
 /** Opens one of the pages in picture/ with what it is given, and reads its answer. */
 export async function ask($: EngineInterface, file: string, about: Record<string, unknown>): Promise<Files> {
