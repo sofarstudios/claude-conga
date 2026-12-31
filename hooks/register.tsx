@@ -727,7 +727,7 @@ async function askTurn($: EngineInterface, mine: NonNullable<typeof waiting>): P
     if (!finished) await wear($, look)
     mine.offer = { look, isFirst: !said.from, ticket: said.ticket, stripHeight: said.stripHeight, dir, startBy: now + said.msLeft, ready: startFrom($, said.from, said.stripHeight, dir) }
     await hold($, { ticket: said.ticket, line: lineName, at: await filedAs($) })
-    if (seenAt && isAway(await $.clock.now())) void dot($) // their turn has come while they are in another session
+    if (seenAt) void callBackTo($, mine)
   } else {
     mine.isQueued = true
     hasPlayed = false
@@ -1038,12 +1038,19 @@ function guard($: EngineInterface) {
   const { goneMs, everyMs, each, looks: most } = config.away
   const step = async () => {
     const isGone = isAway(await $.clock.now())
-    if (isGone && !turn && await hasNewFromOthers($).catch(() => false) && isAway(await $.clock.now())) looks = most, await dot($)
+    if (waiting) looks = 0 // in line the dot is kept for their turn, or it would be there already
+    else if (isGone && !turn && await hasNewFromOthers($).catch(() => false) && isAway(await $.clock.now())) looks = most, await dot($)
     if (!isGone) looks = 0, void checkPin($).catch(() => {})
     else if (++looks > most) return void (isGuarding = false) // the bar starts this again when they are back
     $.clock.after(isGone ? everyMs[Math.min(everyMs.length - 1, Math.floor(looks / each))]! : goneMs + 1, () => void step())
   }
   $.clock.after(goneMs + 1, () => void step())
+}
+/** Their turn has come: a dot if they are in another session, also when they leave for one before they press Start. */
+async function callBackTo($: EngineInterface, mine: NonNullable<typeof waiting>) {
+  if (waiting !== mine) return
+  if (isAway(await $.clock.now())) return void dot($)
+  $.clock.after(config.away.turnMs, () => void callBackTo($, mine))
 }
 async function dot($: EngineInterface) {
   const said: any = await $.tool.call({ tool: 'mcp__ccd_sidebar__set_unread', session_id: 'self', unread: true } as any).catch((error: unknown) => ({ deny: String(error) }))
