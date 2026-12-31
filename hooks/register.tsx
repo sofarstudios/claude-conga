@@ -354,15 +354,23 @@ const isNextUp = () => !!finished && !!waiting && (!!waiting.offer || (!!waiting
 /** Since when that page is in fog: it rolls in over a drawing they had been watching, and is there from the first line of any other. */
 let foggedAt: number | undefined
 
+let lookNow = () => {}
 /** Looks for new pieces while the line is on screen, and stops by itself when it is not. */
 async function watch($: EngineInterface, surface: string) {
   if (isWatching) return
   isWatching = true
   if (!(await server($))) return // played alone, nobody else adds to it: never asked again
   const isOn = () => isLineShown && !turn && (!waiting || (!!finished && !waiting.offer)) && !isStarting && (surface !== 'desktop' || isUp)
-  let quiet = 0, worn = style
+  let quiet = 0, worn = style, last = 0, isBusy = false
+  const later = (ms: number) => { const mine = ++last; $.clock.after(ms, () => { if (mine === last) void look() }) }
+  // The panel is back on screen: not only at the next look, which may be a minute away.
+  lookNow = () => { if (isWatching && !isBusy) { last++; quiet = 0; void look() } }
   const look = async () => {
-    if (isLineShown && isStarting) return void $.clock.after(config.drawingMs, () => void look()) // they pressed Get In Line: what is on show stays as it is until there is something else to show
+    isBusy = true
+    try { await lookOnce() } finally { isBusy = false }
+  }
+  const lookOnce = async () => {
+    if (isLineShown && isStarting) return later(config.drawingMs) // they pressed Get In Line: what is on show stays as it is until there is something else to show
     if (!isOn()) { // the next time the line is drawn, this starts again
       isWatching = false
       if (waiting?.offer && finished) return // the page they carry on stays, in its fog, until they do
@@ -374,7 +382,7 @@ async function watch($: EngineInterface, surface: string) {
     // Whoever is next does not get to see the drawing they carry on: once it is shared, its page stays in the fog.
     await sync($, isTaken => isOn() && (isTaken || !isNextUp()), () => {
       quiet = 0
-      live = undefined // it is this piece now
+      if (!live?.isBehind) live = undefined // it is this piece now
       stranger = ''
       if (!isOn()) return
       // Someone at the end is taken to the new piece; someone looking further up is left where they are.
@@ -382,6 +390,12 @@ async function watch($: EngineInterface, surface: string) {
       $.ui.invalidate('ui.render')
     }, now => {
       if (now.isTaken) quiet = 0
+      if (now.isBehind) {
+        now.endsAt = steady(live?.endsAt, now.endsAt)
+        live = now
+        return $.ui.invalidate('ui.render')
+      }
+      if (live?.isBehind) { live = undefined; $.ui.invalidate('ui.render') } // now there is a place for their page
       sameFor = now.sketch === live?.sketch ? sameFor + 1 : 0
       // As soon as someone has the turn there is a page for them below the last piece, and whoever is at the end is taken there.
       if (now.isTaken && !live?.isTaken && isAtEnd) landing = isRising = true
@@ -401,7 +415,7 @@ async function watch($: EngineInterface, surface: string) {
         if (live?.sketch === sketch) $.ui.invalidate('ui.render')
       }).catch(() => {}) // the pencil stays
     })
-    $.clock.after(live?.sketch && !live.isDone ? config.drawingMs : live?.isTaken ? config.liveMs : (lineName === EVERYONE ? config.watchMs : config.watchOwnMs) * (quiet > 60 ? 6 : 1), look)
+    later(live?.sketch && !live.isDone ? config.drawingMs : live?.isTaken ? config.liveMs : (lineName === EVERYONE ? config.watchMs : config.watchOwnMs) * (quiet > 60 ? 6 : 1))
   }
   await look()
 }
@@ -995,8 +1009,10 @@ let isUp = false
 let beats = 0
 function beat($: EngineInterface) {
   const mine = ++beats
-  if (!isUp) { freshDeck(); drawnOnce.clear(); $.ui.invalidate('ui.render') }
+  const isBack = !isUp
+  if (isBack) { freshDeck(); drawnOnce.clear(); $.ui.invalidate('ui.render') }
   isUp = true
+  if (isBack) lookNow()
   if (isPlayingMusic() || isDeckOpen) watchBooth($)
   if ((isParty || !isInRoom) && isSoundOn && !isPlayingMusic()) void startMusic($).then(() => $.ui.invalidate('ui.render'))
   $.clock.after(1600, () => {
@@ -1982,14 +1998,14 @@ export const register: Register = on => {
     const under = e.surface === 'desktop' && state && live?.sketch && live.stripHeight
       ? { items: readSketch(live.sketch), ink: inked?.sketch === live.sketch ? inked[size] : undefined, strip: live.stripHeight, top: Math.round(((state.height - live.stripHeight) / config.full.height) * frame.rows * 10) / 10 } : undefined
     // For whoever draws next it is in fog. The line may be a moment behind the queue: only the page of whoever they wait for is.
-    if (!isNextUp() || !live) foggedAt = undefined
+    if (!isNextUp() || !live || live.isBehind) foggedAt = undefined
     else if (foggedAt === undefined && (live.by || undefined) === waiting!.by) {
       foggedAt = under && !isStill ? await $.clock.now() : -Infinity
       if (foggedAt > 0) $.clock.after(config.fogMs, () => $.ui.invalidate('ui.render'))
     }
     const isRolling = foggedAt !== undefined && (await $.clock.now()) < foggedAt + config.fogMs
     // From the moment someone has the turn there is a page for them, blank until Claude begins.
-    const pageTop = under?.top ?? (live?.isTaken && state && e.surface === 'desktop' ? ((state.height - stripFor(pictureWidthPx)) / config.full.height) * frame.rows : undefined)
+    const pageTop = under?.top ?? (live?.isTaken && !live.isBehind && state && e.surface === 'desktop' ? ((state.height - stripFor(pictureWidthPx)) / config.full.height) * frame.rows : undefined)
     const total = pageTop === undefined ? drawn : Math.max(drawn, Math.ceil(pageTop + frame.rows))
     const lowest = Math.max(0, total - bodyRows)
     const from = landing ? lowest : offset

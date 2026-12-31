@@ -151,7 +151,7 @@ export async function showLive($: EngineInterface, ticket: string, sketch: strin
 }
 
 /** What someone else is drawing now: `isTaken` as soon as they have the turn, the sketch once Claude draws, `isDone` when Claude has stopped. */
-export type Live = { isTaken: boolean; by?: string; /** When their time is up, if the server says. */ endsAt?: number; sketch?: string; isDone?: boolean; stripHeight?: number }
+export type Live = { isTaken: boolean; by?: string; /** When their time is up, if the server says. */ endsAt?: number; sketch?: string; isDone?: boolean; stripHeight?: number; /** Drawings before it are still missing here, so there is no place for it yet: only who draws can be said. */ isBehind?: boolean }
 
 /** The look of the line they are in, by what the server says of it. */
 export const lookHere = (said: unknown): Style => lookOf(said) ?? styleOf(lineName)
@@ -198,9 +198,12 @@ async function fetchNew($: EngineInterface, isWanted: (isTaken: boolean) => bool
   if (!isLater) await wear($, look)
   isFresh = false
   const isOther = !!line.taken && (!line.by || line.by !== playerName)
-  const trouble = await fill($, await lineDir($), where, line.pieces.length, edits, () => isWanted(isOther), onPiece)
+  const dir = await lineDir($), book = await bookOf($, dir), who = { isTaken: !!line.taken, by: line.by || undefined, endsAt: typeof line.msLeft === 'number' ? (await $.clock.now()) + line.msLeft : undefined }
+  // Who is drawing is said first: inking what they missed can take a while.
+  if (who.isTaken && ((book.before ?? 0) + book.pieces.length !== line.pieces.length || (book.edits ?? 0) !== edits)) onLive({ ...who, isBehind: true })
+  const trouble = await fill($, dir, where, line.pieces.length, edits, () => isWanted(isOther), onPiece)
   if (trouble) return trouble === STOPPED ? undefined : trouble
-  onLive({ isTaken: !!line.taken, by: line.by || undefined, endsAt: typeof line.msLeft === 'number' ? (await $.clock.now()) + line.msLeft : undefined, sketch: line.live?.sketch || undefined, isDone: line.live?.isDone === true, stripHeight: line.live?.stripHeight })
+  onLive({ ...who, sketch: line.live?.sketch || undefined, isDone: line.live?.isDone === true, stripHeight: line.live?.stripHeight })
   if (isLater) void remake($, where, look, edits).catch(() => {})
 }
 
