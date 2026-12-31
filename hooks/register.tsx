@@ -7,7 +7,7 @@ import { handNote, hazeRows, hazeSvg, tileBox, tilesToLoad, type Cell, type Tile
 import { fog, pencil, readSketch, type Item } from './sketch'
 import { leaveBooth, movedOn, setBooth, watchBooth } from './booth'
 import { deck, freshDeck } from './deck'
-import { isPlayingMusic, isSoundOn, playhead, pressSound, pulse, setDesk, startMusic, stopMusic, warmMusic } from './player'
+import { isPlayingMusic, isSoundOn, playhead, pressSound, pulse, setDesk, findPlace, startMusic, stopMusic, warmMusic } from './player'
 import { isStroke, marksPicture, type Marks } from './marks'
 import { blurSvg, clearing, drawingNote, fading, glowing, hopping, layerSvg, nightLayout, paperSvg, swaying, type Layer, type Pulse, type Step } from './night'
 import { BAR_KEY, barPin, barSpeaker, soundKey, toolLayout } from './stage'
@@ -977,7 +977,7 @@ async function show($: EngineInterface) {
   try {
     await $.ui.close({ id: PANE }).catch(() => {})
     const opened = await $.ui.open({ id: PANE, title: config.name, backgroundColor: style.ground })
-    if (!opened.isPlaced) stopMusic()
+    if (!opened.isPlaced) stopMusic(await $.clock.now())
     return opened
   } finally { isReopening = false }
 }
@@ -1410,6 +1410,7 @@ export const register: Register = on => {
     if (kept?.width && kept?.height && !measured.width) cell = kept
     await noticeUpdate($).catch(() => {})
     if (isPlayedHere && await read($, isPlaying)) await playedVersion($).catch(() => {})
+    await findPlace($)
     const was = await read($, isIn)
     if (await server($)) await enter($, typeof was === 'string' && was ? was : lineName)
     if (!isPlayedHere) { // only the command is there, to say so and to uninstall
@@ -1683,7 +1684,7 @@ export const register: Register = on => {
     isTyping = isRefused = isDealt = false
     isUp = isLineShown = hasPlayed = isDeckOpen = false
     leaveNight()
-    if (!isReopening) stopMusic()
+    if (!isReopening) stopMusic(await $.clock.now())
     leaveBooth($)
     $.ui.invalidate('ui.render')
     return closed

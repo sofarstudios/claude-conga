@@ -8,9 +8,11 @@ export type InLine = string
 export type Title = string
 /** `pin`: whether the button that pins this session is in the bar: from the first shared drawing until the session is pinned, and again once it is unpinned. */
 export type Pin = 'none' | 'offered' | 'done'
+/** `place`: which round of the music is on and how often it has gone round, such as "2 1"; empty before any. */
+export type Place = string
 
 declare module 'claude-code' {
   interface PluginState {
-    conga: { isPlaying: Playing; isAtLine: AtLine; isIn: InLine; pin: Pin; title: Title }
+    conga: { isPlaying: Playing; isAtLine: AtLine; isIn: InLine; pin: Pin; title: Title; place: Place }
   }
 }
