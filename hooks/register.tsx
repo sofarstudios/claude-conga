@@ -384,7 +384,7 @@ async function watch($: EngineInterface, surface: string) {
     // Whoever is next does not get to see the drawing they carry on: once it is shared, its page stays in the fog.
     await sync($, isTaken => isOn() && (isTaken || !isNextUp()), () => {
       quiet = 0
-      if (!live?.isBehind) live = undefined // it is this piece now
+      live = live?.isBehind ? { ...live, sketch: undefined } : undefined // it is this piece now
       stranger = ''
       if (!isOn()) return
       // Someone at the end is taken to the new piece; someone looking further up is left where they are.
@@ -394,7 +394,7 @@ async function watch($: EngineInterface, surface: string) {
       if (now.isTaken) quiet = 0
       if (now.isBehind) {
         now.endsAt = steady(live?.endsAt, now.endsAt)
-        live = now
+        live = { ...now, sketch: live?.sketch, stripHeight: live?.stripHeight, isDone: true } // the drawing they were watching stays until it is there as a piece
         return $.ui.invalidate('ui.render')
       }
       if (live?.isBehind) { live = undefined; $.ui.invalidate('ui.render') } // now there is a place for their page
