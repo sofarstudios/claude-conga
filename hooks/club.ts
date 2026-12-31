@@ -148,27 +148,27 @@ export function clubPlace(lines: string[], small: string, width: number, height:
 
 /** In the lobby, under the ball: who is drawing and the time they have left, small and in one row, as wide as it needs to be. Black and see-through like the name field. */
 export function clubCard(name: string, words: string, ms: number | undefined, most: number, height: number) {
-  const pad = height * 0.5, high = height * 0.36, gap = high * 0.62, long = 230 + 3 * LETTERS['0']![0] - 60, clock = ms === undefined ? 0 : (long / HIGH) * high
+  const pad = height * 0.5, high = height * 0.36, gap = high * 0.62, nought = NAME_LETTERS['0']![0], [dot, stop] = NAME_LETTERS['.']!, long = ms === undefined ? 0 : (3 * nought + dot * 1.4) / HIGH // the time is in the letters of the name
   const said = [name, words].map(text => ({ text, made: lettered(text, true) })), each = said.map(({ text, made }) => (made ? made.width / made.high : text.length * 0.95))
-  const free = most - 2 * pad - gap - (clock && clock + gap * 1.8), tall = Math.min(high, free / (each[0]! + each[1]!)), y = (height - tall) / 2 // a very long name makes the words smaller
-  const width = Math.ceil(2 * pad + gap + (each[0]! + each[1]!) * tall + (clock && clock + gap * 1.8))
+  const between = long && gap * 1.8, tall = Math.min(high, (most - 2 * pad - gap - between) / (each[0]! + each[1]! + long)), clock = long * tall, y = (height - tall) / 2 // a very long name makes the words smaller
+  const width = Math.ceil(2 * pad + gap + (each[0]! + each[1]!) * tall + clock + between)
   const put = (i: number, x: number, opacity: number) => {
     const { text, made } = said[i]!
     return made ? `<g transform="translate(${n(x)} ${n(y)}) scale(${(tall / made.high).toFixed(4)})" fill="#fff" fill-opacity="${opacity}">${made.body}</g>`
       : `<text x="${n(x)}" y="${n(y + tall)}" font-family="system-ui, sans-serif" font-weight="800" font-size="${n(tall * 1.4)}" fill="#fff" fill-opacity="${opacity}">${text.replace(/&/g, '&amp;').replace(/</g, '&lt;')}</text>`
   }
   // Each digit is drawn once and used wherever it comes, or the picture would be too big for the app.
-  const used = '0123456789'.split('').map(c => `<path id="d${c}" d="${LETTERS[c]![1]}"/>`).join('') + `<g id="dd">${[260, 560].map(y => `<circle cx="100" cy="${y}" r="62"/>`).join('')}</g>`
+  const used = '0123456789'.split('').map(c => `<path id="d${c}" d="${NAME_LETTERS[c]![1]}"/>`).join('') + `<g id="dd">${[-425, -125].map(y => `<path transform="translate(0 ${y})" d="${stop}"/>`).join('')}</g>` // this font has no colon: two of its full stops
   const digits = (said: string) => {
     let x = 0, body = ''
     for (const c of said) {
-      const cell = c === ':' ? 230 : LETTERS['0']![0] // all as wide as a nought, so that nothing moves as it counts
-      body += `<use href="#d${c === ':' ? 'd' : c}" x="${Math.round(x + (c === ':' ? 0 : (cell - LETTERS[c]![0]) / 2))}"/>`; x += cell
+      const cell = c === ':' ? dot * 1.4 : nought // all as wide as a nought, so that nothing moves as it counts
+      body += `<use href="#d${c === ':' ? 'd' : c}" x="${Math.round(x + (cell - (c === ':' ? dot : NAME_LETTERS[c]![0])) / 2)}"/>`; x += cell
     }
     return body
   }
   return `<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}" viewBox="0 0 ${width} ${height}"><rect width="${width}" height="${height}" rx="${n(height / 2)}" fill="#000" fill-opacity=".55"/>`
-    + put(0, pad, 1) + put(1, pad + each[0]! * tall + gap, 0.65) + (ms === undefined ? '' : `<defs>${used}</defs><g fill="#fff" transform="translate(${n(width - pad - clock)} ${n((height - high) / 2)}) scale(${(high / HIGH).toFixed(4)})">${ticking(ms, digits)}</g>`) + '</svg>'
+    + put(0, pad, 1) + put(1, pad + each[0]! * tall + gap, 0.65) + (ms === undefined ? '' : `<defs>${used}</defs><g fill="#fff" transform="translate(${n(width - pad - clock)} ${n(y)}) scale(${(tall / HIGH).toFixed(4)})">${ticking(ms, digits)}</g>`) + '</svg>'
 }
 
 /** Words where the button would be, plain, so that nobody tries to press them. A dark edge keeps them clear of the lights. */
