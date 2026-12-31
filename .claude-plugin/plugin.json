@@ -1,7 +1,7 @@
 {
   "name": "conga",
   "displayName": "Claude Conga",
-  "version": "0.1.4",
+  "version": "0.1.5",
   "description": "An endless drawing passed down a line of players, drawn with Claude beside the chat",
   "types": "./types/index.d.ts",
   "engines": { "claude-code": ">=2.1.339" },
