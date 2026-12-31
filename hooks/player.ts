@@ -85,7 +85,11 @@ function after(tail: string, loop: string) {
   for (let i = 0; i < under.length; i += 3) { const v = under[i]! << 16 | under[i + 1]! << 8 | under[i + 2]!; out.push(LETTERS[v >> 18]! + LETTERS[v >> 12 & 63]! + LETTERS[v >> 6 & 63]! + LETTERS[v & 63]!) }
   return out.join('') + loop.slice(tail.length)
 }
-const wav = (sound: string, rate: number) => ({ base64: head(sound.length / 4 * 3, rate) + sound, mime: 'audio/wav' })
+/** A sound file, with `lead` ms of silence before the sound. */
+function wav(sound: string, rate: number, lead = 0) {
+  const all = 'A'.repeat(Math.round(lead * rate / 3000) * 16) + sound // three moments of sound are twelve bytes, so sixteen letters
+  return { base64: head(all.length / 4 * 3, rate) + all, mime: 'audio/wav' }
+}
 
 // ---------- playing it
 /** What is heard: `began` is when its first bar would have been. Pictures go by it, so it is always when the sound really came. */
@@ -111,25 +115,31 @@ export function pulse(now: number) {
   return { kicks: (levels[0] && (lanes[0] as { k?: string } | null)?.k) || '4...4...4...4...', ...(live ? { at: playhead(now).at, beat: playhead(now).beat } : { at: now % LOOP, beat: -1 }) }
 }
 
-/** Whether somebody is at the desk, and what to do when the rounds have moved on by themselves. */
-let isTaken = () => false, moved = () => {}
-export function setDesk(is: () => boolean, onMoved: () => void) { isTaken = is; moved = onMoved }
+/** What to do when the rounds have moved on by themselves. */
+let moved = () => {}
+export function setDesk(onMoved: () => void) { moved = onMoved }
 /** The DJ did something since the rounds last moved on by themselves, so this one is theirs and stays longer. */
 let isChosen = false
-/** The DJ came to the desk or did something there: the round starts counting again. */
-export function touch() { isChosen = true; if (live) live.times = 0 }
+/** The DJ did something at the desk: the round starts counting again. Coming to the desk or leaving it is not enough, for what plays is one long sound with the rounds to come in it, and would have to be cut. */
+function touch() { isChosen = true; if (live) live.times = 0 }
 /** How often a round goes round before the next one comes. */
-const turns = () => (isChosen && isTaken() ? config.dj.times : config.music.times)
+const turns = () => (isChosen ? config.dj.times : config.music.times)
 /** On to the next round, with nobody having asked for it. */
 export function moveOn() { isChosen = false; nextRound(); moved() }
 
 /** The app needs a moment before a file is heard, so one that is cut off goes on until then, or there would be a silence. One that ends by itself is left to. */
-function sound($: EngineInterface, clip: { base64: string; mime: string }, isCut: boolean) {
+function sound($: EngineInterface, clip: { base64: string; mime: string }, isCut: boolean, lead = 0) {
   const stop = new AbortController(), before = [...sounding]
   sounding.add(stop)
-  if (isCut) $.clock.after(config.music.lagMs + config.music.crossMs, () => { for (const one of before) { one.abort(); sounding.delete(one) } })
+  if (isCut) $.clock.after(lead + config.music.lagMs + config.music.crossMs, () => { if (!stop.signal.aborted) for (const one of before) { one.abort(); sounding.delete(one) } })
   void $.audio.play(clip, { gain: config.music.gain, signal: stop.signal }).catch(() => {}).finally(() => sounding.delete(stop)) // a computer that plays nothing is a quiet one
+  return stop
 }
+/** A sound is handed over this long before it is due, with silence in front for just the time that is left: a page being drawn at that moment does not make it late, and it can still be called back unheard. */
+const EARLY = 700
+/** What was handed over and is not heard yet. */
+let coming: { stop: AbortController; at: number } | undefined
+function callBack() { if (!coming) return; coming.stop.abort(); sounding.delete(coming.stop); coming = undefined }
 
 /** The rounds that go in one file, from the one now heard: the app cannot start a file exactly when the last one ends, so the fewer there are the better. Up to where the next round is not made yet. */
 type Part = { key: string; round: number; made: Made; times: number }
@@ -152,11 +162,14 @@ const joined = (parts: Part[]) => parts.map((part, i) => i ? after(parts[i - 1]!
 const LATE = 50
 /** When something else comes in, once that is set. Should that be just as a round ends, the round is not started again: the two would sound together for a moment, with a pop. */
 let due: number | undefined
+/** When the sound now heard ends and is followed by one that was handed over already. */
+let seam: number | undefined
 /** Plays the round as it is now: at once from silence, else from the next bar on, or the next beat. Another round always waits until this one has gone round. */
 async function refresh($: EngineInterface, step = BAR, isAnew = false) {
   if (!isWanted) return
   due = undefined
   const mine = ++asked, scene = sceneOf(), key = JSON.stringify(scene), round = roundAt()
+  if (coming && coming.at !== seam) callBack() // something else is wanted by now
   if (!isAnew && live?.key === key && live.round === round) return // changed back before anything came of it
   await making
   if (mine !== asked) return
@@ -172,25 +185,30 @@ async function refresh($: EngineInterface, step = BAR, isAnew = false) {
   const isAtEnd = !!live && Math.round(at - live.began) % LOOP === 0
   due = live ? at : undefined
   const beat = isNew ? 0 : live ? Math.round((at - live.began) / BEAT) % 16 : rest // another round begins with its first bar
-  let clip = wav(whole.slice((beat * its.loop.length) / 16), rate)
-  $.clock.after(Math.max(0, at - (await $.clock.now())), async () => {
+  const text = whole.slice((beat * its.loop.length) / 16)
+  $.clock.after(Math.max(0, at - (live ? EARLY : 0) - (await $.clock.now())), async () => {
     if (mine !== asked || !isWanted) return
-    const late = (await $.clock.now()) - at
+    const time = await $.clock.now(), late = time - at
     if (mine !== asked || !isWanted) return
     if (live && !isAtEnd && late > LATE) return go($, step, isAnew) // the moment has passed: the next one, instead of running after it
-    due = undefined
-    const isCut = !!live, from = live && late <= LATE ? at : at + Math.max(0, late), me = live = { key, round, began: from - beat * BEAT, times: parts[0]!.times }
-    const file = (when: number, began: number, isCut: boolean) => { sound($, clip, isCut); walk(began, 0) }
-    let made: { parts: Part[]; key: string; clip: ReturnType<typeof wav> } | undefined
+    const isCut = !!live, lead = isCut ? Math.max(0, -late) : 0
+    if (coming && coming.at >= at - LATE) callBack() // that one would come in together with this one
+    const mineComing = coming = { stop: sound($, wav(text, rate, lead), isCut, lead), at }
+    if (lead) await new Promise<void>(done => { $.clock.after(lead, () => done()) })
+    if (coming === mineComing) coming = undefined
+    if (mine !== asked || !isWanted) return
+    due = seam = undefined
+    const from = live && late <= LATE ? at : at + Math.max(0, late), me = live = { key, round, began: from - beat * BEAT, times: parts[0]!.times }
+    let made: { parts: Part[]; key: string; text: string } | undefined
     const following = (last: Part) => {
       const [, ...rest] = partsFrom(last, most + 1), parts = rest.length ? rest : [{ ...last }], key = parts.map(part => `${part.round} ${part.key}`).join() // alone, the next one is still being made
-      return made?.key === key ? { ...made, parts } : made = { parts, key, clip: wav(joined(parts), rate) }
+      return made?.key === key ? { ...made, parts } : made = { parts, key, text: joined(parts) }
     }
     /** Goes along with what is heard, one time round after another, from `start`. At the end of a file the next one starts. */
     const walk = (start: number, i: number) => {
       const end = start + LOOP, then = parts[i + 1]
       void $.clock.now().then(time => {
-        // Somebody came to the desk, did something there or left it since the file was made: then what follows is another round than the one in it.
+        // The DJ did something and took it back since the file was made: then what follows is another round than the one in it.
         $.clock.after(Math.max(0, end - SOON - time), () => {
           if (live !== me) return
           if (!then) return void following({ ...parts[i]!, times: me.times }) // made in good time: it is a lot of sound to put together
@@ -200,11 +218,18 @@ async function refresh($: EngineInterface, step = BAR, isAnew = false) {
           if (isOver) moveOn()
           go($, BAR, !isOver)
         })
+        /** The next file, if this one ends here. */
+        let next: { stop: AbortController; at: number; parts: Part[]; late: number } | undefined
+        const hand = async (isLast = false) => {
+          const left = end - (await $.clock.now())
+          if (live !== me || (!isLast && due !== undefined && due < end + BEAT / 2)) return // by then something else is heard
+          const its = following({ ...parts[i]!, times: me.times }), lead = Math.max(0, left)
+          coming = next = { stop: sound($, wav(its.text, rate, lead), false, lead), at: end, parts: its.parts, late: left < -LATE ? -left : 0 }
+          seam = end
+        }
+        if (!then) $.clock.after(Math.max(0, end - EARLY - time), () => void hand())
         const on = async () => {
-          const over = (await $.clock.now()) - end
           if (live !== me) return
-          const late = over > LATE && !then ? over : 0
-          me.began += late // the computer was busy or asleep: the dancer goes by what is heard
           if (then) {
             const isNext = then.round !== me.round, isBack = isNext && !guest && roundAt() === me.round && me.times + 1 < turns()
             if (isNext && !isBack && roundAt() === me.round) moveOn()
@@ -212,17 +237,24 @@ async function refresh($: EngineInterface, step = BAR, isAnew = false) {
             if (isBack) go($) // the DJ did something in the very last moment: back to their round, once this one has gone round
             walk(end, i + 1)
           } else {
-            ;({ parts, clip } = following({ ...parts[i]!, times: me.times }))
+            if (next?.stop.signal.aborted) next = undefined
+            if (!next) await hand(true)
+            if (live !== me || !next) return
+            if (coming === next) coming = undefined
+            seam = undefined
+            const { late } = next
+            parts = next.parts
+            me.began += late // the computer was busy or asleep: the dancer goes by what is heard
             if (parts[0]!.round !== me.round && roundAt() === me.round) moveOn()
             Object.assign(me, { key: parts[0]!.key, round: parts[0]!.round, times: parts[0]!.times })
-            file(end + late, end + late, false)
+            walk(end + late, 0)
           }
           $.ui.invalidate('ui.render')
         }
         $.clock.after(Math.max(0, end - time), () => (due !== undefined && Math.abs(due - end) < BEAT / 2 ? $.clock.after(BEAT, () => { if (live === me) void on() }) : void on()))
       })
     }
-    file(from, me.began, isCut)
+    walk(me.began, 0)
     $.ui.invalidate('ui.render')
     void warmRounds($, me)
   })
@@ -248,7 +280,7 @@ export async function startMusic($: EngineInterface) {
 export function stopMusic(now?: number) {
   if (live && now) rest = Math.floor(((now - live.began) % LOOP) / BEAT)
   isWanted = false
-  live = undefined
+  live = due = seam = coming = undefined
   asked++
   hush()
 }
@@ -271,4 +303,4 @@ export function follow($: EngineInterface) { if (isWanted) go($) }
 export function rewind() { if (!live) rest = 0 }
 
 /** As on the first day, for a player who is forgotten. */
-export function forgetSound() { stopMusic(); isSoundOn = config.music.isOn; isRead = false; rest = 0; forgetGroove() }
+export function forgetSound() { stopMusic(); isSoundOn = config.music.isOn; isRead = isChosen = false; rest = 0; forgetGroove() }

@@ -20,8 +20,6 @@ export function setBooth(open: () => boolean, seen: () => boolean) { isOpen = op
 
 /** Somebody else is the DJ, so nothing on the desk can be changed. */
 export const isOthers = () => !!dj && !isMine
-/** Somebody is the DJ, so a round stays longer before the next one comes. */
-export const isHeld = () => isMine || !!guest
 export const othersWords = () => config.dj.others.replace('{name}', dj ?? '')
 
 /** After a change on the desk: it is played here, and sent to the others. */

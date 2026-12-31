@@ -5,9 +5,9 @@ import { config } from '../config'
 import { clubButton, clubCard, clubField, clubHead, clubLight, clubPlace, clubTag, clubWords, NAME_FIT, roundLight } from './club'
 import { handNote, hazeRows, hazeSvg, tileBox, tilesToLoad, type Cell, type Tile } from './layout'
 import { fog, pencil, readSketch, type Item } from './sketch'
-import { isHeld, leaveBooth, movedOn, setBooth, watchBooth } from './booth'
+import { leaveBooth, movedOn, setBooth, watchBooth } from './booth'
 import { deck, freshDeck } from './deck'
-import { isPlayingMusic, isSoundOn, playhead, pressSound, pulse, setDesk, startMusic, stopMusic, touch, warmMusic } from './player'
+import { isPlayingMusic, isSoundOn, playhead, pressSound, pulse, setDesk, startMusic, stopMusic, warmMusic } from './player'
 import { isStroke, marksPicture, type Marks } from './marks'
 import { blurSvg, clearing, drawingNote, fading, glowing, hopping, layerSvg, nightLayout, paperSvg, swaying, type Layer, type Pulse, type Step } from './night'
 import { BAR_KEY, barPin, barSpeaker, soundKey, toolLayout } from './stage'
@@ -219,7 +219,7 @@ let isDeckOpen = false
 // The line's look changes under nobody's hands, and everything with it at once: also what was inked of the drawing under way.
 setScreen({ isShown: () => !!turn || !!finished, isBusy: () => !!turn || !!waiting?.offer || !!finished?.isJoining || !!finished?.unsent || landing, onWorn: () => { inked = undefined; if (isAtEnd) landing = true } })
 setBooth(() => isDeckOpen, () => isDeckOpen && isUp)
-setDesk(() => isDeckOpen || isHeld(), movedOn) // while they are at it a round they chose stays longer
+setDesk(movedOn)
 /** The turn that was offered while the sound tool was open, which shut it once. */
 let offered: unknown
 /** The room's sound button as last drawn, or its waves would start again whenever something else changes. */
@@ -253,7 +253,6 @@ function ownButton($: EngineInterface, e: any, cell: Cell, key: string, label: s
   )
 }
 function openDeck($: EngineInterface) {
-  if (!isDeckOpen) touch()
   isDeckOpen = isParty = true
   watchBooth($); freshDeck(); warmMusic($, true); $.ui.invalidate('ui.render')
 }
@@ -959,10 +958,16 @@ async function shareOut($: EngineInterface, mine: Turn): Promise<Added> {
 
 /** Opens the pane, bringing the side panel back if the person had closed it. */
 async function show($: EngineInterface) {
-  // Opening a pane that is already open only renames it, so close it first.
-  await $.ui.close({ id: PANE }).catch(() => {})
-  return $.ui.open({ id: PANE, title: config.name, backgroundColor: style.ground })
+  // Opening a pane that is already open only renames it, so close it first. The music plays on meanwhile.
+  isReopening = true
+  try {
+    await $.ui.close({ id: PANE }).catch(() => {})
+    const opened = await $.ui.open({ id: PANE, title: config.name, backgroundColor: style.ground })
+    if (!opened.isPlaced) stopMusic()
+    return opened
+  } finally { isReopening = false }
 }
+let isReopening = false
 
 /** What /conga does, and the game bar's Start: the panel opens on the turn under way, or on the start screen. */
 async function openGame($: EngineInterface) {
@@ -997,7 +1002,8 @@ function beat($: EngineInterface) {
   $.clock.after(1600, () => {
     if (mine !== beats) return
     isUp = false
-    stopMusic() // it plays where the game is on screen, and nowhere else
+    // The music plays where the game is on screen, and nowhere else. But a page that takes long to draw is no reason to stop it.
+    $.clock.after(config.music.goneMs, async () => { const now = await $.clock.now(); if (mine === beats) stopMusic(now) })
     $.clock.after(config.dj.keepMs, () => { if (mine === beats) leaveBooth($) })
     $.ui.invalidate('ui.render')
   })
@@ -1501,7 +1507,7 @@ export const register: Register = on => {
     void note($, { lastPrompt: { origin: e.origin.kind, attachments: images.length, wasMidTurn: !!e.turnId } })
     $.ui.invalidate('ui.render')
     return next(e.text.trim() ? e : { ...e, text })
-  }).catch(($, e, next) => (next.called ? next(e) : { drop: 'Claude Conga could not read that prompt. Try again, or press Leave.' }))
+  }).catch(($, e, next) => (next.called ? next(e) : { drop: 'Claude Conga could not read that prompt. Try again, or press Pass.' }))
 
   on('turn.start', ($, e, next) => {
     if (e.agentId === undefined) {
@@ -1645,8 +1651,8 @@ export const register: Register = on => {
         {mine.isAskingToCancel && <Button key="keep" label="Keep drawing" onPress={() => { mine.isAskingToCancel = false; $.ui.invalidate('ui.render') }} />}
         {mine.isAskingToCancel
           ? <Button key="discard" label="Throw away" onPress={() => giveUp($)} />
-          : <Button key="cancel" label={config.gameBar.leave} onPress={() => {
-              if (!mine.tries) return giveUp($)
+          : <Button key="cancel" label={config.gameBar.pass} onPress={() => {
+              if (!mine.tries && !mine.marks) return giveUp($)
               mine.isAskingToCancel = true
               $.ui.invalidate('ui.render')
             }} />}
@@ -1661,7 +1667,7 @@ export const register: Register = on => {
     isTyping = isRefused = isDealt = false
     isUp = isLineShown = hasPlayed = isDeckOpen = false
     leaveNight()
-    stopMusic()
+    if (!isReopening) stopMusic()
     leaveBooth($)
     $.ui.invalidate('ui.render')
     return closed
