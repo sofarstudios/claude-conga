@@ -141,14 +141,14 @@ function print(){const A='#ff5a3c',B='#12499b',ink={orange:[.8,0],purple:[.5,.45
   const press=(g,col,dx,dy)=>{g.globalCompositeOperation='source-in';g.fillStyle=col;g.fillRect(0,0,W,H);g.globalCompositeOperation='destination-out';for(let i=0;i<26000;i++){g.globalAlpha=.25+R()*.6;const s=.6+R()*1.7;g.fillRect(R()*W,R()*H,s,s)}g.globalAlpha=1;c.drawImage(g.canvas,dx,dy)}
   c.fillStyle=PAPER;c.fillRect(0,0,W,H);c.globalCompositeOperation='multiply'
   const one=plate(pa,.26,10),two=plate(pb,1.31,10);two.drawImage(line.canvas,0,0);press(one,A,7,5);press(two,B,0,0);c.globalCompositeOperation='source-over';paper(c,0,.12,.001)}
-// ---------- 4. party: deep colour in every body, with light that falls inward from its edge in bands, tubes of light round it, and rings of light round the big ones. What is in front hides what is behind, and nothing hangs in the air by itself
+// ---------- 4. party: one flat colour in every body, a tube of light round it, and rings of light round the big ones. What is in front hides what is behind, and nothing hangs in the air by itself
 function party(){
   const uv=LIGHTS // of each colour the depth, the light, and what that shifts to across the page
   const OUT=160 // the layers reach this far past the folds, so that no light dies there
   const layer=(k=1)=>{const e=document.createElement('canvas');e.width=W*k;e.height=(H+2*OUT)*k;const g=e.getContext('2d');g.scale(k,k);g.translate(0,OUT);g.lineJoin=g.lineCap='round';return g}
   const across=(g,from,to)=>{const G=g.createLinearGradient(W*.2,0,W*.8,0);G.addColorStop(0,from);G.addColorStop(1,to);return G} // the page, not the shape: so an arm and a body of one colour are one where they meet
   const spread=(g,o)=>across(g,uv[o.col][1],uv[o.col][2])
-  // What the fold cuts goes on past it, so that no band of light runs along the fold.
+  // What the fold cuts goes on past it, so that no ring of light runs along the fold.
   const past=o=>o.past??=o.pts.map(([x,y])=>[x,y>=H-4?y+500:y<=4?y-500:y])
   c.fillStyle=GROUND;c.fillRect(0,0,W,H);c.lineJoin='round'
   // ----- the setting
@@ -182,12 +182,11 @@ function party(){
   const tubes=layer(),hot=layer()
   for(const o of shown){seed=o.seed
     if(!o.pts){const at=seed;nib(tubes,o.mid,Math.max(7,o.width),{shake:2,vary:.3,colour:uv[o.col][1]});seed=at;nib(hot,o.mid,Math.max(2.4,o.width*.3),{shake:2,vary:.3,colour:'#fff'});continue}
-    const small=Math.min(o.rx,o.ry)<34,at=seed,[deep,light]=uv[o.col],reach=Math.min(150,o.kind==='limb'?o.width*.5:Math.min(o.rx,o.ry))
+    const small=Math.min(o.rx,o.ry)<34,at=seed,[deep,light]=uv[o.col]
     clipTo(c,o.pts,()=>{
-      if(small){fill(c,o.pts,spread(c,o));return}
-      fill(c,o.pts,deep);c.globalAlpha=.3;fill(c,o.pts,spread(c,o));c.globalAlpha=1
-      c.strokeStyle=spread(c,o);for(const[k,a]of[[.8,.2],[.52,.26],[.27,.36]]){c.globalAlpha=a;c.lineWidth=reach*k*2;trace(c,past(o));c.closePath();c.stroke()}c.globalAlpha=1
-      if(o.tex)texture(o,p=>nib(c,p,4,{shake:2,taper:0,colour:light+'d0'}),(x,y,r)=>spot(c,x,y,r,light+'d0'))})
+      if(Math.min(o.rx,o.ry)<22){fill(c,o.pts,light);return} // eyes, dots and sticks are light all through
+      fill(c,o.pts,deep);c.globalAlpha=.25;fill(c,o.pts,light);c.globalAlpha=1
+      if(o.tex&&!small)texture(o,p=>nib(c,p,4,{shake:2,taper:0,colour:light+'d0'}),(x,y,r)=>spot(c,x,y,r,light+'d0'))})
     // light behind a body does not cross it
     for(const g of[tubes,hot])clipTo(g,o.pts,()=>{g.globalCompositeOperation='destination-out';g.fillRect(0,-OUT,W,H+2*OUT)})
     for(const g of[tubes,hot]){g.globalCompositeOperation='source-over'}
