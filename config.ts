@@ -92,7 +92,7 @@ export const config = {
   /** Not pressed in time, they are behind the others in line. After this many in a row they are out of it, and the first screen says why. */
   missesOut: 2,
   missed: 'You missed your turn, so you are at the back of the line',
-  missedOut: 'You missed two turns. Press Play to join again',
+  missedOut: 'You were inactive and left the line.',
   /** With nothing of a line on this computer yet, Play says Loading until its first drawing is there, but no longer than this. */
   firstLookMs: 8000,
   /** How wide a picture is in most panels, until the panel says. */
