@@ -170,6 +170,19 @@ export function sync($: EngineInterface, isWanted: (isTaken: boolean) => boolean
   return (syncing = syncing.then(() => fetchNew($, isWanted, onPiece, onLive)).catch(error => String((error as Error)?.message ?? error)))
 }
 
+/** For whoever has the next turn and looks at the line: inks what it is missing here but for the last drawing, which they carry on from and may not see yet. Gives back the strip that one was drawn on, or nothing if they have it already or it could not be done. */
+export function upToLast($: EngineInterface, isWanted: () => boolean): Promise<number | undefined> {
+  const strip = syncing.then(async () => {
+    const where = lineName, line = await call($, 'GET', '/lines/1', undefined, where), total = line.pieces?.length ?? 0
+    if (line.status !== 200 || lineName !== where || !isWanted()) return
+    const dir = await lineDir($), book = await bookOf($, dir)
+    if ((book.before ?? 0) + book.pieces.length >= total) return // it would be begun again
+    return await fill($, dir, where, total - 1, line.edits ?? 0, isWanted, () => {}) === undefined ? line.pieces[total - 1].stripHeight as number : undefined
+  }).catch(() => undefined)
+  syncing = strip.then(() => undefined)
+  return strip
+}
+
 /** Prepares this player's own piece while they still look at it, on a line that is up to date. Nothing when it cannot be done early. */
 export async function readyPiece($: EngineInterface, sketch: string, stripHeight: number, inked: string, isWanted: () => boolean, look?: Style): Promise<Ready | undefined> {
   if (await sync($) || !isWanted() || !sketch || (look && look !== style)) return // the line's look was changed meanwhile: then it is inked anew

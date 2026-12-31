@@ -2,8 +2,8 @@
 import type { EngineInterface } from 'claude-code'
 import { config } from '../config'
 import { inPoints, type Marks } from './marks'
-import { ink } from './picture'
-import { readSketch } from './sketch'
+import { cutAbove, ink } from './picture'
+import { readSketch, withCut, withoutCut } from './sketch'
 import type { Style } from './style'
 
 export type Attached = { mediaType: string; base64: string }
@@ -30,12 +30,12 @@ export async function draw($: EngineInterface, job: Job): Promise<Drawn> {
   ]
   if (!job.isFirst && (job.measure ?? config.sendEdgeMeasurements))
     content.push(words('The hand-offs to pick up, left to right, where they cross the bottom of the strip:\n' + (await $.fs.read(`${job.dir}/edges.txt`))))
-  if (job.sketch) content.push(words('The current drawing:\n' + job.sketch))
+  if (job.sketch) content.push(words('The current drawing:\n' + withoutCut(job.sketch)))
   for (const image of job.images) content.push(words('An image the person attached, to reinterpret:'), picture(image.mediaType, image.base64))
   if (job.marks?.length) content.push(words(job.sketch ? config.marker.again : config.marker.guide), words('The strokes:\n' + inPoints(job.marks)))
   content.push(words(`The person's prompt${job.isFirst ? '' : ', written while looking at the strip'}: ${job.prompt || (job.marks?.length ? '(none, only their marks)' : '(none, only the attached image)')}`))
 
-  const asked = await $.clock.now()
+  const below = job.isFirst ? 0 : await cutAbove($, job.dir), asked = await $.clock.now()
   const stream = $.model.stream({
     model: job.model ?? config.model,
     effort: config.effort as 'low',
@@ -47,7 +47,7 @@ export async function draw($: EngineInterface, job: Job): Promise<Drawn> {
   let text = ''
   for await (const piece of stream) {
     text += piece.text
-    job.onText?.(text)
+    job.onText?.(withCut(text, below))
   }
   const reply = await stream.result
   const modelMs = (await $.clock.now()) - asked
@@ -61,6 +61,7 @@ export async function draw($: EngineInterface, job: Job): Promise<Drawn> {
   const answer = reply.isAnswered ? reply.text : text
   const drawn = sketchFrom(answer, isLate)
   if ('error' in drawn) return { ok: false, error: drawn.error }
+  drawn.sketch = withCut(drawn.sketch, below)
 
   job.onText?.(drawn.sketch + '\n')
   job.onInk?.(drawn.sketch)

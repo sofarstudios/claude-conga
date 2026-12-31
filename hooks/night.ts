@@ -1,6 +1,7 @@
 // The first minute, on the desktop: Play, the name, in line, your turn. The disco room is in layers, starter/room-*.svg, and each step has a place for every layer.
 // All of it moves on the press, with no easing in, and comes to rest softly.
 import { config } from '../config'
+import { haloOf, inHalo } from './layout'
 
 /** 0 Play, 1 the name for whoever has none, 2 the lobby: only with a queue. With none, the button on 0 or 1 says Loading and the turn itself is next, another screen with nothing in between. */
 export type Step = 0 | 1 | 2
@@ -101,8 +102,8 @@ export function ticking(ms: number, draw: (words: string) => string) {
 }
 /** Paper as big as the picture is made, from the one tile of it in starter/paper.svg. */
 export const paperSvg = (tile: string) => `<svg xmlns="http://www.w3.org/2000/svg"><pattern id="paper" width="400" height="400" patternUnits="userSpaceOnUse">${tile}</pattern><rect width="100%" height="100%" fill="url(#paper)"/></svg>`
-/** On the bare paper at the end of the line, in handwriting: who is drawing there, and for how long yet. */
-export function drawingNote(words: string, ms: number | undefined, width: number, height: number, colour: string) {
-  const size = Math.min(34, width / (words.length * 0.62)), text = (y: number, k: number, said: string) => `<text x="${n(width / 2)}" y="${n(y)}" text-anchor="middle" font-size="${n(size * k)}">${said.replace(/&/g, '&amp;').replace(/</g, '&lt;')}</text>`
-  return `<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}" viewBox="0 0 ${width} ${height}"><g font-family="Bradley Hand, Segoe Print, Noteworthy, Comic Neue, cursive" font-weight="700" fill="${colour}">${text(size, 1, words)}${ms === undefined ? '' : ticking(ms, said => text(size * 2.5, 1.25, said))}</g></svg>`
+/** On the page at the end of the line, in handwriting: who is drawing there, and for how long yet. `halo` where that is not bare, as in `handNote`. */
+export function drawingNote(words: string, ms: number | undefined, width: number, height: number, colour: string, halo?: string) {
+  const size = Math.min(34, width / (words.length * 0.62)), text = (y: number, k: number, said: string) => `<text x="${n(width / 2)}" y="${n(y + 20)}" text-anchor="middle" font-size="${n(size * k)}">${said.replace(/&/g, '&amp;').replace(/</g, '&lt;')}</text>`
+  return `<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}" viewBox="0 0 ${width} ${height}">${halo ? haloOf(halo) : ''}<g ${halo ? inHalo(halo) : ''} font-family="Bradley Hand, Segoe Print, Noteworthy, Comic Neue, cursive" font-weight="700" fill="${colour}">${text(size, 1, words)}${ms === undefined ? '' : ticking(ms, said => text(size * 2.5, 1.25, said))}</g></svg>`
 }

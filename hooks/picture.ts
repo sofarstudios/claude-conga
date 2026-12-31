@@ -2,7 +2,7 @@
 import type { EngineInterface } from 'claude-code'
 import { config } from '../config'
 import { clear, dataDir, lineDir } from './files'
-import { palette, readSketch } from './sketch'
+import { cutOf, palette, readSketch } from './sketch'
 import { style, styleIn, type Style } from './style'
 
 export type Made = { ok: true; ms: number } | { ok: false; error: string }
@@ -128,13 +128,22 @@ export function ink($: EngineInterface, sketch: string, dir: string, version: nu
   return make($, dir, async () => inChrome($, { job: 'draw', name: `v${version}`, isMine: true, ...(!isFirst && { strip: await bytes($, `${dir}/strip.png`), plain: await bytes($, `${dir}/strip-plain.png`) }) }, sketch, look))
 }
 
+/** How many rows of the drawing above were left off for the turn in `dir`. */
+export async function cutAbove($: EngineInterface, dir: string) {
+  return Number(await $.fs.read(`${dir}/cut.txt`).catch(() => 0)) || 0
+}
+/** What the page needs of the piece above, for one that is cut `below` rows higher up. The kept foot in flat colours is of its last rows only, so for a higher cut the whole piece is made in them. */
+async function lastOf($: EngineInterface, end: string, below: number) {
+  return { below, above: await bytes($, `${end}.png`), foot: below ? (await inChrome($, { job: 'flat' }, await $.fs.read(`${end}.txt`)))['flat.png'].base64 : await bytes($, `${end}-foot.png`) }
+}
+
 /** Joins a finished version to the conga line: one tall picture kept as even 16:9 tiles, so they stack without gaps at any size. */
 export async function join($: EngineInterface, dir: string, version: number, stripHeight: number): Promise<Made> {
   const data = await lineDir($), H = config.full.height, book = `${data}/line.json`, name = (n: number) => String(n).padStart(4, '0')
   let line: { pieces: { top: number; stripHeight: number }[]; height: number } = { pieces: [], height: 0 }
   const joined = await make($, data, async () => {
     if (await $.fs.exists(book)) line = JSON.parse(await $.fs.read(book))
-    const top = line.pieces.length ? line.height - stripHeight : 0, lastTile = top % H ? await bytes($, `${data}/tiles/${name(Math.floor(top / H) + 1)}-full.png`) : undefined
+    const top = line.pieces.length ? line.height - cutOf(await $.fs.read(`${dir}/v${version}.txt`)) - stripHeight : 0, lastTile = top % H ? await bytes($, `${data}/tiles/${name(Math.floor(top / H) + 1)}-full.png`) : undefined
     const tiles = await inChrome($, { job: 'join', top, piece: await bytes($, `${dir}/v${version}-full.png`), lastTile })
     line = { pieces: [...line.pieces, { top, stripHeight }], height: top + H }
     return tiles
@@ -151,8 +160,8 @@ export async function join($: EngineInterface, dir: string, version: number, str
   }
 }
 
-/** What is known of a line: its pieces here, how tall they are together, how many came before the first of them, and how often the server has changed a drawing. */
-export type Book = { pieces: { top: number; stripHeight: number }[]; height: number; before?: number; edits?: number }
+/** What is known of a line: its pieces here, how tall they are together, how many came before the first of them, how often the server has changed a drawing, and how many rows of the last one the next will leave off. */
+export type Book = { pieces: { top: number; stripHeight: number }[]; height: number; cut?: number; before?: number; edits?: number }
 export async function bookOf($: EngineInterface, dir: string): Promise<Book> {
   return await $.fs.exists(`${dir}/line.json`) ? JSON.parse(await $.fs.read(`${dir}/line.json`)) : { pieces: [], height: 0 }
 }
@@ -160,7 +169,7 @@ export async function bookOf($: EngineInterface, dir: string): Promise<Book> {
 /** Inks what someone else is drawing, carrying on from the newest piece here, only to look at: nothing is kept. */
 export async function inkLive($: EngineInterface, dir: string, sketch: string, stripHeight: number): Promise<string> {
   const above = `${dir}/pieces/${String((await bookOf($, dir)).pieces.length).padStart(4, '0')}`
-  const files = await inChrome($, { job: 'draw', name: 'live', stripHeight, above: await bytes($, `${above}.png`), foot: await bytes($, `${above}-foot.png`) }, sketch, style)
+  const files = await inChrome($, { job: 'draw', name: 'live', stripHeight, ...await lastOf($, above, cutOf(sketch)) }, sketch, style)
   return files['live-small.png'].base64
 }
 
@@ -171,16 +180,17 @@ const endOf = (book: Book) => JSON.stringify([book.before ?? 0, book.pieces.leng
 /** Does the slow part of adding a piece, so that it can be done before the piece is shared. `inked` is where this player's own is already in ink, such as `turns/123/v2`: then it is only cut to fit, unless its strip was inked apart from the line. */
 export async function prepare($: EngineInterface, dir: string, sketch: string, stripHeight: number, inked?: string, look = styleIn(dir)): Promise<Ready> {
   const book = await bookOf($, dir), H = config.full.height, name = (n: number) => String(n).padStart(4, '0'), n = book.pieces.length
-  const top = n ? book.height - stripHeight : 0
+  const below = n ? cutOf(sketch) : 0, top = n ? book.height - below - stripHeight : 0
   const lastTile = top % H ? await bytes($, `${dir}/tiles/${name(Math.floor(top / H) + 1)}-full.png`) : undefined
   const mine = inked && await $.fs.exists(inked.replace(/[^/]*$/, 'fits.txt')) && { piece: await bytes($, `${inked}-full.png`), foot: await bytes($, `${inked}-foot.png`) }
-  const files = mine ? { [`pieces/${name(n + 1)}.png`]: { base64: mine.piece }, [`pieces/${name(n + 1)}-foot.png`]: { base64: mine.foot }, ...await inChrome($, { job: 'join', top, piece: mine.piece, lastTile }, '', look) } : await inChrome($, {
+  const files: Files = mine ? { [`pieces/${name(n + 1)}.png`]: { base64: mine.piece }, [`pieces/${name(n + 1)}-foot.png`]: { base64: mine.foot }, ...await inChrome($, { job: 'join', top, piece: mine.piece, lastTile }, '', look) } : await inChrome($, {
     job: 'add', top, stripHeight, name: `pieces/${name(n + 1)}`,
-    above: n ? await bytes($, `${dir}/pieces/${name(n)}.png`) : undefined,
-    foot: n ? await bytes($, `${dir}/pieces/${name(n)}-foot.png`) : undefined,
+    ...(n ? await lastOf($, `${dir}/pieces/${name(n)}`, below) : {}),
     lastTile,
   }, sketch, look)
-  return { files: { ...files, [`pieces/${name(n + 1)}.txt`]: sketch }, end: endOf(book), book: { ...book, pieces: [...book.pieces, { top, stripHeight }], height: top + H } }
+  const cut = Number(mine ? await $.fs.read(`${inked}-cut.txt`).catch(() => 0) : files[`pieces/${name(n + 1)}-cut.txt`]) || 0
+  delete files[`pieces/${name(n + 1)}-cut.txt`]
+  return { files: { ...files, [`pieces/${name(n + 1)}.txt`]: sketch }, end: endOf(book), book: { ...book, cut, pieces: [...book.pieces, { top, stripHeight }], height: top + H } }
 }
 
 /** Makes a prepared piece part of the line. False if the line has changed since, and nothing is written. */

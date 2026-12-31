@@ -151,6 +151,8 @@ export const config = {
   firstTime: ['Continue this drawing.', 'Describe what comes next in the', 'Claude Code prompt.'],
   /** The same, for whoever is first in a line: there is nothing to carry on from. */
   firstHere: ['This conga line is brand new.', 'Type a prompt to get', 'the drawing started.'],
+  /** The same, over the fog, once the turn is theirs and only waits for them to press Start. */
+  startNote: ['Click Start', 'to begin your turn.'],
   /** The start screen's background and lettering. */
   startScreen: { background: '#1a1430', ink: '#ffffff', button: { orange: '#e2683a' } },
   /** Pictures drawn at once, decoded PNG bytes. The app refuses a tree over 2 MiB. */

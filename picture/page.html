@@ -359,13 +359,22 @@ function drawn(strip,plain){
   let a0=0
   if(strip)for(let y=0;y<strip.h;y++){const t=Math.max(0,1-(strip.h-y-.5)/BLEND),fade=t*t*(3-2*t);for(let i=y*W*3;i<(y+1)*W*3;i++){const a=i%3?a0:fade*(1-kept(i/3));a0=a;const m=over?over[i]/255:0;art.rgb[i]=Math.round((strip.rgb[i]*(1-a)+under.rgb[i]*a)*(1-m)+art.rgb[i]*m)}}
   return art}
-/** The last `tall` rows of a picture that was handed in. */
-const foot=(name,tall)=>{const p=load(name);return crop(p,p.h-tall,tall)}
+/** The strip as cut from a picture that was handed in: its last `tall` rows, but for the `below` rows under the cut. */
+const foot=(name,tall,below=0)=>{const p=load(name);return crop(p,p.h-below-tall,tall)}
+/** How many rows to leave off at the bottom, when the flat picture on the canvas stops short of it: a strip of bare paper, or of a whisker or two, is nothing to draw on from. The cut goes through the lowest part of what is there. */
+function leftOff(){
+  const img=pixels(c),bare=unhex(PAPER),wide=y=>{let n=0;for(let i=y*W*3;i<(y+1)*W*3;i+=3)if(apart(bare,[img.rgb[i],img.rgb[i+1],img.rgb[i+2]])>5)n++;return n}
+  let low=H-1;while(low>H-MOST_CUT&&wide(low)<40)low--
+  if(low>=H-4||low<=H-MOST_CUT)return 0
+  // Not through the rim of something round, which would be handed on as crumbs: where it is well on its way to its full width, and as many things cross as can.
+  const rows=Array.from({length:16},(_,i)=>low-12-i*4).map(y=>({y,wide:wide(y),many:masses(img,y).filter(m=>m.to-m.from>=20).length})),most=Math.max(...rows.map(r=>r.wide)),good=rows.filter(r=>r.wide>=most*.65)
+  return H-1-good.reduce((a,b)=>b.many>a.many?b:a).y}
+const MOST_CUT=760
 // ---------- the jobs: each answers with the files to keep
 /** The foot of the piece just inked, in flat colours, for the next one to carry on from. */
-const flatFoot=async name=>{shown=items;flat();return{[`${name}-foot.png`]:await png(crop(pixels(c),H-240,240))}}
+const flatFoot=async name=>{shown=items;flat();return{[`${name}-foot.png`]:await png(crop(pixels(c),H-240,240)),[`${name}-cut.txt`]:`${leftOff()}`}}
 /** The piece above, all but its strip, too blurred to make out: it comes into focus just over the fold. As small as it can be, for the panel only. */
-function hazy(art,tall){
+function hazy(art,tall){ // `tall` with what is left off under it
   const w=640,k=w/W,h=Math.round(H*k),full=sheet(),d=full.createImageData(W,H);for(let i=0,o=0;i<d.data.length;i+=4){d.data[i]=art.rgb[o++];d.data[i+1]=art.rgb[o++];d.data[i+2]=art.rgb[o++];d.data[i+3]=255}
   full.putImageData(d,0,0)
   const g=sheet(w,h);g.filter=`blur(${GIVEN.haze*k}px)`;g.drawImage(full.canvas,0,0,w,h);g.filter='none'
@@ -377,18 +386,20 @@ const jobs={
   /** A new turn: the bottom of the piece above, as it looks and in flat colours, and a bare canvas that begins with it. */
   async start({stripHeight:tall}){
     FOLD=tall;shown=items;if(!given.above&&SKETCH.length)inkIn(items) // the first of its line begins on the bare ground, like the rest of any page
-    const isInked=!given.above&&SKETCH.length,own=isInked?pixels(c):undefined,bare=bareGround(),above=given.above?load('above'):own??{...bare,rgb:bare.rgb.slice()},strip=crop(above,H-tall,tall)
-    shown=items;flat();const plain=crop(pixels(c),H-tall,tall);bare.rgb.set(strip.rgb)
-    return{...(given.above||SKETCH.length)&&{'above.webp':hazy(above,tall)},'strip.png':await png(strip),'strip-plain.png':await png(plain),...await both('v0',bare),'edges.txt':handoffs(plain).map((p,i)=>`${i+1}. ${inWords(p,tall)}`).join('\n')}},
+    const isInked=!given.above&&SKETCH.length,own=isInked?pixels(c):undefined,bare=bareGround(),above=given.above?load('above'):own??{...bare,rgb:bare.rgb.slice()}
+    shown=items;flat();const below=SKETCH.length?leftOff():0,strip=crop(above,H-below-tall,tall),plain=crop(pixels(c),H-below-tall,tall);bare.rgb.set(strip.rgb)
+    return{...(given.above||SKETCH.length)&&{'above.webp':hazy(above,below+tall)},'strip.png':await png(strip),'strip-plain.png':await png(plain),...await both('v0',bare),'edges.txt':handoffs(plain).map((p,i)=>`${i+1}. ${inWords(p,tall)}`).join('\n'),'cut.txt':`${below}`}},
+  /** All of a piece in flat colours, for a cut higher up than its kept foot goes. */
+  async flat(){shown=items;flat();return{'flat.png':await png(pixels(c))}},
   /** A version of the piece being drawn. */
-  async draw({name,stripHeight:tall,isMine}){
-    const files=await both(name,given.above?drawn(foot('above',tall),foot('foot',tall)):given.strip?drawn(load('strip'),load('plain')):drawn())
+  async draw({name,stripHeight:tall,below,isMine}){
+    const files=await both(name,given.above?drawn(foot('above',tall,below),foot('foot',tall,below)):given.strip?drawn(load('strip'),load('plain')):drawn())
     return isMine?{...files,...await flatFoot(name)}:files}, // so that it can join the line without being inked again
   /** A piece laid on the end of the line, `top` down from its start, over the strip it already fades out of. Only the tiles it touches are cut again. */
   async join({top}){return tiles(top,load('piece'))},
   /** Both at once, for a piece someone else drew: its strip is cut from the piece above, if that is here, and its own foot is kept in flat colours for the next. */
-  async add({top,stripHeight:tall,name}){
-    const art=given.above?drawn(foot('above',tall),foot('foot',tall)):drawn()
+  async add({top,stripHeight:tall,below,name}){
+    const art=given.above?drawn(foot('above',tall,below),foot('foot',tall,below)):drawn()
     return{[`${name}.png`]:await png(art),...await flatFoot(name),...await tiles(top,art)}},
   /** For the check: the colours at some points of a picture. */
   async look({points}){const p=load('picture');return{colours:points.map(([x,y])=>[...p.rgb.subarray((y*p.w+x)*3,(y*p.w+x)*3+3)])}},

@@ -1,6 +1,7 @@
 // The shorthand Claude draws in: one thing to a line. Read by the panel, for the live sketch, and by the inking.
 //   limb COLOUR WIDTH[>WIDTH] [TEXTURE] PATH     shape COLOUR [TEXTURE] PATH     line COLOUR WIDTH PATH
 //   oval COLOUR X Y RX RY [TILT] [TEXTURE]       dots COLOUR RADIUS X Y X Y ...
+// The game itself may put `cut ROWS` first: the drawing above stops short of its bottom, so this one was carried on from that many rows higher up. See `withCut`.
 // Only known words, numbers and path letters get through, so nothing in a sketch can run.
 export const palette: Record<string, string> = {
   yellow: '#e9b13a', orange: '#dd7a35', red: '#c8402f', pink: '#e4788a', purple: '#7d5a94', blue: '#3f6fa8', green: '#4c7a3c',
@@ -15,6 +16,7 @@ export type Item = { kind: string; colour: string; texture?: string; [k: string]
 function one(row: string): Item | undefined {
   const words = row.trim().split(/\s+/)
   const [kind, colour] = words
+  if (kind === 'cut') { const below = number(colour, 0, MOST_CUT); return below ? { kind, colour: '', below: Math.round(below) } : undefined }
   if (!palette[colour]) return
   const texture = words.find(w => textures.includes(w)), rest = words.slice(2).filter(w => w !== texture)
   if (kind === 'oval') {
@@ -35,6 +37,15 @@ function one(row: string): Item | undefined {
   if (from < 1 || width === undefined) return
   return { kind, colour, texture, d, width, end: number(last, 1, 500) ?? width }
 }
+
+/** The most rows that can be left off: see `leftOff` in picture/page.html. */
+const MOST_CUT = 820
+/** How many of the last rows of the drawing above were left off, as they were bare or nearly so. The strip was cut there, and there this drawing joins on. */
+export const cutOf = (sketch: string) => Math.min(MOST_CUT, Number(/^cut (\d+)$/m.exec(sketch)?.[1] ?? 0))
+/** For Claude, who need not know of it. */
+export const withoutCut = (sketch: string) => sketch.replace(/^cut \d+\n?/gm, '')
+/** Says so in the sketch, which everyone has who shows the drawing. */
+export const withCut = (sketch: string, below: number) => (below > 0 ? `cut ${below}\n` : '') + withoutCut(sketch)
 
 /** Every line that can be read. While Claude is still writing, the unfinished last line is left out. */
 export function readSketch(text: string, isWhole = true): Item[] {
@@ -61,6 +72,7 @@ export function fog(sketch: string, { ground, blur, strip, rollMs }: { ground: s
 /** The live sketch, in pencil: see-through where nothing is drawn, faint where it meets the strip, its newest line drawing itself. */
 export function pencil(items: Item[], { width, height, strip, paper, line: grey, fill, lights }: { width: number; height: number; strip: number; paper: string; line: string; fill: number; lights?: Record<string, readonly string[]> }) {
   const draw = (it: Item): string => {
+    if (it.kind === 'cut') return ''
     const tint = lights?.[it.colour]?.[1] ?? palette[it.colour]
     if (it.kind === 'line') return `<path d="${it.d}" stroke="${grey}" stroke-width="${Math.min(5, it.width)}"/>`
     if (it.kind === 'limb') {

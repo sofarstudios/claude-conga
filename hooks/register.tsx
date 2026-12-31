@@ -4,7 +4,7 @@ import type { AtLine, InLine, Pin, Playing, Title } from '../types'
 import { config } from '../config'
 import { clubButton, clubCard, clubField, clubHead, clubLight, clubPlace, clubTag, NAME_FIT, roundLight } from './club'
 import { handNote, hazeRows, hazeSvg, tileBox, tilesToLoad, type Cell, type Tile } from './layout'
-import { fog, pencil, readSketch, type Item } from './sketch'
+import { cutOf, fog, pencil, readSketch, type Item } from './sketch'
 import { leaveBooth, movedOn, setBooth, watchBooth } from './booth'
 import { deck, freshDeck } from './deck'
 import { isPlayingMusic, isSoundOn, playhead, pressSound, pulse, setDesk, findPlace, startMusic, stopMusic, warmMusic } from './player'
@@ -14,9 +14,9 @@ import { BAR_KEY, barPin, barSpeaker, soundKey, toolLayout } from './stage'
 import { style, styles, type Style } from './style'
 import { draw, type Attached } from './draw'
 import { clear, dataDir, isWorkingCopy, lineDir } from './files'
-import { firstPage, ink, inkLive, join, start, startFrom, type Made, type Ready } from './picture'
+import { cutAbove, firstPage, ink, inkLive, join, start, startFrom, type Made, type Ready } from './picture'
 import { dealName } from './names'
-import { call, dropName, enter, EVERYONE, filedAs, hasNewFromOthers, joinReady, keepName, lookHere, numberOf, playerName, readName, readyPiece, restyle, lineName, lineFrom, server, setScreen, share, showLive, sync, tidyName, type Live, wear } from './server'
+import { call, dropName, enter, EVERYONE, filedAs, hasNewFromOthers, joinReady, keepName, lookHere, numberOf, playerName, readName, readyPiece, restyle, lineName, lineFrom, server, setScreen, share, showLive, sync, tidyName, upToLast, type Live, wear } from './server'
 import { check } from './check'
 import { checkComputer, checkVersion, endUpdateNews, isElsewhere, isFull, isGone, missing, noticeUpdate, outdated, playedVersion, uninstallGame, updatedTo, updateGame } from './version'
 
@@ -171,7 +171,7 @@ let isWatching = false
 /** The drawing above a turn's page, blurred, where the panel has room for it; nothing at the start of a line. */
 type Haze = { webp: string; whole: number; shown: number }
 async function hazeOf($: EngineInterface, e: any, { dir, stripHeight }: { dir: string; stripHeight: number }, frame: { rows: number }): Promise<Haze | undefined> {
-  const rows = hazeRows(frame.rows, e.props.scroll.bodyRows, stripHeight, config.full.height)
+  const rows = hazeRows(frame.rows, e.props.scroll.bodyRows, stripHeight + await cutAbove($, dir), config.full.height)
   if (!rows.shown) return
   const webp = await $.fs.read(`${dir}/above.webp`, { as: 'bytes' }).then(f => f.base64, () => '')
   return webp ? { webp, ...rows } : undefined
@@ -727,6 +727,7 @@ async function askTurn($: EngineInterface, mine: NonNullable<typeof waiting>): P
     mine.offer = { look, isFirst: !said.from, ticket: said.ticket, stripHeight: said.stripHeight, dir, startBy: now + said.msLeft, ready: startFrom($, said.from, said.stripHeight, dir) }
     await hold($, { ticket: said.ticket, line: lineName, at: await filedAs($) })
     if (seenAt) void callBackTo($, mine)
+    if (finished && mine.isQueued) void showNext($, mine, said.from)
   } else {
     mine.isQueued = true
     hasPlayed = false
@@ -735,6 +736,17 @@ async function askTurn($: EngineInterface, mine: NonNullable<typeof waiting>): P
     mine.until = typeof said.msLeft === 'number' ? steady(mine.until, (await $.clock.now()) + said.msLeft) : undefined
     $.clock.after(config.askMs, () => void askAgain($, mine))
   }
+  $.ui.invalidate('ui.render')
+}
+
+/** Puts the page they are about to carry on at the end of the line they look at, in its fog. It is there already if they watched it being drawn; not if the panel was off screen, or they were further back in line. */
+async function showNext($: EngineInterface, mine: NonNullable<typeof waiting>, sketch: string | null) {
+  const isWanted = () => waiting === mine && !!finished, stripHeight = await upToLast($, isWanted)
+  if (!isWanted() || (live?.sketch && !live.isBehind && stripHeight)) return
+  // In fog from the start: they have not been watching it.
+  if (stripHeight && sketch) foggedAt = -Infinity
+  live = { isTaken: true, by: mine.by, ...(stripHeight && sketch ? { sketch, stripHeight, isDone: true } : {}) } // without a drawing it is a bare page
+  if (isAtEnd) landing = true
   $.ui.invalidate('ui.render')
 }
 
@@ -1985,7 +1997,7 @@ export const register: Register = on => {
       .filter(f => f.name.endsWith('-small.png'))
       .map(f => ({ id: `${f.name}@${f.mtimeMs}`, file: f.name, bytes: f.size }))
       .sort((a, b) => (a.id < b.id ? -1 : 1))
-    const state = await $.fs.read(`${data}/line.json`).then(text => JSON.parse(text) as { pieces: unknown[]; height: number }).catch(() => undefined)
+    const state = await $.fs.read(`${data}/line.json`).then(text => JSON.parse(text) as { pieces: unknown[]; height: number; cut?: number }).catch(() => undefined)
     // The last tile is rarely full; show only the part that holds drawing.
     const lastPart = state ? (state.height - (tiles.length - 1) * config.full.height) / config.full.height : 1
     const rowsOf = (i: number) => (i === tiles.length - 1 ? Math.max(1, Math.ceil(frame.rows * lastPart)) : frame.rows)
@@ -1994,7 +2006,7 @@ export const register: Register = on => {
     const drawn = tiles.reduce((sum, _, i) => sum + rowsOf(i), 0)
     // Someone else's drawing under way: a page in pencil whose top lies over the strip it carries on from.
     const under = state && live?.sketch && live.stripHeight
-      ? { items: readSketch(live.sketch), ink: inked?.sketch === live.sketch ? inked.ink : undefined, strip: live.stripHeight, top: Math.round(((state.height - live.stripHeight) / config.full.height) * frame.rows * 10) / 10 } : undefined
+      ? { items: readSketch(live.sketch), ink: inked?.sketch === live.sketch ? inked.ink : undefined, strip: live.stripHeight, top: Math.round(((state.height - cutOf(live.sketch) - live.stripHeight) / config.full.height) * frame.rows * 10) / 10 } : undefined
     // For whoever draws next it is in fog. The line may be a moment behind the queue: only the page of whoever they wait for is.
     if (!isNextUp() || !live || live.isBehind) foggedAt = undefined
     else if (foggedAt === undefined && (live.by || undefined) === waiting!.by) {
@@ -2003,7 +2015,7 @@ export const register: Register = on => {
     }
     const isRolling = foggedAt !== undefined && (await $.clock.now()) < foggedAt + config.fogMs
     // From the moment someone has the turn there is a page for them, blank until Claude begins.
-    const pageTop = under?.top ?? (live?.isTaken && !live.isBehind && state ? ((state.height - stripFor(pictureWidthPx)) / config.full.height) * frame.rows : undefined)
+    const pageTop = under?.top ?? (live?.isTaken && !live.isBehind && state ? ((state.height - (state.cut ?? 0) - stripFor(pictureWidthPx)) / config.full.height) * frame.rows : undefined)
     const total = pageTop === undefined ? drawn : Math.max(drawn, Math.ceil(pageTop + frame.rows))
     const lowest = Math.max(0, total - bodyRows)
     const from = landing ? lowest : offset
@@ -2041,16 +2053,26 @@ export const register: Register = on => {
 
     // Under the last piece: paper as far as the panel goes, and on it who is drawing, until there is a sketch to see.
     const endAt = state ? Math.min(drawn, (state.height / config.full.height) * frame.rows) : drawn // the last row may be part drawing, part bare
-    const spare = tiles.length ? Math.max(total, bodyRows) - endAt : 0, noteTall = 110, sheet = await bare($, e, spare, cell, style), { Svg: Picture } = $.ui.resolve(e) as any, now = await $.clock.now()
-    const isSaid = pageTop !== undefined && !under && !moves // not while the page is on its way: it is said once that is there
+    const spare = tiles.length ? Math.max(total, bodyRows) - endAt : 0, noteTall = 150, sheet = await bare($, e, spare, cell, style), { Svg: Picture } = $.ui.resolve(e) as any, now = await $.clock.now()
+    const isTheirs = pageTop !== undefined && !!finished && !!waiting?.offer
+    // Who is drawing: until there is something to see, or over the fog for as long as it lasts. Not while the page is on its way: it is said once that is there.
+    const isSaid = pageTop !== undefined && spare > 0 && !isTheirs && !moves && (!under || foggedAt !== undefined)
     if (!isSaid && !moves) noted = undefined
+    const middle = total - Math.min(bodyRows, total - endAt) / 2, halo = under && style.ground // of what can be seen of the page
     const said = isSaid && (
-      <Box key="who-draws" position="absolute" top={Math.max(1, (total - endAt - noteTall / cell.height) / 2)} left={0} width="100%" justifyContent="center">
-        <Picture source={once('who-draws', `${live!.by} ${live!.endsAt} ${width} ${style.word}`, () => {
-          const source = drawingNote(drawing(live!.by), live!.endsAt === undefined ? undefined : live!.endsAt - now, Math.round(width * 0.9), noteTall, style.note), isNew = noted !== nameOf(live!.by)
+      <Box key="who-draws" position="absolute" top={Math.max(endAt + 1, middle - noteTall / cell.height / 2)} left={0} width="100%" justifyContent="center">
+        <Picture source={once('who-draws', `${live!.by} ${live!.endsAt} ${width} ${style.word} ${halo}`, () => {
+          const source = drawingNote(drawing(live!.by), live!.endsAt === undefined ? undefined : live!.endsAt - now, Math.round(width * 0.9), noteTall, style.note, halo), isNew = noted !== nameOf(live!.by)
           noted = nameOf(live!.by)
           return isNew ? fading(source, 'in') : source
         })} alt={drawing(live!.by)} width={Math.round(width * 0.9)} height={noteTall} />
+      </Box>
+    )
+    // Their turn: what to do, in its place.
+    const cueWide = Math.min(520, width * 0.8), cueTall = Math.round((cueWide * 290) / 600)
+    const cue = isTheirs && (
+      <Box key="start-note" position="absolute" top={Math.max(pageTop!, middle - cueTall / cell.height / 2)} left={0} width="100%" justifyContent="center">
+        <Picture source={once('start-note', `${cueWide} ${style.word}`, () => fading(handNote(config.startNote, cueWide, style.note, false, style.ground), 'in'))} alt={config.startNote.join(' ')} width={cueWide} height={cueTall} />
       </Box>
     )
     return (
@@ -2066,9 +2088,11 @@ export const register: Register = on => {
           </Box>
         ))}
         {total > drawn && <Box key="room-below" width="100%" height={total - drawn} flexShrink={0} />}
-        {spare > 0 && <Box key="below" position="absolute" top={endAt} left={0} width="100%" height={spare} overflow="hidden">{sheet}{said}</Box>}
+        {spare > 0 && <Box key="below" position="absolute" top={endAt} left={0} width="100%" height={spare} overflow="hidden">{sheet}</Box>}
         {under && (foggedAt === undefined || isRolling) && pencilled($, e, under, frame, cell)}
         {under && foggedAt !== undefined && fogged($, e, under, isRolling ? foggedAt : undefined, frame, cell)}
+        {said}
+        {cue}
         {!!moves && (
           <Box key="cover" position="absolute" top={slide ? 0 : offset} left={0} width="100%" height={bodyRows} overflow="hidden" flexDirection="column" backgroundColor={slide ? style.ground : undefined /* its pictures take a moment to unpack: until then the line shows through, or the page would flash */}>
             <Client key="slide" module="./slide.tsx" props={{ from: slide ? above?.shown ?? 0 : rise, rows: slide, ms: config.slideMs, waitMs: config.slideWaitMs }} />
