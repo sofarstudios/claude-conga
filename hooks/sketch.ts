@@ -61,8 +61,8 @@ export function fog(sketch: string, { ground, blur, strip, rollMs }: { ground: s
   const puff = (id: string, colour: string, least: number) => `<radialGradient id="${id}"><stop offset="${least}" stop-color="${colour}"/><stop offset="1" stop-color="${colour}" stop-opacity="0"/></radialGradient>`
   const defs = `<filter id="fog" filterUnits="userSpaceOnUse" x="-300" y="-300" width="2520" height="1680"><feGaussianBlur stdDeviation="${blur}"/></filter>`, blurred = `<g filter="url(#fog)">${inside}</g>`
   // Behind the fog the page is covered, softly from its top: the end of the drawing above lies under there, and would stand out sharp.
-  const cover = `<linearGradient id="under" gradientUnits="userSpaceOnUse" x1="0" y1="0" x2="0" y2="${strip}"><stop stop-color="${ground}" stop-opacity="0"/><stop offset="1" stop-color="${ground}"/></linearGradient>`
-  const start = `<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}" viewBox="0 0 1920 1080"><defs>${defs}${cover}`, page = `<rect width="1920" height="1080" fill="url(#under)"/>${blurred}`
+  const cover = `<linearGradient id="under-${ground.slice(1)}" gradientUnits="userSpaceOnUse" x1="0" y1="0" x2="0" y2="${strip}"><stop stop-color="${ground}" stop-opacity="0"/><stop offset="1" stop-color="${ground}"/></linearGradient>`
+  const start = `<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}" viewBox="0 0 1920 1080"><defs>${defs}${cover}`, page = `<rect width="1920" height="1080" fill="url(#under-${ground.slice(1)})"/>${blurred}`
   if (!rollMs) return `${start}</defs>${page}</svg>`
   return start + puff('hole', '#fff', 0.45) + puff('wisp', '#cfc8dd', 0)
     + `<mask id="roll" maskUnits="userSpaceOnUse" x="0" y="0" width="1920" height="1080"><g class="roll"><rect x="-900" y="-300" width="2850" height="1680" fill="#fff"/>${puffs('hole')}</g></mask></defs>`

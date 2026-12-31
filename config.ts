@@ -38,6 +38,10 @@ export const config = {
     /** How long the app has to show the panel there by itself once they come, before the game opens it again. */
     comeMs: 1200,
   },
+  /** What the game says to words typed in a session it opened itself, outside a turn: Claude is not asked. `claude` comes after each. */
+  hush: { start: 'Click Start to begin your turn.', next: "You're next. Hold that thought!", queued: 'You are {n} in line. Hold that thought!', watching: 'Get in line to draw.', claude: 'To talk to Claude, start with "Claude".' },
+  /** Goes to Claude with whatever is typed while the panel is up in any other session. The player does not see it. */
+  quiet: 'The person has the drawing game Claude Conga open beside this chat. If the message is about the game or small talk, answer in one short sentence and start no work. If it asks for work, do it as usual, but keep what you say brief. Do not mention this note.',
   /** Grey words in the empty chat box during a turn: before the first version, then after it. */
   chatBox: { first: 'Describe what comes next', later: 'Describe a change, or share it' },
   /** The big button that starts a turn. */

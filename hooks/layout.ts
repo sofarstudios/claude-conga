@@ -47,7 +47,7 @@ export const hazeSvg = (webp: string, width: number, height: number, shown: numb
 export const haloOf = (colour: string) => `<filter id="halo-${colour.slice(1)}" x="-20%" y="-30%" width="140%" height="160%"><feMorphology in="SourceAlpha" operator="dilate" radius="4"/><feGaussianBlur stdDeviation="9" result="b"/><feFlood flood-color="${colour}"/><feComposite in2="b" operator="in" result="c"/><feMerge><feMergeNode in="c"/><feMergeNode in="c"/><feMergeNode in="SourceGraphic"/></feMerge></filter>`
 export const inHalo = (colour: string) => `filter="url(#halo-${colour.slice(1)})"`
 
-/** A note in handwriting on the bare paper, with an arrow up to the strip if there is one. Its last line is underlined. 600 by 290, drawn `width` wide. `halo` is what is behind it, where that is not bare: it sets the writing off. */
+/** A note in handwriting on the bare paper, with an arrow up to the strip if there is one. Its last line is underlined, but not in a halo. 600 by 290, drawn `width` wide. `halo` is what is behind it, where that is not bare: it sets the writing off. */
 export function handNote(lines: readonly string[], width: number, colour: string, hasStrip = true, halo?: string) {
   const pen = `fill="none" stroke="${colour}" stroke-width="3.4" stroke-linecap="round" stroke-linejoin="round"`
   const text = lines.map((line, i) => `<text x="318" y="${128 + i * 48}" text-anchor="middle">${line.replace(/&/g, '&amp;').replace(/</g, '&lt;')}</text>`).join('')
@@ -55,5 +55,5 @@ export function handNote(lines: readonly string[], width: number, colour: string
   return `<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${Math.round((width * 290) / 600)}" viewBox="0 0 600 290">${halo ? haloOf(halo) : ''}<g transform="rotate(-2.5 300 145)"${halo ? ` ${inHalo(halo)}` : ''}>`
     + (hasStrip ? `<path ${pen} d="M120 120C86 115 68 92 80 69C87 55 99 43 111 27"/><path ${pen} d="M92 36C99 33 106 30 112 25C113 34 115 42 118 50"/>` : '')
     + `<g font-family="Bradley Hand, Segoe Print, Noteworthy, Comic Neue, cursive" font-weight="700" font-size="35" fill="${colour}">${text}</g>`
-    + `<path ${pen} d="M166 ${under}C230 ${under - 6} 300 ${under + 4} 368 ${under - 2}S446 ${under - 5} 474 ${under}"/></g></svg>`
+    + (halo ? '</g></svg>' : `<path ${pen} d="M166 ${under}C230 ${under - 6} 300 ${under + 4} 368 ${under - 2}S446 ${under - 5} 474 ${under}"/></g></svg>`)
 }

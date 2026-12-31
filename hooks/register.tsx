@@ -1,6 +1,6 @@
 import { atom, read, update } from 'claude-code'
 import type { EngineInterface, Register } from 'claude-code'
-import type { AtLine, InLine, Pin, Playing, Title } from '../types'
+import type { AtLine, InLine, Pin, Playing, Title, Ours } from '../types'
 import { config } from '../config'
 import { clubButton, clubCard, clubField, clubHead, clubLight, clubPlace, clubTag, NAME_FIT, roundLight } from './club'
 import { handNote, hazeRows, hazeSvg, tileBox, tilesToLoad, type Cell, type Tile } from './layout'
@@ -27,6 +27,8 @@ const isPlaying = atom({ plugin: 'conga', key: 'isPlaying' } as const, false as 
 const isAtLine = atom({ plugin: 'conga', key: 'isAtLine' } as const, false as AtLine)
 /** The line they are in, so that the game loaded anew does not put them back in everyone's. */
 const isIn = atom({ plugin: 'conga', key: 'isIn' } as const, '' as InLine)
+/** The game opened this session, for a line: it is only for playing. */
+const isOurs = atom({ plugin: 'conga', key: 'isOurs' } as const, false as Ours)
 /** Whether the button that pins this session is in the bar. */
 const pin = atom({ plugin: 'conga', key: 'pin' } as const, 'none' as Pin)
 const title = atom({ plugin: 'conga', key: 'title' } as const, '' as Title)
@@ -1182,10 +1184,16 @@ function lineNoted(text: string) {
   const numbers = titles.map(title => (title.startsWith(front!) ? /^\d+$/.exec(title.slice(front!.length))?.[0] : undefined))
   return numbers.every(Boolean) ? numbers.at(-1) : undefined
 }
+/** What the game says, in a session of its own, to whoever types when there is nothing to draw. */
+function hushed() {
+  const { hush } = config, said = waiting?.offer ? hush.start : waiting?.isQueued ? (waiting.ahead ? hush.queued.replace('{n}', nth(waiting.ahead + 1)) : hush.next) : hush.watching
+  return `${said} ${hush.claude}`
+}
 /** What the game says to a message that is not about a drawing, by the message, and then by its chat turn. */
 const replies = new Map<string, string>()
 async function openLine($: EngineInterface, number: string) {
   const line = lineFrom(number)!
+  await update($, isOurs, () => true, { lasts: 'transcript' })
   await goTo($, line)
   // Such a session starts behind the one on screen, so there is mostly nothing to show the panel on yet. The app keeps it until they come: they have nothing to type.
   if (await openGame($)) {
@@ -1538,7 +1546,16 @@ export const register: Register = on => {
     }
     const mine = turn
     const isTyped = ['composer', 'bridge', 'sdk', 'unclassified'].includes(e.origin.kind)
-    if (!mine || mine.isDev || !isTyped || e.command || e.isMeta || isForClaude(e.text)) return next(e)
+    if (!mine || mine.isDev || !isTyped || e.command || e.isMeta || isForClaude(e.text)) {
+      const isTheirs = isTyped && !e.command && !e.isMeta && !mine?.isDev && !!e.text.trim() && !e.text.trimStart().startsWith('<') // not what the app itself sends
+      if (!isTheirs || !await read($, isPlaying)) return next(e)
+      if (!mine && !e.turnId && !isForClaude(e.text) && await read($, isOurs)) {
+        replies.set(e.text, hushed())
+        sent.push(e.text)
+        return next(e)
+      }
+      return next(isUp ? { ...e, context: [...(e.context ?? []), config.quiet] } : e)
+    }
     if (mine.isTimeUp) return { drop: 'Time is up. Your piece is shared as soon as it is drawn.' }
     // Claude is mid-answer: this would join that answer, so it cannot be the game's.
     if (e.turnId && !gameTurns.has(e.turnId)) return { drop: 'Claude is still replying. Send this again when it has finished.' }
