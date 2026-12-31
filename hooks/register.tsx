@@ -2,7 +2,7 @@ import { atom, read, update } from 'claude-code'
 import type { EngineInterface, Register } from 'claude-code'
 import type { AtLine, InLine, Pin, Playing, Title } from '../types'
 import { config } from '../config'
-import { clubButton, clubCard, clubField, clubHead, clubLight, clubPlace, clubTag, clubWords, NAME_FIT, roundLight } from './club'
+import { clubButton, clubCard, clubField, clubHead, clubLight, clubPlace, clubTag, NAME_FIT, roundLight } from './club'
 import { handNote, hazeRows, hazeSvg, tileBox, tilesToLoad, type Cell, type Tile } from './layout'
 import { fog, pencil, readSketch, type Item } from './sketch'
 import { leaveBooth, movedOn, setBooth, watchBooth } from './booth'
@@ -171,7 +171,6 @@ let isWatching = false
 /** The drawing above a turn's page, blurred, where the panel has room for it; nothing at the start of a line. */
 type Haze = { webp: string; whole: number; shown: number }
 async function hazeOf($: EngineInterface, e: any, { dir, stripHeight }: { dir: string; stripHeight: number }, frame: { rows: number }): Promise<Haze | undefined> {
-  if (e.surface !== 'desktop' || e.props.placement === 'full') return
   const rows = hazeRows(frame.rows, e.props.scroll.bodyRows, stripHeight, config.full.height)
   if (!rows.shown) return
   const webp = await $.fs.read(`${dir}/above.webp`, { as: 'bytes' }).then(f => f.base64, () => '')
@@ -265,7 +264,7 @@ function playOn($: EngineInterface) {
 /** The sound tool over whatever the panel shows, in the part of it that is in view. */
 async function deckOver($: EngineInterface, e: any, cell: Cell, isStill: boolean, top: number) {
   const { Box } = $.ui.resolve(e)
-  return isDeckOpen && e.surface === 'desktop' && <Box key="tool" position="absolute" top={top} left={0} width="100%" height={Math.max(3, e.props.scroll.bodyRows)} overflow="hidden">{await deck($, e, cell, isStill, () => closeDeck($), words => tell($, words))}</Box>
+  return isDeckOpen && <Box key="tool" position="absolute" top={top} left={0} width="100%" height={Math.max(3, e.props.scroll.bodyRows)} overflow="hidden">{await deck($, e, cell, isStill, () => closeDeck($), words => tell($, words))}</Box>
 }
 
 function leaveNight() {
@@ -306,7 +305,7 @@ const behind = async ($: EngineInterface, look: Style) => { const { paper, blur 
 /** Bare paper, with the texture the drawings have. A line that is not on paper has only its colour. */
 async function bare($: EngineInterface, e: any, rows: number, cell: Cell, look: Style) {
   const { Svg } = $.ui.resolve(e), width = Math.round(e.props.bodyColumns * cell.width), height = Math.round(rows * cell.height)
-  return look.isPaper && e.surface === 'desktop' && height > 0 && <Svg source={paperSvg((await readArt($)).paper).replace('<svg ', `<svg width="${width}" height="${height}" `)} alt=" " width={width} height={height} />
+  return look.isPaper && height > 0 && <Svg source={paperSvg((await readArt($)).paper).replace('<svg ', `<svg width="${width}" height="${height}" `)} alt=" " width={width} height={height} />
 }
 /** That, as far down as the drawing above is shown. */
 async function roomBlur($: EngineInterface, e: any, rows: number, cell: Cell, look: Style, isAfterLine = false) {
@@ -342,7 +341,7 @@ async function corner($: EngineInterface, e: any, cell: Cell, width: number, hei
 /** Someone else's drawing under way, shown in pencil at the end of the line. */
 let live: Live | undefined
 /** That drawing in ink, once Claude has stopped drawing, and for how many looks the sketch has stayed as it is. */
-let inked: { sketch: string; small?: string; full?: string } | undefined
+let inked: { sketch: string; ink?: string } | undefined
 let sameFor = 0
 /** While the line moves up to make room for the page of whoever has begun. */
 let isRising = false
@@ -358,11 +357,11 @@ let foggedAt: number | undefined
 
 let lookNow = () => {}
 /** Looks for new pieces while the line is on screen, and stops by itself when it is not. */
-async function watch($: EngineInterface, surface: string) {
+async function watch($: EngineInterface) {
   if (isWatching) return
   isWatching = true
   if (!(await server($))) return // played alone, nobody else adds to it: never asked again
-  const isOn = () => isLineShown && !turn && (!waiting || (!!finished && !waiting.offer)) && !isStarting && (surface !== 'desktop' || isUp)
+  const isOn = () => isLineShown && !turn && (!waiting || (!!finished && !waiting.offer)) && !isStarting && isUp
   let quiet = 0, worn = style, last = 0, isBusy = false
   const later = (ms: number) => { const mine = ++last; $.clock.after(ms, () => { if (mine === last) void look() }) }
   // The panel is back on screen: not only at the next look, which may be a minute away.
@@ -411,9 +410,9 @@ async function watch($: EngineInterface, surface: string) {
       // Claude has stopped, so it is inked, as it is for the person drawing. An older game never says so: then it is when nothing has changed for a while.
       const { sketch, stripHeight, isDone } = now
       if (!(isDone || sameFor >= 5) || !sketch || !stripHeight || inked?.sketch === sketch) return
-      const mine = inked = { sketch } as NonNullable<typeof inked>
-      void lineDir($).then(dir => inkLive($, dir, sketch, stripHeight)).then(made => {
-        Object.assign(mine, made)
+      const mine = inked = { sketch } as { sketch: string; ink?: string }
+      void lineDir($).then(dir => inkLive($, dir, sketch, stripHeight)).then(ink => {
+        mine.ink = ink
         if (live?.sketch === sketch) $.ui.invalidate('ui.render')
       }).catch(() => {}) // the pencil stays
     })
@@ -885,13 +884,13 @@ async function askVersion($: EngineInterface) {
 }
 
 /** The button's press while a newer version is out. */
-async function pressUpdate($: EngineInterface, surface: string) {
+async function pressUpdate($: EngineInterface) {
   if (isStarting) return
   isStarting = true
   pressedWords = config.startUpdate
   startLook = 'loading'
   $.ui.invalidate('ui.render')
-  const trouble = await updateGame($, surface === 'desktop').catch((error: unknown) => 'Claude Conga could not update: ' + String(error))
+  const trouble = await updateGame($).catch((error: unknown) => 'Claude Conga could not update: ' + String(error))
   if (trouble) tell($, trouble)
   isStarting = false
   startLook = 'rest'
@@ -1086,12 +1085,6 @@ function deal() {
   isTyping = isDealt = true
   isRefused = false
   mark = 'none'
-}
-
-/** Whether the panel is on screen. When it is not, the game bar has a button that opens it, whatever is going on. */
-async function isPanelUp($: EngineInterface, surface: string) {
-  if (surface === 'desktop') return isUp
-  return (await $.ui.panes().catch(() => [])).some(p => p.id === PANE && p.isShown)
 }
 
 /**
@@ -1604,18 +1597,18 @@ export const register: Register = on => {
     const { Box, Button, Client } = $.ui.resolve(e)
     const inLine = waiting, here = mine ? mine.line : (await server($)) ? lineName : undefined
     const inviting = here && here !== EVERYONE && <Button key="invite" label={config.invite} onPress={() => { void invite($, e.surface, here) }} />
-    const isOpen = await isPanelUp($, e.surface)
+    const isOpen = isUp
     const { Svg } = $.ui.resolve(e) as any
     // With flexGrow the desktop app leaves the row whole. Without, it takes the plain buttons at its end into a row of its own, and then nothing is level.
     const row = { flexDirection: 'row', gap: 'sm', alignItems: 'center', flexGrow: 1 } as const
     // The app's own buttons stick out of the line by this much, above and below, so that the bar keeps its height. So do those with a picture.
     const level = { marginY: -0.4, flexShrink: 0 } as const
-    const sounding = e.surface === 'desktop' && isOpen && (
+    const sounding = isOpen && (
       <Box {...level}><Button key="bar-sound" label={isPlayingMusic() ? 'Sound Off' : 'Sound On'} plain onPress={() => { void switchSound($) }}>
         <Svg source={barSpeaker(isPlayingMusic())} alt="Sound" width={BAR_KEY.w} height={BAR_KEY.h} />
       </Button></Box>
     )
-    const pinning = e.surface === 'desktop' && await read($, pin) === 'offered' && (
+    const pinning = await read($, pin) === 'offered' && (
       <Box {...level}><Button key="pin" label={config.pinButton} plain onPress={() => { void pinSession($) }}><Svg source={barPin()} alt={config.pinButton} width={BAR_KEY.w} height={BAR_KEY.h} /></Button></Box>
     )
     // Share is the one that stands out, once there is something to share.
@@ -1643,17 +1636,17 @@ export const register: Register = on => {
     // Between turns, with the start screen up, there is nothing to press: the button is there. Over a finished drawing there is none, so the bar has it.
     if (!mine && !isStarting && !isOpen) $.clock.after(0, () => { void askVersion($) })
     const isUpdating = isStarting && pressedWords === config.startUpdate, isNewer = outdated && (!isOpen || finished), isSomeone = !isStarting && !news && !isNewer && !updatedTo && !!live?.isTaken
-    const isOnStart = !mine && isOpen && !finished && !outdated && !missing, isAsked = isOnStart && (hasPlayed || e.surface !== 'desktop') && !(await readName($)) // the name field is there
+    const isOnStart = !mine && isOpen && !finished && !outdated && !missing, isAsked = isOnStart && hasPlayed && !(await readName($)) // the name field is there
     const isNext = isOpen && !!finished // the line is on show, and Get In Line is in the bar
-    const isInvited = isOnStart && !isAsked && !isStarting && e.surface === 'desktop' // only Play is
+    const isInvited = isOnStart && !isAsked && !isStarting // only Play is
     if (!mine) return (
       <Box {...row}>
         <Client key="bar" module="./bar.tsx" flexGrow={1} height={1} props={{ ball: config.gameBar.ball, endsAt: (isNext && isSomeone && live?.endsAt) || null, pausedMs: null, call: calm, isDrawing: isStarting || (isSomeone && !isAsked && !isInvited && !isNext), label: isUpdating ? config.startUpdating : isStarting ? config.gameBar.starting : news ? news : isNewer ? config.needsUpdate : isNext ? (here && live?.isTaken ? drawing(live.by) : config.gameBar.idle) : updatedTo ? config.gameBar.updated.replace('{version}', updatedTo) : isAsked ? config.nameSeen : isInvited ? config.playBar : isSomeone ? drawing(live?.by) : config.gameBar.idle }} />
         {sounding}
         {pinning}
-        {isDeckOpen && isOnStart && !isStarting && e.surface === 'desktop' && <Button key="play" label={config.playButton} variant="primary" onPress={() => playOn($)} />}
+        {isDeckOpen && isOnStart && !isStarting && <Button key="play" label={config.playButton} variant="primary" onPress={() => playOn($)} />}
         {!isStarting && inviting}
-        {!isStarting && isNewer ? <Button key="open" label={config.startUpdate} variant="primary" onPress={() => { void pressUpdate($, e.surface) }} />
+        {!isStarting && isNewer ? <Button key="open" label={config.startUpdate} variant="primary" onPress={() => { void pressUpdate($) }} />
           : !isStarting && isOpen && finished ? <Button key="next" label={config.startButton} variant="primary" onPress={() => { closeDeck($); void pressNext($) }} />
           : opening}
       </Box>
@@ -1765,30 +1758,24 @@ export const register: Register = on => {
   })
 
   on('ui.render', { component: 'Pane', requestId: PANE }, async ($, e) => {
-    if (e.props.placement === 'widget') {
-      const { Text } = $.ui.resolve(e)
-      return <Text>{config.name}</Text>
-    }
     if (e.surface !== 'desktop') {
       const { Text } = $.ui.resolve(e)
       return <Text>{config.command.desktopOnly.text}</Text>
     }
     const { Box, Text, Button, Image, Client } = $.ui.resolve(e)
     isLineShown = false
-    const isFull = e.props.placement === 'full'
-    const size = isFull ? 'full' : 'small'
 
     const frame = tileBox(e.props.bodyColumns, cell)
-    if (!isFull) paneWidthPx = (frame.rows * cell.height * 16) / 9
+    paneWidthPx = (frame.rows * cell.height * 16) / 9
     const width = Math.round(e.props.bodyColumns * cell.width), height = Math.round(e.props.scroll.bodyRows * cell.height)
     if (turn) {
       const mine = turn, above = await hazeOf($, e, mine, frame), look = mine.look ?? style
       if (isInRoom) leaveNight()
       const blur = above && await roomBlur($, e, above.shown, cell, look, mine.isAfterLine)
       // While Claude sketches: the bare strip, with the pencil lines so far laid over it.
-      const sketch = mine.isDrawing && e.surface === 'desktop' ? mine.sketch : undefined
-      const png = (await $.fs.read(`${mine.dir}/v${sketch ? 0 : mine.shown}-${size}.png`, { as: 'bytes' })).base64
-      const live = sketch && e.surface === 'desktop' && (() => {
+      const sketch = mine.isDrawing ? mine.sketch : undefined
+      const png = (await $.fs.read(`${mine.dir}/v${sketch ? 0 : mine.shown}-small.png`, { as: 'bytes' })).base64
+      const live = sketch && (() => {
         const { Svg } = $.ui.resolve(e)
         const height = Math.round(frame.rows * cell.height), width = Math.round((height * 16) / 9)
         return (
@@ -1797,7 +1784,7 @@ export const register: Register = on => {
           </Box>
         )
       })()
-      const hint = e.surface === 'desktop' && !mine.isDrawing && !mine.shown && !mine.marks && (mine.isFirst || !(await drawnIn($)).includes(mine.line ?? 'alone')) && (() => {
+      const hint = !mine.isDrawing && !mine.shown && !mine.marks && (mine.isFirst || !(await drawnIn($)).includes(mine.line ?? 'alone')) && (() => {
         const { Svg } = $.ui.resolve(e)
         const words = mine.isFirst ? config.firstHere : config.firstTime
         const top = mine.isFirst ? 0 : Math.ceil((frame.rows * mine.stripHeight) / 1080), space = (frame.rows - top) * cell.height
@@ -1819,7 +1806,7 @@ export const register: Register = on => {
       </Box>
       return (
         <Box flexDirection="column" width="100%" height={Math.max(e.props.scroll.bodyRows, (above?.shown ?? 0) + frame.rows)} overflow="hidden" backgroundColor={blur && !look.isPaper ? config.startScreen.background : look.ground}>
-          {e.surface === 'desktop' && measure($, e)}
+          {measure($, e)}
           {blur}
           {above && <Box key="above" width="100%" height={above.shown} flexShrink={0} overflow="hidden">{hazed($, e, above, above.shown - above.whole, frame, cell, mine.isAfterLine)}</Box>}
           <Box key="page" width="100%" height={frame.rows} flexShrink={0} overflow="hidden" backgroundColor={look.ground}>
@@ -1839,13 +1826,13 @@ export const register: Register = on => {
 
     const pictureWidthPx = (frame.rows * cell.height * 16) / 9
     // Until the piece is joined, or if it could not be, it is shown by itself.
-    if (!isFull && finished && (finished.isJoining || finished.error)) {
+    if (finished && (finished.isJoining || finished.error)) {
       if (isInRoom) leaveNight()
       const above = await hazeOf($, e, finished, frame)
       const png = (await $.fs.read(`${finished.dir}/v${finished.shown}-small.png`, { as: 'bytes' })).base64
       return (
         <Box flexDirection="column" width="100%" height={Math.max(e.props.scroll.bodyRows, (above?.shown ?? 0) + frame.rows)} overflow="hidden" backgroundColor={style.ground}>
-          {e.surface === 'desktop' && measure($, e)}
+          {measure($, e)}
           {above && await roomBlur($, e, above.shown, cell, style, finished.isAfterLine)}
           {above && <Box key="above" width="100%" height={above.shown} flexShrink={0} overflow="hidden">{hazed($, e, above, above.shown - above.whole, frame, cell, finished.isAfterLine)}</Box>}
           <Box key="page" width="100%" height={frame.rows} flexShrink={0} overflow="hidden">
@@ -1858,7 +1845,7 @@ export const register: Register = on => {
         </Box>
       )
     }
-    if ((!isFull || waiting) && !finished) {
+    if (!finished) {
       const isShared = !!(await server($))
       if (startWidth === undefined) $.clock.after(50, () => $.ui.invalidate('ui.render')) // the bar's button changes with the panel
       startWidth = pictureWidthPx
@@ -1879,9 +1866,9 @@ export const register: Register = on => {
       const press = async () => {
         if (isStarting) return
         if (isStuck) { await checkComputer($); return $.ui.invalidate('ui.render') }
-        if (isOld) return void pressUpdate($, e.surface)
+        if (isOld) return void pressUpdate($)
         if (!playerName && !waiting) {
-          if (e.surface === 'desktop' && !hasPlayed) { hasPlayed = isParty = true; void startMusic($).then(() => $.ui.invalidate('ui.render')); return $.ui.invalidate('ui.render') }
+          if (!hasPlayed) { hasPlayed = isParty = true; void startMusic($).then(() => $.ui.invalidate('ui.render')); return $.ui.invalidate('ui.render') }
           if (!isName(typedName)) return
           await keepName($, typedName)
         }
@@ -1890,18 +1877,6 @@ export const register: Register = on => {
       pressName = press
       // Never waited for: the app puts a spinner of its own on a button until its press has ended, and a new copy cannot load before that.
       const pressNow = () => { void press() }
-      const { Input } = $.ui.resolve(e)
-      if (e.surface !== 'desktop') return (
-        <Box width="100%" height={rows} flexDirection="column" gap={1} alignItems="center" justifyContent="center">
-          <Text bold>{`${config.emblem} ${config.name}`}</Text>
-          {isNameless && <Box width={28}><Input key="name" value={typedName} placeholder={isRefused ? config.nameNo : config.nameField} onInput={text => typeName($, text)} onSubmit={text => { typeName($, text); void press() }} /></Box>}
-          {inLine && <Text>{inLine}</Text>}
-          {(inLine || leaving) && <Button key="own" label={own} onPress={pressOwn} />}
-          {!inLine && !leaving && !isNaming && <Button key="start" label={words} variant="primary" onPress={pressNow} />}
-          {tag && <Text>{tag}</Text>}
-          {under && <Text>{under}</Text>}
-        </Box>
-      )
       const { Svg } = $.ui.resolve(e), place = nightLayout(width, height), up = (px: number) => Math.round((px / cell.height) * 10) / 10
       const step: Step = leaving || waiting?.isQueued ? 2 : hasPlayed && !isStuck && !isOld ? 1 : 0
       isInRoom = true
@@ -1992,10 +1967,10 @@ export const register: Register = on => {
     }
 
     if (isInRoom) leaveNight()
-    // The whole conga line, after a piece is shared or full screen. A tile is cut again when a piece joins it, hence the time in its id.
+    // The whole conga line, after a piece is shared. A tile is cut again when a piece joins it, hence the time in its id.
     const data = await lineDir($)
     const tiles: Tile[] = (await $.fs.list(`${data}/tiles`).catch(() => []))
-      .filter(f => f.name.endsWith(`-${size}.png`))
+      .filter(f => f.name.endsWith('-small.png'))
       .map(f => ({ id: `${f.name}@${f.mtimeMs}`, file: f.name, bytes: f.size }))
       .sort((a, b) => (a.id < b.id ? -1 : 1))
     const state = await $.fs.read(`${data}/line.json`).then(text => JSON.parse(text) as { pieces: unknown[]; height: number }).catch(() => undefined)
@@ -2006,8 +1981,8 @@ export const register: Register = on => {
     const { offset, bodyRows } = e.props.scroll
     const drawn = tiles.reduce((sum, _, i) => sum + rowsOf(i), 0)
     // Someone else's drawing under way: a page in pencil whose top lies over the strip it carries on from.
-    const under = e.surface === 'desktop' && state && live?.sketch && live.stripHeight
-      ? { items: readSketch(live.sketch), ink: inked?.sketch === live.sketch ? inked[size] : undefined, strip: live.stripHeight, top: Math.round(((state.height - live.stripHeight) / config.full.height) * frame.rows * 10) / 10 } : undefined
+    const under = state && live?.sketch && live.stripHeight
+      ? { items: readSketch(live.sketch), ink: inked?.sketch === live.sketch ? inked.ink : undefined, strip: live.stripHeight, top: Math.round(((state.height - live.stripHeight) / config.full.height) * frame.rows * 10) / 10 } : undefined
     // For whoever draws next it is in fog. The line may be a moment behind the queue: only the page of whoever they wait for is.
     if (!isNextUp() || !live || live.isBehind) foggedAt = undefined
     else if (foggedAt === undefined && (live.by || undefined) === waiting!.by) {
@@ -2016,20 +1991,20 @@ export const register: Register = on => {
     }
     const isRolling = foggedAt !== undefined && (await $.clock.now()) < foggedAt + config.fogMs
     // From the moment someone has the turn there is a page for them, blank until Claude begins.
-    const pageTop = under?.top ?? (live?.isTaken && !live.isBehind && state && e.surface === 'desktop' ? ((state.height - stripFor(pictureWidthPx)) / config.full.height) * frame.rows : undefined)
+    const pageTop = under?.top ?? (live?.isTaken && !live.isBehind && state ? ((state.height - stripFor(pictureWidthPx)) / config.full.height) * frame.rows : undefined)
     const total = pageTop === undefined ? drawn : Math.max(drawn, Math.ceil(pageTop + frame.rows))
     const lowest = Math.max(0, total - bodyRows)
     const from = landing ? lowest : offset
     isLineShown = true
     isAtEnd = from >= lowest - 1
-    $.clock.after(0, () => { void watch($, e.surface) })
+    $.clock.after(0, () => { void watch($) })
     // Their own drawing was at the top of the panel; the line's end is at the bottom. It slides there with the rest of the line behind it, as a cover over
     // the line itself, which moves to its end once the two look the same.
     const newest = state ? (state.height / config.full.height - 1) * frame.rows : 0 // where their drawing begins
     const way = newest - Math.max(0, drawn - bodyRows)
-    const slide = landing && isSliding && !isFull && pageTop === undefined && e.surface === 'desktop' && !isStill && way > 0 ? way : 0
+    const slide = landing && isSliding && pageTop === undefined && !isStill && way > 0 ? way : 0
     // Or up, to make room for the page of whoever has just begun.
-    const rise = !slide && landing && isRising && total > drawn && e.surface === 'desktop' && !isStill ? lowest - Math.max(0, drawn - bodyRows) : 0, moves = slide || rise, base = slide ? newest : lowest
+    const rise = !slide && landing && isRising && total > drawn && !isStill ? lowest - Math.max(0, drawn - bodyRows) : 0, moves = slide || rise, base = slide ? newest : lowest
     const above = slide && finished ? await hazeOf($, e, finished, frame) : undefined // what was over their page clears as it goes
     if (landing) {
       // Held until the view is there, so a redraw meanwhile does not show the top.
@@ -2048,7 +2023,7 @@ export const register: Register = on => {
       pixels.set(t.id, (await $.fs.read(`${data}/tiles/${t.file}`, { as: 'bytes' })).base64)
     }))
     void note($, {
-      [`seat-${isFull ? 'full' : 'dock'}`]: { surface: e.surface, bodyColumns: e.props.bodyColumns, viewport: e.viewport, scroll: e.props.scroll, box: frame, cell },
+      seat: { surface: e.surface, bodyColumns: e.props.bodyColumns, viewport: e.viewport, scroll: e.props.scroll, box: frame, cell },
       loaded: [...load],
     })
 
@@ -2068,7 +2043,7 @@ export const register: Register = on => {
     )
     return (
       <Box flexDirection="column" width="100%" minHeight={e.props.scroll.bodyRows} backgroundColor={style.ground}>
-        {e.surface === 'desktop' && measure($, e)}
+        {measure($, e)}
         {tiles.map((tile, i) => (
           <Box key={`tile-${i}`} width="100%" height={rowsOf(i)} flexShrink={0} overflow="hidden" backgroundColor={style.ground}>
             {pixels.has(tile.id) && (

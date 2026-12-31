@@ -120,7 +120,7 @@ export async function uninstallGame($: EngineInterface, isAll = false): Promise<
 }
 
 /** Fetches the new version with Claude Code's own updater. The desktop app sees that and loads it by itself; a command for it would only show up in the chat. Gives back what to tell the player when it is not simply there. */
-export async function updateGame($: EngineInterface, isInApp: boolean): Promise<string | undefined> {
+export async function updateGame($: EngineInterface): Promise<string | undefined> {
   const { market, plugin } = installedFrom($)
   if (!market || !plugin) return 'This copy of the game was not installed from its home, so it cannot update itself. Install it again to get the newest version.'
   const claude = await program($)
@@ -136,8 +136,7 @@ export async function updateGame($: EngineInterface, isInApp: boolean): Promise<
     return 'The new version is not out everywhere yet. Try again later.'
   }
   // This ends the running copy. Where a session cannot do that, this one is still here a little later.
-  if (!isInApp) await $.command.run({ command: 'reload-plugins' }).catch(() => {})
-  await $.clock.sleep(isInApp ? config.reloadMs : 2000)
+  await $.clock.sleep(config.reloadMs)
   if (outdated === 'offer') outdated = ''
   return 'Claude Conga is updated. Start a new session to play.'
 }

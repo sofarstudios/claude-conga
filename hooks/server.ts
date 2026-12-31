@@ -4,7 +4,7 @@ import { fitName } from './club'
 import { config } from '../config'
 import { clear, dataDir, isWorkingCopy, lineDir, setLine } from './files'
 import { add, addReady, bookOf, prepare, type Book, type Ready } from './picture'
-import { marked, readSketch } from './sketch'
+import { readSketch } from './sketch'
 import { forgetSound } from './player'
 import { lookOf, setStyle, style, styleOf, wordFor, type Style } from './style'
 
@@ -135,7 +135,7 @@ export async function keepName($: EngineInterface, text: string) {
   await $.store.delete('name').catch(() => {})
 }
 
-const onlyShapes = (sketch: string) => marked(sketch).split('\n').filter(row => readSketch(row).length).join('\n')
+const onlyShapes = (sketch: string) => sketch.split('\n').filter(row => readSketch(row).length).join('\n')
 
 /** Sends a drawing: its shapes only, never Claude's plan, which can repeat what the person typed. */
 export async function share($: EngineInterface, ticket: string, sketch: string, where: string): Promise<Said> {
@@ -208,7 +208,7 @@ async function fetchNew($: EngineInterface, isWanted: (isTaken: boolean) => bool
 }
 
 /** How many drawings of other people the line had when it was last on show here. */
-export let othersSeen: { where: string; count: number } | undefined
+let othersSeen: { where: string; count: number } | undefined
 async function othersIn($: EngineInterface, pieces: { player?: string }[]) {
   // Only a key they have: whoever has never been in line has drawn nothing, and gets none for looking.
   const kept = await $.store.get('key').catch(() => undefined) as { key?: string } | undefined, me = kept?.key?.split('.')[0]

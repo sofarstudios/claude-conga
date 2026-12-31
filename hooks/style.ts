@@ -6,7 +6,7 @@ export type Style = {
   name: string
   word: string
   /** How picture/page.html inks it. */
-  ink: 'party' | 'pen' | 'engraving' | 'print'
+  ink: 'party' | 'pen'
   /** What it is drawn on: the bare canvas, and the pane round it. */
   ground: string
   /** Drawn on paper, which has a texture: see starter/paper.svg. Otherwise the disco room is out of focus behind the page. */

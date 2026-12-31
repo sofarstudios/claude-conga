@@ -60,7 +60,7 @@ export function lettered(text: string, isName = false) {
 type Look = { pen: number; fill: string; edge: string; ink: string; isLoading?: boolean; opacity?: number }
 
 /** A long shape with fully round ends, drawn by hand in the same way. */
-export function rounded(w: number, h: number, shake: number, turn: number) {
+function rounded(w: number, h: number, shake: number, turn: number) {
   const m = 5, r = h / 2 - m, flat = w - 2 * m - 2 * r, bend = Math.PI * r, all = 2 * (flat + bend), steps = Math.round(all / 6)
   return `M${Array.from({ length: steps }, (_, i) => {
     const at = (all * i) / steps, left = m + r, right = w - m - r, on = at % (flat + bend), isBack = at >= flat + bend
@@ -169,10 +169,4 @@ export function clubCard(name: string, words: string, ms: number | undefined, mo
   }
   return `<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}" viewBox="0 0 ${width} ${height}"><rect width="${width}" height="${height}" rx="${n(height / 2)}" fill="#000" fill-opacity=".55"/>`
     + put(0, pad, 1) + put(1, pad + each[0]! * tall + gap, 0.65) + (ms === undefined ? '' : `<defs>${used}</defs><g fill="#fff" transform="translate(${n(width - pad - clock)} ${n(y)}) scale(${(tall / HIGH).toFixed(4)})">${ticking(ms, digits)}</g>`) + '</svg>'
-}
-
-/** Words where the button would be, plain, so that nobody tries to press them. A dark edge keeps them clear of the lights. */
-export function clubWords(text: string, width: number, height: number) {
-  const size = Math.max(14, Math.min(24, height * 0.4, (width * 0.9) / (text.length * 0.55)))
-  return `<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}"><text x="${n(width / 2)}" y="${n(height / 2 + size * 0.35)}" text-anchor="middle" font-family="system-ui, sans-serif" font-weight="600" font-size="${n(size)}" fill="#fff" stroke="#1a1430" stroke-width="6" stroke-linejoin="round" paint-order="stroke">${text}</text></svg>`
 }

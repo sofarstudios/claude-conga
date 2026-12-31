@@ -14,7 +14,7 @@ type Made = { loop: string; tails: string[] }
 /** Whether the player has it on, kept from one time to the next. */
 export let isSoundOn = config.music.isOn
 let isRead = false
-export async function readSound($: EngineInterface) {
+async function readSound($: EngineInterface) {
   if (isRead) return
   isRead = true
   const kept = await $.store.get('sound').catch(() => undefined) as { isOn?: boolean } | undefined

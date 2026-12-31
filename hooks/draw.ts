@@ -3,18 +3,18 @@ import type { EngineInterface } from 'claude-code'
 import { config } from '../config'
 import { inPoints, type Marks } from './marks'
 import { ink } from './picture'
-import { marked, readSketch, unmarked } from './sketch'
+import { readSketch } from './sketch'
 import type { Style } from './style'
 
 export type Attached = { mediaType: string; base64: string }
-export type Job = { dir: string; version: number; stripHeight: number; prompt: string; marks?: Marks; sketch?: string; images: Attached[]; signal?: AbortSignal; onText?: (text: string) => void; onInk?: (sketch: string) => void; look?: () => Style; model?: string; measure?: boolean; /** The first of its line: nothing above to carry on from. */ isFirst?: boolean }
+type Job = { dir: string; version: number; stripHeight: number; prompt: string; marks?: Marks; sketch?: string; images: Attached[]; signal?: AbortSignal; onText?: (text: string) => void; onInk?: (sketch: string) => void; look?: () => Style; model?: string; measure?: boolean; /** The first of its line: nothing above to carry on from. */ isFirst?: boolean }
 export type Drawn =
   | { ok: true; sketch: string; modelMs: number; inkMs: number; tokens: number; isCut: boolean }
   | { ok: false; error: string; isCancelled?: boolean }
 
 /** The sketch in the reply: its readable lines, and Claude's plan. */
-export function sketchFrom(text: string, isCut: boolean): { sketch: string } | { error: string } {
-  const whole = marked(isCut ? text.slice(0, text.lastIndexOf('\n') + 1) : text)
+function sketchFrom(text: string, isCut: boolean): { sketch: string } | { error: string } {
+  const whole = isCut ? text.slice(0, text.lastIndexOf('\n') + 1) : text
   if (readSketch(whole).length < 3) return { error: isCut ? 'Claude ran out of time before drawing anything. Try again.' : 'Claude answered without a drawing: ' + text.trim().slice(0, 160) }
   return { sketch: whole.split('\n').filter(row => /^\s*#/.test(row) || readSketch(row).length).join('\n') }
 }
@@ -30,7 +30,7 @@ export async function draw($: EngineInterface, job: Job): Promise<Drawn> {
   ]
   if (!job.isFirst && (job.measure ?? config.sendEdgeMeasurements))
     content.push(words('The hand-offs to pick up, left to right, where they cross the bottom of the strip:\n' + (await $.fs.read(`${job.dir}/edges.txt`))))
-  if (job.sketch) content.push(words('The current drawing:\n' + unmarked(job.sketch)))
+  if (job.sketch) content.push(words('The current drawing:\n' + job.sketch))
   for (const image of job.images) content.push(words('An image the person attached, to reinterpret:'), picture(image.mediaType, image.base64))
   if (job.marks?.length) content.push(words(job.sketch ? config.marker.again : config.marker.guide), words('The strokes:\n' + inPoints(job.marks)))
   content.push(words(`The person's prompt${job.isFirst ? '' : ', written while looking at the strip'}: ${job.prompt || (job.marks?.length ? '(none, only their marks)' : '(none, only the attached image)')}`))

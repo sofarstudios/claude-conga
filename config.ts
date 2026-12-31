@@ -39,8 +39,6 @@ export const config = {
   },
   /** Grey words in the empty chat box during a turn: before the first version, then after it. */
   chatBox: { first: 'Describe what comes next', later: 'Describe a change, or share it' },
-  /** Before the name where no picture can be shown. */
-  emblem: '🪩',
   /** The big button that starts a turn. */
   startButton: 'Get In Line',
   /** What it says, with moving dots, while the turn is made ready: about two seconds. */
@@ -154,9 +152,6 @@ export const config = {
   firstHere: ['This conga line is brand new.', 'Type a prompt to get', 'the drawing started.'],
   /** The start screen's background and lettering. */
   startScreen: { background: '#1a1430', ink: '#ffffff', button: { orange: '#e2683a' } },
-  /** Words on it. */
-  ink: '#2b2b2b',
-  inkError: '#b3261e',
   /** Pictures drawn at once, decoded PNG bytes. The app refuses a tree over 2 MiB. */
   imageBudgetBytes: 2_000_000,
   /** The strip, in pixels as seen in the side pane; scaled up to match on the full-size art. The server takes no more than 240 of the art's own, so in a picture under 480 wide it is a little less. */

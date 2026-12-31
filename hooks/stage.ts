@@ -47,7 +47,7 @@ export function toolLayout(width: number, height: number) {
 export type ToolLayout = ReturnType<typeof toolLayout>
 
 /** The ground the picture stands on, in dots, and where a pitch and a step are. */
-export function grid({ W, H, slim, dot }: ToolLayout) {
+function grid({ W, H, slim, dot }: ToolLayout) {
   const gy = H - (slim ? 11 : 13), m = slim ? 6 : 9, top = Math.round((slim ? 52 : 68) / dot)
   return { gy, m, uw: (W - 2 * m) / 64, y: (pitch: number) => gy - 15 - ((pitch - 62) / 25) * (gy - top - 19) }
 }

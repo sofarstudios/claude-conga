@@ -1,8 +1,6 @@
 // The shorthand Claude draws in: one thing to a line. Read by the panel, for the live sketch, and by the inking.
 //   limb COLOUR WIDTH[>WIDTH] [TEXTURE] PATH     shape COLOUR [TEXTURE] PATH     line COLOUR WIDTH PATH
 //   oval COLOUR X Y RX RY [TILT] [TEXTURE]       dots COLOUR RADIUS X Y X Y ...
-// A drawing has two layers: the form, which is the thing asked for and all that is handed over, and its surroundings. A line with the word `around` in it is one of
-// the surroundings: after the numbers of an oval or dots, before the PATH of the others, where a reader that does not know the word passes over it.
 // Only known words, numbers and path letters get through, so nothing in a sketch can run.
 export const palette: Record<string, string> = {
   yellow: '#e9b13a', orange: '#dd7a35', red: '#c8402f', pink: '#e4788a', purple: '#7d5a94', blue: '#3f6fa8', green: '#4c7a3c',
@@ -12,30 +10,10 @@ export const textures = ['lattice', 'stripes', 'spots', 'scales', 'fur']
 
 const number = (word: string | undefined, low: number, high: number) => { const n = Number(word); return word !== undefined && word !== '' && Number.isFinite(n) ? Math.min(high, Math.max(low, n)) : undefined }
 
-export type Item = { kind: string; colour: string; texture?: string; isAround?: true; [k: string]: any }
-
-const AROUND = 'around'
-/** Claude writes the word once, on a line of its own, and all that follows is around the thing. Here it goes into each of those lines, so that any of them can be read alone. */
-export function marked(text: string) {
-  let isAround = false
-  return text.split('\n').flatMap(row => {
-    if (row.trim().toLowerCase() === AROUND) { isAround = true; return [] }
-    if (!isAround || !row.trim() || /^\s*#/.test(row) || row.split(/\s+/).includes(AROUND)) return [row]
-    const at = /^\s*(shape|limb|line)\s/.test(row) ? row.search(/\s[Mm]\s*[-\d.]/) : row.trimEnd().length
-    return [at < 0 ? row : `${row.slice(0, at)} ${AROUND}${row.slice(at)}`]
-  }).join('\n')
-}
-/** The other way round, for Claude. */
-export function unmarked(sketch: string) {
-  const rows = sketch.split('\n'), isOne = (row: string) => row.split(/\s+/).includes(AROUND) && !/^\s*#/.test(row), around = rows.filter(isOne)
-  return [...rows.filter(row => !isOne(row)), ...(around.length ? [AROUND.toUpperCase(), ...around.map(row => row.replace(` ${AROUND}`, ''))] : [])].join('\n')
-}
+export type Item = { kind: string; colour: string; texture?: string; [k: string]: any }
 
 function one(row: string): Item | undefined {
-  const all = row.trim().split(/\s+/), words = all.filter(w => w !== AROUND), item = plain(words)
-  return item && words.length < all.length ? { ...item, isAround: true } : item
-}
-function plain(words: string[]): Item | undefined {
+  const words = row.trim().split(/\s+/)
   const [kind, colour] = words
   if (!palette[colour]) return
   const texture = words.find(w => textures.includes(w)), rest = words.slice(2).filter(w => w !== texture)
@@ -62,7 +40,7 @@ function plain(words: string[]): Item | undefined {
 export function readSketch(text: string, isWhole = true): Item[] {
   const rows = text.split('\n')
   if (!isWhole) rows.pop()
-  return marked(rows.join('\n')).split('\n').map(one).filter(it => it !== undefined).slice(0, 400)
+  return rows.map(one).filter(it => it !== undefined).slice(0, 400)
 }
 
 /** A drawing in fog, for whoever has to carry it on unseen: over the bare ground, or, with `rollMs`, rolling in from the side over the drawing as they saw it until now. */
@@ -96,8 +74,7 @@ export function pencil(items: Item[], { width, height, strip, paper, line: grey,
     return face(`fill="${paper}"`) + face(`fill="${tint}" fill-opacity="${fill}" stroke="${grey}" stroke-width="4"`)
   }
   let body = ''
-  // what is around the thing is fainter
-  items.forEach((it, i) => { const drawn = it.isAround ? `<g opacity=".6">${draw(it)}</g>` : draw(it); body += i === items.length - 1 ? `<g class="new">${drawn}</g>` : drawn })
+  items.forEach((it, i) => { body += i === items.length - 1 ? `<g class="new">${draw(it)}</g>` : draw(it) })
   return `<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}" viewBox="0 0 1920 1080" fill="none" stroke-linejoin="round">`
     + `<style>.new{animation:a .3s ease-out}@keyframes a{from{opacity:0}}</style>`
     + `<defs><linearGradient id="f" x2="0" y2="1"><stop offset="0" stop-color="#000"/><stop offset="1" stop-color="#fff"/></linearGradient>`

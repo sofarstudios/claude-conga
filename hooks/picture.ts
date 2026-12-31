@@ -158,10 +158,10 @@ export async function bookOf($: EngineInterface, dir: string): Promise<Book> {
 }
 
 /** Inks what someone else is drawing, carrying on from the newest piece here, only to look at: nothing is kept. */
-export async function inkLive($: EngineInterface, dir: string, sketch: string, stripHeight: number): Promise<{ small: string; full: string }> {
+export async function inkLive($: EngineInterface, dir: string, sketch: string, stripHeight: number): Promise<string> {
   const above = `${dir}/pieces/${String((await bookOf($, dir)).pieces.length).padStart(4, '0')}`
   const files = await inChrome($, { job: 'draw', name: 'live', stripHeight, above: await bytes($, `${above}.png`), foot: await bytes($, `${above}-foot.png`) }, sketch, style)
-  return { small: files['live-small.png'].base64, full: files['live-full.png'].base64 }
+  return files['live-small.png'].base64
 }
 
 /** A piece inked and cut for the line in `dir`, not yet part of it: `end` is the line it was made to follow. */
