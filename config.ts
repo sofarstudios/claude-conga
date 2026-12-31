@@ -32,20 +32,16 @@ export const config = {
     background: 'The person made this line of the drawing game Claude Conga, a plugin, by typing its command. The plugin opens the line here by itself, so there is no work to do. If you read this, the plugin has not loaded: use no tools, and answer only with this sentence: Type /conga {number} to open the line.',
     made: 'Line {number} is open in a session of its own. You can find it in the sidebar.',
     ready: 'Line {number} is ready.',
-    /** In the bar, after the button in the disco room. */
-    news: 'Line {number} is in the sidebar',
     here: 'This is line {number}, and it is yours. Press Invite to bring friends.',
     /** How long the app has to show the panel there by itself once they come, before the game opens it again. */
     comeMs: 1200,
   },
   /** What the game says to words typed in a session it opened itself, outside a turn: Claude is not asked. `claude` comes after each. */
-  hush: { start: 'Click Start to begin your turn.', next: "You're next. Hold that thought!", queued: 'You are {n} in line. Hold that thought!', watching: 'Get in line to draw.', claude: 'To talk to Claude, start with "Claude".' },
+  hush: { start: 'Click Start to begin your turn.', next: "You're next. Hold that thought!", queued: 'You are {n} in line. Hold that thought!', watching: 'Press Play to draw.', claude: 'To talk to Claude, start with "Claude".' },
   /** Goes to Claude with whatever is typed while the panel is up in any other session. The player does not see it. */
   quiet: 'The person has the drawing game Claude Conga open beside this chat. If the message is about the game or small talk, answer in one short sentence and start no work. If it asks for work, do it as usual, but keep what you say brief. Do not mention this note.',
   /** Grey words in the empty chat box during a turn: before the first version, then after it. */
   chatBox: { first: 'Describe what comes next', later: 'Describe a change, or share it' },
-  /** The big button that starts a turn. */
-  startButton: 'Get In Line',
   /** What it says, with moving dots, while the turn is made ready: about two seconds. */
   startLoading: 'Loading',
   /** The same button when the server knows a newer version. */
@@ -74,26 +70,33 @@ export const config = {
   nameNoMs: 2500,
   nameRefused: 'That name is not available. Try another',
   nameLeast: 3,
-  /** The big button for those waiting in line. */
-  startOwn: 'Start Your Own Line',
   /** The game bar's button in any line but everyone's, and the two rows it puts in the chat. The link opens the website, which passes the number on. */
   invite: 'Invite',
   invited: { tell: 'Tell your friends to type `/conga {number}` in Claude Code.', link: "Don't have Claude Conga? Share [this link]({link})." },
   inviteCopied: 'Link copied',
-  /** To Get In Line while Claude is in the middle of an answer in the same chat. */
-  chatBusy: 'Claude is still answering in this chat. Get in line when it is done',
-  /** The lobby, big: where they are in line. {n} is their place, as in 2nd. */
-  lobby: { next: ['You are next.'], nextInBar: 'You are next in line', more: ['You are {n}', 'in line.'], drawing: 'is drawing', turn: ['Your turn'], elsewhere: ['Your turn is open', 'in another window'] },
+  /** To Play while Claude is in the middle of an answer in the same chat. */
+  chatBusy: 'Claude is still answering in this chat. Press Play when it is done',
+  /** Where they are in line, after who is drawing. {n} is their place, as in 2nd. */
+  place: 'You are {n} in line',
   /** In place of how many are ahead, while the player's own turn in another window holds up this one. */
   elsewhere: 'You have a turn open in another window',
   /** When a drawing was shared, but the line could not be fetched to show it in. */
   notShown: 'Your drawing is shared, but the line could not be shown just now',
   /** When a drawing is sent too late: the turn is over, and the next person may be drawing. */
-  tooLate: 'The line has moved on. Press Play to draw again',
+  tooLate: 'The line has moved on, so your drawing was not shared',
   /** How long news stays in the game bar. */
   newsMs: 6000,
-  /** The button when others were ahead and it is this player's turn. */
+  /** The bar's button once it is this player's turn, and how long they have to press it. The server goes by this too. */
   startReady: 'Start',
+  startMs: 20_000,
+  /** Not pressed in time, they are behind the others in line. After this many in a row they are out of it, and the first screen says why. */
+  missesOut: 2,
+  missed: 'You missed your turn, so you are at the back of the line',
+  missedOut: 'You missed two turns. Press Play to join again',
+  /** With nothing of a line on this computer yet, Play says Loading until its first drawing is there, but no longer than this. */
+  firstLookMs: 8000,
+  /** How wide a picture is in most panels, until the panel says. */
+  usualWidth: 1117,
   /** Where the server is. Empty: there is none, and the game is played alone. */
   server: 'https://playconga.com',
   /** The server's first address, still good. What a computer keeps for the server is filed under it, so that a move loses nobody's key or drawings. */
@@ -108,8 +111,8 @@ export const config = {
   /** While the line is on screen, this often the game looks for new pieces; six times less often once nothing has come for a while. A private line is asked after more often, as its look can change. */
   watchMs: 10_000,
   watchOwnMs: 5000,
-  /** While they are in another session it only looks whether somebody else has drawn, for the blue dot beside this one: every so often at first, then ever less, and no more after `looks` or once the dot is there. `goneMs` after the bar was last on screen they are elsewhere. `turnMs`: how often it looks whether they are, once their turn has come. */
-  away: { goneMs: 15_000, turnMs: 3000, everyMs: [60_000, 300_000, 900_000], each: 10, looks: 110 },
+  /** While they are in another session it only looks whether somebody else has drawn, for the blue dot beside this one: so many times every so often, then ever less for about a week, and no more after that or once the dot is there. The server cannot tell it by itself without a connection held open, and those cost money. `goneMs` after the bar was last on screen they are elsewhere. `turnMs`: how often it looks whether they are, once their turn has come. */
+  away: { goneMs: 15_000, turnMs: 3000, every: [[60_000, 10], [300_000, 10], [900_000, 90], [3_600_000, 144]] },
   /** The same while someone is drawing, and how often the drawer's game sends what Claude has drawn so far. */
   liveMs: 2000,
   /** And how often it looks while Claude is drawing, so that the finished drawing is inked at once. */
@@ -125,7 +128,7 @@ export const config = {
   gameBar: { ball: '🪩', idle: 'Claude Conga', updated: 'Claude Conga updated to {version}', start: 'Open', starting: 'Loading', drawing: 'Drawing', someone: '{name} is drawing', drawn: 'Keep going or share it.', inking: 'Inking', sharing: 'Sharing', unshared: 'Your drawing is not shared yet', yours: 'Your turn {name}!', leave: 'Leave', skip: 'Skip', dev: 'Dev mode' },
   full: { width: 1920, height: 1080 },
   small: { width: 800, height: 450 },
-  /** How long everything takes to move from one step of the start to the next. */
+  /** What a picture that dissolves into view goes by: it takes 0.7 of this, or 0.45 to go. */
   goMs: 950,
   /** The first button of all, and what the bar says while it is there. */
   playButton: 'Play',
@@ -169,8 +172,8 @@ export const config = {
   turnMs: 3 * 60_000,
   /** The end of a turn in the game bar: orange, then red with other words, then bold with an alert. */
   lastCall: { orangeMs: 60_000, redMs: 30_000, alertMs: 10_000, words: 'Hurry up and finish', alert: '🚨' },
-  /** The same for the minute in which to press Start: only orange. */
-  startCall: { orangeMs: 30_000, redMs: 0, alertMs: 0, words: '', alert: '' },
+  /** The same for the time in which to press Start: only orange. */
+  startCall: { orangeMs: 10_000, redMs: 0, alertMs: 0, words: '', alert: '' },
 
   model: 'sonnet',
   effort: 'low',

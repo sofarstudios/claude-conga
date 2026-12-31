@@ -170,17 +170,18 @@ export function sync($: EngineInterface, isWanted: (isTaken: boolean) => boolean
   return (syncing = syncing.then(() => fetchNew($, isWanted, onPiece, onLive)).catch(error => String((error as Error)?.message ?? error)))
 }
 
-/** For whoever has the next turn and looks at the line: inks what it is missing here but for the last drawing, which they carry on from and may not see yet. Gives back the strip that one was drawn on, or nothing if they have it already or it could not be done. */
-export function upToLast($: EngineInterface, isWanted: () => boolean): Promise<number | undefined> {
-  const strip = syncing.then(async () => {
+/** For whoever has the next turn and looks at the line: inks what it is missing here but for the last drawing, which they carry on from and may not see yet. `onKnown` hears at once the strip that one was drawn on, or nothing if they have it already or the line could not be read. */
+export function upToLast($: EngineInterface, isWanted: () => boolean, onKnown: (stripHeight?: number) => void): Promise<void> {
+  const done = syncing.then(async () => {
     const where = lineName, line = await call($, 'GET', '/lines/1', undefined, where), total = line.pieces?.length ?? 0
-    if (line.status !== 200 || lineName !== where || !isWanted()) return
-    const dir = await lineDir($), book = await bookOf($, dir)
-    if ((book.before ?? 0) + book.pieces.length >= total) return // it would be begun again
-    return await fill($, dir, where, total - 1, line.edits ?? 0, isWanted, () => {}) === undefined ? line.pieces[total - 1].stripHeight as number : undefined
-  }).catch(() => undefined)
-  syncing = strip.then(() => undefined)
-  return strip
+    if (lineName !== where || !isWanted()) return
+    const dir = await lineDir($), book = await bookOf($, dir), isMissing = line.status === 200 && (book.before ?? 0) + book.pieces.length < total
+    onKnown(isMissing ? line.pieces[total - 1].stripHeight : undefined)
+    if (!isMissing) return // it would be begun again
+    await fill($, dir, where, total - 1, line.edits ?? 0, isWanted, () => {})
+  }).catch(() => {})
+  syncing = done.then(() => undefined)
+  return done
 }
 
 /** Prepares this player's own piece while they still look at it, on a line that is up to date. Nothing when it cannot be done early. */

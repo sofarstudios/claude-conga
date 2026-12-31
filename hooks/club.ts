@@ -1,6 +1,5 @@
 // What is written and pressed on the start screen: the name field, the headline and the buttons. The room behind them is in night.ts.
 import { LETTERING, LETTERS, NAME_LETTERS } from './lettering'
-import { ticking } from './night'
 
 const n = (v: number) => String(Math.round(v * 10) / 10)
 
@@ -128,45 +127,4 @@ export function clubTag(text: string, buttonHeight: number) {
   const source = `<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}" viewBox="0 0 ${width} ${height}"><rect width="${width}" height="${height}" rx="${n(height / 2)}" fill="#000"/>`
     + (made ? `<g transform="translate(${n((width - wide) / 2)} ${n((height - high) / 2)}) scale(${(high / made.high).toFixed(4)})" fill="#fff">${made.body}</g>` : `<text x="${n(width / 2)}" y="${n((height + high) / 2)}" text-anchor="middle" font-family="system-ui, sans-serif" font-weight="800" font-size="${n(high * 1.4)}" fill="#fff">${text}</text>`) + '</svg>'
   return { source, width, height }
-}
-
-/** Where a player is in line, said in the title's own letters, and under it who is drawing. A dark edge keeps them clear of the lights. */
-export function clubPlace(lines: string[], small: string, width: number, height: number) {
-  const words = [...lines, ...(small ? [small] : [])].map(text => ({ text, made: lettered(text, true) }))
-  const each = ({ text, made }: (typeof words)[number]) => (made ? made.width / made.high : text.length * 0.95), big = words.slice(0, lines.length)
-  const high = Math.min(height * 0.105, (width * 0.86) / Math.max(...big.map(each))), low = small ? Math.min(high * 0.58, height * 0.062, (width * 0.86) / each(words.at(-1)!)) : 0
-  let y = (height - (high * (1 + 1.62 * (lines.length - 1)) + (small ? high * 0.95 + low : 0))) / 2
-  if (!small) y -= high * 0.81 * (lines.length - 1) // the last line stands where a single one would, and the others above it
-  return `<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}" viewBox="0 0 ${width} ${height}">` + words.map((word, i) => {
-    const isSmall = i >= lines.length, tall = isSmall ? low : high, wide = each(word) * tall, top = y, edge = tall * (isSmall ? 0.4 : 0.3)
-    y += i === lines.length - 1 ? high * 1.95 : high * 1.62
-    return word.made
-      ? `<g transform="translate(${n((width - wide) / 2)} ${n(top)}) scale(${(tall / word.made.high).toFixed(4)})" fill="#fff" stroke="#1a1430" stroke-width="${n((edge * word.made.high) / tall)}" stroke-linejoin="round" paint-order="stroke">${word.made.body}</g><g transform="translate(${n((width - wide) / 2)} ${n(top)}) scale(${(tall / word.made.high).toFixed(4)})" fill="#fff">${word.made.body}</g>`
-      : `<text x="${n(width / 2)}" y="${n(top + tall)}" text-anchor="middle" font-family="system-ui, sans-serif" font-weight="800" font-size="${n(tall * 1.4)}" fill="#fff" stroke="#1a1430" stroke-width="${n(edge)}" stroke-linejoin="round" paint-order="stroke">${word.text.replace(/&/g, '&amp;').replace(/</g, '&lt;')}</text>`
-  }).join('') + '</svg>'
-}
-
-/** In the lobby, under the ball: who is drawing and the time they have left, small and in one row, as wide as it needs to be. Black and see-through like the name field. */
-export function clubCard(name: string, words: string, ms: number | undefined, most: number, height: number) {
-  const pad = height * 0.5, high = height * 0.36, gap = high * 0.62, nought = NAME_LETTERS['0']![0], [dot, stop] = NAME_LETTERS['.']!, long = ms === undefined ? 0 : (3 * nought + dot * 1.4) / HIGH // the time is in the letters of the name
-  const said = [name, words].map(text => ({ text, made: lettered(text, true) })), each = said.map(({ text, made }) => (made ? made.width / made.high : text.length * 0.95))
-  const between = long && gap * 1.8, tall = Math.min(high, (most - 2 * pad - gap - between) / (each[0]! + each[1]! + long)), clock = long * tall, y = (height - tall) / 2 // a very long name makes the words smaller
-  const width = Math.ceil(2 * pad + gap + (each[0]! + each[1]!) * tall + clock + between)
-  const put = (i: number, x: number, opacity: number) => {
-    const { text, made } = said[i]!
-    return made ? `<g transform="translate(${n(x)} ${n(y)}) scale(${(tall / made.high).toFixed(4)})" fill="#fff" fill-opacity="${opacity}">${made.body}</g>`
-      : `<text x="${n(x)}" y="${n(y + tall)}" font-family="system-ui, sans-serif" font-weight="800" font-size="${n(tall * 1.4)}" fill="#fff" fill-opacity="${opacity}">${text.replace(/&/g, '&amp;').replace(/</g, '&lt;')}</text>`
-  }
-  // Each digit is drawn once and used wherever it comes, or the picture would be too big for the app.
-  const used = '0123456789'.split('').map(c => `<path id="d${c}" d="${NAME_LETTERS[c]![1]}"/>`).join('') + `<g id="dd">${[-425, -125].map(y => `<path transform="translate(0 ${y})" d="${stop}"/>`).join('')}</g>` // this font has no colon: two of its full stops
-  const digits = (said: string) => {
-    let x = 0, body = ''
-    for (const c of said) {
-      const cell = c === ':' ? dot * 1.4 : nought // all as wide as a nought, so that nothing moves as it counts
-      body += `<use href="#d${c === ':' ? 'd' : c}" x="${Math.round(x + (cell - (c === ':' ? dot : NAME_LETTERS[c]![0])) / 2)}"/>`; x += cell
-    }
-    return body
-  }
-  return `<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}" viewBox="0 0 ${width} ${height}"><rect width="${width}" height="${height}" rx="${n(height / 2)}" fill="#000" fill-opacity=".55"/>`
-    + put(0, pad, 1) + put(1, pad + each[0]! * tall + gap, 0.65) + (ms === undefined ? '' : `<defs>${used}</defs><g fill="#fff" transform="translate(${n(width - pad - clock)} ${n(y)}) scale(${(tall / HIGH).toFixed(4)})">${ticking(ms, digits)}</g>`) + '</svg>'
 }

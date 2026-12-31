@@ -1,12 +1,11 @@
-// The first minute, on the desktop: Play, the name, in line, your turn. The disco room is in layers, starter/room-*.svg, and each step has a place for every layer.
-// All of it moves on the press, with no easing in, and comes to rest softly.
+// The first screen, on the desktop: Play, and over it a name for whoever has none yet. The disco room is in layers, starter/room-*.svg.
 import { config } from '../config'
 import { haloOf, inHalo } from './layout'
 
-/** 0 Play, 1 the name for whoever has none, 2 the lobby: only with a queue. With none, the button on 0 or 1 says Loading and the turn itself is next, another screen with nothing in between. */
-export type Step = 0 | 1 | 2
-type Place = { x: number; y: number; k: number; o?: number }
-export type Layer = 'beams' | 'glow' | 'flecks' | 'flecks-2' | 'ball' | 'name-1' | 'name-2'
+/** 0 Play, 1 Play with the name over it. After that they are in line, and that is another screen. */
+export type Step = 0 | 1
+type Place = { x: number; y: number; k: number }
+export type Layer = 'beams' | 'glow' | 'flecks' | 'ball' | 'name-1' | 'name-2'
 
 /** The room's picture and the ball's own: how big they are, and where in each the ball's middle is. */
 const ROOM = { width: 1190, height: 2200, x: 595, y: 186 }, BALL = { width: 320, height: 332, x: 160, y: 186 }, SIGN = { width: 640, height: 140 }
@@ -18,27 +17,23 @@ const n = (v: number) => String(Math.round(v * 100) / 100)
 /** Where everything goes in a panel this big, in its own pixels. */
 export function nightLayout(width: number, height: number) {
   const u = Math.min(1.6, width / PANEL.width, height / PANEL.least), spare = Math.max(0, height - PANEL.height * u), mid = width / 2, c = Math.max(u, 0.85) // what is read and pressed never gets very small
-  const ballAt = [121 * u, 107 * u, 67 * u], size = [0.648, 0.625, 0.477].map(k => k * u) // of the ball: only a nudge for the name, and to its place once in line
+  const ballAt = [121 * u, 107 * u], size = [0.648, 0.625].map(k => k * u) // of the ball: only a nudge for the name
   const beamsAt = (step: Step): Place => { // they always come out of the ball's middle, and always reach every edge
     const y = ballAt[step]!, k = Math.max(size[step]!, width / ROOM.width, (height - y) / (ROOM.height - ROOM.y)); return { x: mid - ROOM.x * k, y: y - ROOM.y * k, k }
   }
-  const titleTop = [246 * u + spare * 0.18, 228 * u + spare * 0.16, 200 * u + spare * 0.16], titleK = [0.65, 0.6, 0.57].map(k => k * u)
-  const sign = (step: Step, line: 0 | 1): Place => ({ x: mid - (SIGN.width / 2) * titleK[step]!, y: titleTop[step]! + line * 131 * titleK[step]!, k: titleK[step]!, o: step < 2 ? 1 : 0 })
-  const fleckK = beamsAt(0).k, down = [0, 9, 26] // the lights sink a little as the ball goes up
+  const titleTop = [246 * u + spare * 0.18, 228 * u + spare * 0.16], titleK = [0.65, 0.6].map(k => k * u)
+  const sign = (step: Step, line: 0 | 1): Place => ({ x: mid - (SIGN.width / 2) * titleK[step]!, y: titleTop[step]! + line * 131 * titleK[step]!, k: titleK[step]! })
+  const fleckK = beamsAt(0).k, down = [0, 9] // the lights sink a little as the ball goes up
   const at = (layer: Layer, step: Step): Place => layer === 'beams' || layer === 'glow' ? beamsAt(step)
-    : layer === 'flecks' || layer === 'flecks-2' ? { ...beamsAt(0), y: beamsAt(0).y + down[step]! * u, k: fleckK }
+    : layer === 'flecks' ? { ...beamsAt(0), y: beamsAt(0).y + down[step]! * u, k: fleckK }
     : layer === 'ball' ? { x: mid - BALL.x * size[step]!, y: ballAt[step]! - BALL.y * size[step]!, k: size[step]! }
     : sign(step, layer === 'name-1' ? 0 : 1)
-  // Get In Line is as big as Play and where Play was, so that one turns into the other; the name is just above it.
+  // Play is in one place, with the name just above it or not.
   const button = { width: Math.round(204 * c), height: Math.round(44 * c) }, playTop = 530 * u + spare * 0.4, gap = 12 * c, headHigh = Math.round(34 * c)
   return {
     at, u,
     play: { ...button, top: playTop },
-    own: button, // in the lobby, at the bottom: every orange button is the same size
     who: { top: playTop - button.height - gap - headHigh, gap },
-    // In the lobby where they are in line stands right above where Start comes later. Who is drawing, and for how long, is a small thing right under the ball.
-    line: { top: playTop - 26 * u - 42 * u - 150 * u, width, height: Math.round(300 * u) },
-    card: { most: Math.round(width * 0.88), height: Math.round(28 * c), top: ballAt[2]! + 128 * size[2]! + 14 * u },
     ball: (step: Step) => { const r = 128 * size[step]!; return { x: mid - r, y: ballAt[step]! - r, size: 2 * r } },
     head: { width: button.width, height: headHigh },
     field: button,
@@ -47,13 +42,12 @@ export function nightLayout(width: number, height: number) {
   }
 }
 
-const moved = ({ x, y, k, o = 1 }: Place) => `transform:translate(${n(x)}px,${n(y)}px) scale(${Math.round(k * 1e5) / 1e5});opacity:${o}`
+const moved = ({ x, y, k }: Place) => `transform:translate(${n(x)}px,${n(y)}px) scale(${Math.round(k * 1e5) / 1e5})`
 
-/** A layer in a picture as big as the panel. Given `from`, it goes from there to its place as soon as it is shown. */
-export function layerSvg(source: string, to: Place, from: Place | undefined, width: number, height: number) {
+/** A layer in its place, in a picture as big as the panel. */
+export function layerSvg(source: string, to: Place, width: number, height: number) {
   const [, w, h] = /viewBox="0 0 (\d+) (\d+)"/.exec(source) ?? []
-  const move = from ? `@keyframes go{from{${moved(from)}}}.go{animation:go ${config.goMs}ms cubic-bezier(.33,1,.68,1)}@media(prefers-reduced-motion:reduce){.go{animation:none}}` : ''
-  return `<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}" viewBox="0 0 ${width} ${height}"><style>.go{${moved(to)}}${move}</style><g class="go">${source.replace('<svg ', `<svg width="${w}" height="${h}" `)}</g></svg>`
+  return `<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}" viewBox="0 0 ${width} ${height}"><style>.go{${moved(to)}}</style><g class="go">${source.replace('<svg ', `<svg width="${w}" height="${h}" `)}</g></svg>`
 }
 
 /** The room out of focus, behind the blurred drawing above; it goes when that does, see `clearing`. One blur over another with a soft edge between has no seam, so nothing is ever joined up. */
