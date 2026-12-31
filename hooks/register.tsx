@@ -1240,7 +1240,7 @@ async function timeUp($: EngineInterface, mine: Turn) {
   }
   const wasDrawn = mine.shown > 0 // they had asked to throw it away, and not yet said they would keep it
   giveUp($)
-  tell($, wasDrawn ? 'Time is up. Your drawing was not shared.' : 'Time is up, so this turn is a pass.')
+  tell($, wasDrawn ? 'Time is up. Your drawing was not shared.' : 'Time is up, so this turn is skipped.')
 }
 
 async function holdClock($: EngineInterface, mine: Turn) {
@@ -1523,7 +1523,7 @@ export const register: Register = on => {
     void note($, { lastPrompt: { origin: e.origin.kind, attachments: images.length, wasMidTurn: !!e.turnId } })
     $.ui.invalidate('ui.render')
     return next(e.text.trim() ? e : { ...e, text })
-  }).catch(($, e, next) => (next.called ? next(e) : { drop: 'Claude Conga could not read that prompt. Try again, or press Pass.' }))
+  }).catch(($, e, next) => (next.called ? next(e) : { drop: 'Claude Conga could not read that prompt. Try again, or press Skip.' }))
 
   on('turn.start', ($, e, next) => {
     if (e.agentId === undefined) {
@@ -1618,7 +1618,7 @@ export const register: Register = on => {
         {opening}
         {!inLine.offer && inviting}
         {inLine.offer && finished && isOpen && <Button key="ready" label={config.startReady} variant="primary" onPress={() => { closeDeck($); void startOnce($, paneWidthPx) }} />}
-        <Button key="leave" label={inLine.offer ? config.gameBar.pass : config.gameBar.leave} onPress={() => leaveLine($)} />
+        <Button key="leave" label={inLine.offer ? config.gameBar.skip : config.gameBar.leave} onPress={() => leaveLine($)} />
       </Box>
     )
     if (!mine && finished?.unsent && finished.error) return ( // not while it is sent for the first time: then all is as after any Share
@@ -1667,7 +1667,7 @@ export const register: Register = on => {
         {mine.isAskingToCancel && <Button key="keep" label="Keep drawing" onPress={() => { mine.isAskingToCancel = false; $.ui.invalidate('ui.render') }} />}
         {mine.isAskingToCancel
           ? <Button key="discard" label="Throw away" onPress={() => giveUp($)} />
-          : <Button key="cancel" label={config.gameBar.pass} onPress={() => {
+          : <Button key="cancel" label={config.gameBar.skip} onPress={() => {
               if (!mine.tries && !mine.marks) return giveUp($)
               mine.isAskingToCancel = true
               $.ui.invalidate('ui.render')
