@@ -153,7 +153,7 @@ type Turn = {
 }
 let turn: Turn | undefined
 /** In line on the server; `isElsewhere` while another window of theirs has the turn. With an offer it is this player's turn, once they press Start, and `isTaken` once they have. `ahead` is how many come before them, once the server has said. */
-type Offer = { look?: Style; from: string | null; isTaken?: boolean; isFirst: boolean; ticket: string; stripHeight: number; dir: string; startBy: number; ready: Promise<Made> }
+type Offer = { look?: Style; from: string | null; /** Nobody else is in line, so there is no one to skip to. */ isAlone?: boolean; isTaken?: boolean; isFirst: boolean; ticket: string; stripHeight: number; dir: string; startBy: number; ready: Promise<Made> }
 type Waiting = { isElsewhere?: boolean; ahead?: number; by?: string; /** When the time of whoever is drawing is up, if the server says. */ until?: number; offer?: Offer }
 let waiting: Waiting | undefined
 /** What is kept of a turn on the server, so that it can be picked up again after the app was closed. */
@@ -721,6 +721,8 @@ async function backToYourName($: EngineInterface) {
 async function askTurn($: EngineInterface, mine: Waiting): Promise<string | undefined> {
   await readName($) // after a reload at the line nothing has asked for it yet
   const where = lineName, said = await call($, 'POST', '/turns', { stripHeight: stripFor(paneWidthPx || config.usualWidth), isHeld: true, ...(playerName && { name: playerName }) })
+  // Before the buttons come, so that they do not move. Without an answer they can skip.
+  const isAlone = said.status === 200 && (await call($, 'GET', '/lines', undefined, where)).waiting === 0
   if (waiting !== mine) { // they left the line meanwhile
     if (said.status === 200) void call($, 'DELETE', `/turns/${said.ticket}`, undefined, where) // they may be in another line by now, with a turn of its own
     return
@@ -743,7 +745,7 @@ async function askTurn($: EngineInterface, mine: Waiting): Promise<string | unde
     const now = await $.clock.now(), dir = `${await dataDir($)}/turns/${now}`
     const look = finished ? style : lookHere(said.style) // over the line, all stays in the look that is on show, and changes with it later
     if (!finished) await wear($, look)
-    mine.offer = { look, from: said.from ?? null, isFirst: !said.from, ticket: said.ticket, stripHeight: said.stripHeight, dir, startBy: now + said.msLeft, ready: startFrom($, said.from, said.stripHeight, dir) }
+    mine.offer = { look, from: said.from ?? null, isAlone, isFirst: !said.from, ticket: said.ticket, stripHeight: said.stripHeight, dir, startBy: now + said.msLeft, ready: startFrom($, said.from, said.stripHeight, dir) }
     await hold($, { ticket: said.ticket, line: lineName, at: await filedAs($) })
     if (seenAt) void callBackTo($, mine)
     $.clock.after(said.msLeft, () => missTurn($, mine))
@@ -1682,7 +1684,7 @@ export const register: Register = on => {
         {opening}
         {!inLine.offer && inviting}
         {inLine.offer && finished && isOpen && <Button key="ready" label={config.startReady} variant="primary" onPress={() => { closeDeck($); void startOnce($, paneWidthPx) }} />}
-        {inLine.offer && <Button key="skip" label={config.gameBar.skip} onPress={() => skipTurn($)} />}
+        {inLine.offer && !inLine.offer.isAlone && <Button key="skip" label={config.gameBar.skip} onPress={() => skipTurn($)} />}
         <Button key="leave" label={config.gameBar.leave} onPress={() => leaveLine($)} />
       </Box>
     )
