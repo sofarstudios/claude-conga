@@ -538,7 +538,7 @@ async function drawNow($: EngineInterface, stopped: AbortSignal | undefined): Pr
 }
 /** 1st, 2nd, 3rd, 4th, 11th, 21st. */
 const nth = (place: number) => place + ((place % 100 > 10 && place % 100 < 14) ? 'th' : ['th', 'st', 'nd', 'rd'][place % 10] ?? 'th')
-/** Their place in line, in the bar, where nothing ends in a full stop. */
+/** Their place in line, in the bar. It ends in a full stop, unlike the bar's other words. */
 const placeWords = (ahead: number) => config.place.replace('{n}', nth(ahead + 1))
 /** What someone who gave no name is called while they draw: nobody is just someone. */
 let stranger = ''
