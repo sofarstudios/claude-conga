@@ -153,7 +153,7 @@ type Turn = {
 }
 let turn: Turn | undefined
 /** In line on the server; `isElsewhere` while another window of theirs has the turn. With an offer it is this player's turn, once they press Start, and `isTaken` once they have. `ahead` is how many come before them, once the server has said. */
-type Offer = { look?: Style; from: string | null; /** Nobody else is in line, so there is no one to skip to. */ isAlone?: boolean; isTaken?: boolean; isFirst: boolean; ticket: string; stripHeight: number; dir: string; startBy: number; ready: Promise<Made> }
+type Offer = { look?: Style; from: string | null; /** Nobody else is in line, so there is no one to skip to. */ isAlone?: boolean; /** How many drawings the line has, so that the last one is known to be the one they carry on. */ after?: number; /** They could see that drawing clearly until it came, so the fog rolls in over it. */ isWatched: boolean; isTaken?: boolean; isFirst: boolean; ticket: string; stripHeight: number; dir: string; startBy: number; ready: Promise<Made> }
 type Waiting = { isElsewhere?: boolean; ahead?: number; by?: string; /** When the time of whoever is drawing is up, if the server says. */ until?: number; offer?: Offer }
 let waiting: Waiting | undefined
 /** What is kept of a turn on the server, so that it can be picked up again after the app was closed. */
@@ -336,6 +336,8 @@ let noted: string | undefined
 const isNextUp = () => !!finished && !!waiting && !waiting.ahead // as long as the server has not said, they may be
 /** Since when that page is in fog: it rolls in over a drawing they had been watching, and is there from the first line of any other. */
 let foggedAt: number | undefined
+/** The last turn they were offered in this line. The drawing it carries on is in fog also after a turn that came to nothing, until the server says that others are ahead. */
+let veiled: Offer | undefined
 
 let lookNow = () => {}
 /** Looks for new pieces while the line is on screen, and stops by itself when it is not. */
@@ -665,6 +667,7 @@ let misses = 0
 async function getInLine($: EngineInterface) {
   if (waiting || await pickUp($)) return
   misses = 0
+  veiled = undefined
   const mine = waiting = {} as Waiting
   const trouble = await askTurn($, mine)
   if (waiting !== mine) return
@@ -745,7 +748,8 @@ async function askTurn($: EngineInterface, mine: Waiting): Promise<string | unde
     const now = await $.clock.now(), dir = `${await dataDir($)}/turns/${now}`
     const look = finished ? style : lookHere(said.style) // over the line, all stays in the look that is on show, and changes with it later
     if (!finished) await wear($, look)
-    mine.offer = { look, from: said.from ?? null, isAlone, isFirst: !said.from, ticket: said.ticket, stripHeight: said.stripHeight, dir, startBy: now + said.msLeft, ready: startFrom($, said.from, said.stripHeight, dir) }
+    mine.offer = { look, from: said.from ?? null, isAlone, after: said.after, isWatched: !!finished && !(veiled && veiled.after === said.after), isFirst: !said.from, ticket: said.ticket, stripHeight: said.stripHeight, dir, startBy: now + said.msLeft, ready: startFrom($, said.from, said.stripHeight, dir) }
+    veiled = mine.offer
     await hold($, { ticket: said.ticket, line: lineName, at: await filedAs($) })
     if (seenAt) void callBackTo($, mine)
     $.clock.after(said.msLeft, () => missTurn($, mine))
@@ -817,7 +821,7 @@ async function askAgain($: EngineInterface, mine: Waiting) {
 /** Out of the line, and back to Play. */
 function leaveLine($: EngineInterface) {
   const mine = waiting
-  waiting = finished = live = foggedAt = undefined
+  waiting = finished = live = foggedAt = veiled = undefined
   void update($, isAtLine, () => false)
   if (mine?.offer) void letGo($, mine.offer.ticket)
   else if (mine) void call($, 'DELETE', '/turns')
@@ -1488,14 +1492,14 @@ export const register: Register = on => {
     return next(e)
   })
 
-  // Rows under the app's own as /conga is typed: whole commands for its name, then the word alone after it.
+  // Rows under the app's own once there is a space after /conga. None before it: /conga is all it takes to play.
   on('prompt.autocomplete', async ($, e, next) => {
     const { suggestions } = await next(e), before = e.text.slice(0, e.start), token = e.token.toLowerCase()
-    const isName = !before && token.length > 2 && '/conga'.startsWith(token), isLook = /^\/conga\s+style\s+$/i.test(before)
-    if (isGone || !(isName || isLook || /^\/conga\s+$/i.test(before)) || !(await server($)) || await isElsewhere($)) return { suggestions }
-    const looks = Object.values(styles).map(look => [isLook ? look.word : `style ${look.word}`, config.command.style.row.replace('{name}', look.name)])
-    const rows = [...(isLook ? [] : Object.entries(config.command.words)), ...looks].filter(([word]) => isName || (word!.startsWith(token) && word !== token))
-    return { suggestions: [...suggestions, ...rows.map(([word, description]) => ({ text: isName ? `/conga ${word}` : word!, description: description! }))] }
+    const isLook = /^\/conga\s+style\s+$/i.test(before)
+    if (isGone || !(isLook || /^\/conga\s+$/i.test(before)) || !(await server($)) || await isElsewhere($)) return { suggestions }
+    const looks = Object.values(styles).map(look => [look.word, config.command.style.row.replace('{name}', look.name)])
+    const rows = (isLook ? looks : Object.entries(config.command.words)).filter(([word]) => word!.startsWith(token) && word !== token)
+    return { suggestions: [...suggestions, ...rows.map(([word, description]) => ({ text: word!, description: description! }))] }
   })
 
   on('command.run', { command: 'conga' }, async ($, e) => {
@@ -2003,7 +2007,7 @@ export const register: Register = on => {
       .filter(f => f.name.endsWith('-small.png'))
       .map(f => ({ id: `${f.name}@${f.mtimeMs}`, file: f.name, bytes: f.size }))
       .sort((a, b) => (a.id < b.id ? -1 : 1))
-    const state = await $.fs.read(`${data}/line.json`).then(text => JSON.parse(text) as { pieces: unknown[]; height: number; cut?: number }).catch(() => undefined)
+    const state = await $.fs.read(`${data}/line.json`).then(text => JSON.parse(text) as { pieces: { top: number; stripHeight: number }[]; before?: number; height: number; cut?: number }).catch(() => undefined)
     // The last tile is rarely full; show only the part that holds drawing.
     const lastPart = state ? (state.height - (tiles.length - 1) * config.full.height) / config.full.height : 1
     const rowsOf = (i: number) => (i === tiles.length - 1 ? Math.max(1, Math.ceil(frame.rows * lastPart)) : frame.rows)
@@ -2011,12 +2015,16 @@ export const register: Register = on => {
     const { offset, bodyRows } = e.props.scroll
     const drawn = tiles.reduce((sum, _, i) => sum + rowsOf(i), 0)
     // Someone else's drawing under way: a page in pencil whose top lies over the strip it carries on from.
-    const under = live?.sketch && live.stripHeight
-      ? { items: readSketch(live.sketch), ink: inked?.sketch === live.sketch ? inked.ink : undefined, strip: live.stripHeight, top: state ? Math.round(((state.height - cutOf(live.sketch) - live.stripHeight) / config.full.height) * frame.rows * 10) / 10 : 0 } : undefined
+    // The drawing they carry on may be in the line here already, as one of their own is, or one they saw before others passed: then the fog lies over it there.
+    const veil = finished && waiting && (waiting.offer ?? (waiting.ahead === undefined ? veiled : undefined)), last = state?.pieces.at(-1)
+    const here = veil?.from && last && (state!.before ?? 0) + state!.pieces.length === veil.after
+      ? { items: readSketch(veil.from), ink: undefined, strip: last.stripHeight, top: Math.round((last.top / config.full.height) * frame.rows * 10) / 10 } : undefined
+    const under = here ?? (live?.sketch && live.stripHeight
+      ? { items: readSketch(live.sketch), ink: inked?.sketch === live.sketch ? inked.ink : undefined, strip: live.stripHeight, top: state ? Math.round(((state.height - cutOf(live.sketch) - live.stripHeight) / config.full.height) * frame.rows * 10) / 10 : 0 } : undefined)
     // For whoever draws next it is in fog. The line may be a moment behind the queue: only the page of whoever they wait for is.
-    if (!isNextUp() || !live || live.isBehind) foggedAt = undefined
-    else if (foggedAt === undefined && (live.by || undefined) === waiting!.by) {
-      foggedAt = under && !isStill ? await $.clock.now() : -Infinity
+    if (!here && (!isNextUp() || !live || live.isBehind)) foggedAt = undefined
+    else if (foggedAt === undefined && (here || (live!.by || undefined) === waiting!.by)) {
+      foggedAt = under && !isStill && (!here || waiting!.offer?.isWatched) ? await $.clock.now() : -Infinity
       if (foggedAt > 0) $.clock.after(config.fogMs, () => $.ui.invalidate('ui.render'))
     }
     const isRolling = foggedAt !== undefined && (await $.clock.now()) < foggedAt + config.fogMs
@@ -2062,9 +2070,9 @@ export const register: Register = on => {
     const spare = tiles.length || pageTop !== undefined ? Math.max(total, bodyRows) - endAt : 0, noteTall = 150, sheet = await bare($, e, spare, cell, style), { Svg: Picture } = $.ui.resolve(e) as any, now = await $.clock.now()
     const isTheirs = pageTop !== undefined && !!finished && !!waiting?.offer
     // Who is drawing: until there is something to see, or over the fog for as long as it lasts. Not while the page is on its way: it is said once that is there.
-    const isSaid = pageTop !== undefined && spare > 0 && !isTheirs && !moves && (!under || foggedAt !== undefined)
+    const isSaid = pageTop !== undefined && spare > 0 && !isTheirs && !here && !moves && (!under || foggedAt !== undefined)
     if (!isSaid && !moves) noted = undefined
-    const middle = total - Math.min(bodyRows, total - endAt) / 2, halo = under && style.ground // of what can be seen of the page
+    const middle = total - Math.min(bodyRows, total - (here ? here.top + (here.strip / config.full.height) * frame.rows : endAt)) / 2, halo = under && style.ground // of what can be seen of the page
     const said = isSaid && (
       <Box key="who-draws" position="absolute" top={Math.max(endAt && endAt + 1, middle - noteTall / cell.height / 2)} left={0} width="100%" justifyContent="center">
         <Picture source={once('who-draws', `${live!.by} ${live!.endsAt} ${width} ${style.word} ${halo}`, () => {
@@ -2095,7 +2103,7 @@ export const register: Register = on => {
         ))}
         {total > drawn && <Box key="room-below" width="100%" height={total - drawn} flexShrink={0} />}
         {spare > 0 && <Box key="below" position="absolute" top={endAt} left={0} width="100%" height={spare} overflow="hidden">{sheet}</Box>}
-        {under && (foggedAt === undefined || isRolling) && pencilled($, e, under, frame, cell)}
+        {under && !here && (foggedAt === undefined || isRolling) && pencilled($, e, under, frame, cell)}
         {under && foggedAt !== undefined && fogged($, e, under, isRolling ? foggedAt : undefined, frame, cell)}
         {said}
         {cue}
