@@ -1175,9 +1175,20 @@ const replies = new Map<string, string>()
 async function openLine($: EngineInterface, number: string) {
   const line = lineFrom(number)!
   await goTo($, line)
-  const trouble = await openGame($)
-  if (trouble) await update($, isPlaying, () => true, { lasts: 'transcript' }) // nobody is looking yet: the bar has Open
-  return forLine(trouble ? config.lineSession.closed : config.lineSession.here, line)
+  // Such a session starts behind the one on screen, so there is mostly nothing to show the panel on yet. The app keeps it until they come: they have nothing to type.
+  if (await openGame($)) {
+    isToOpen = true
+    await update($, isPlaying, () => true, { lasts: 'transcript' })
+  }
+  return forLine(config.lineSession.here, line)
+}
+/** The panel was opened with nobody looking. */
+let isToOpen = false
+/** They have come to the session: should the app not have shown the panel by itself, it is opened again. */
+function openForThem($: EngineInterface) {
+  if (!isToOpen) return
+  isToOpen = false
+  $.clock.after(config.lineSession.comeMs, () => { if (!isUp && !turn && !waiting) void openGame($) })
 }
 
 /** Pinned or unpinned in the app's own sidebar: the button is there again, or goes. */
@@ -1712,6 +1723,7 @@ export const register: Register = on => {
   on('ui.message', { component: 'AbovePrompt' }, async ($, e, next) => {
     if (e.element === 'bar') {
       seenAt = await $.clock.now()
+      openForThem($)
       if (await server($)) guard($)
     }
     return next(e)

@@ -35,7 +35,8 @@ export const config = {
     /** In the bar, after the button in the disco room. */
     news: 'Line {number} is in the sidebar',
     here: 'This is line {number}, and it is yours. Press Invite to bring friends.',
-    closed: 'This is line {number}, and it is yours. Type /conga to open it.',
+    /** How long the app has to show the panel there by itself once they come, before the game opens it again. */
+    comeMs: 1200,
   },
   /** Grey words in the empty chat box during a turn: before the first version, then after it. */
   chatBox: { first: 'Describe what comes next', later: 'Describe a change, or share it' },
