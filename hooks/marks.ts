@@ -17,7 +17,10 @@ export function marksPicture(marks: Marks, { width, height, thick, colour, opaci
     for (let i = 2; i < p.length - 2; i += 2) d += `L${by(i, i - 2)}Q${p[i]} ${p[i + 1]} ${by(i, i + 2)}`
     return d + `L${p.at(-2)} ${p.at(-1)}`
   }
-  return `<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}" viewBox="0 0 1920 1080"><g fill="none" stroke="${colour}" stroke-width="${thick}" stroke-linecap="round" stroke-linejoin="round" opacity="${opacity}">${marks.map(p => `<path d="${path(p)}"/>`).join('')}</g></svg>`
+  // A picture may have 131,072 characters. Someone who draws a great deal gets the same lines with fewer points.
+  const all = marks.map(p => `<path d="${path(p)}"/>`).join(''), each = Math.ceil(all.length / 100_000)
+  const body = each < 2 ? all : marks.map(p => `<path d="${path(p.filter((_, i) => (i >> 1) % each === 0 || i >= p.length - 2))}"/>`).join('')
+  return `<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}" viewBox="0 0 1920 1080"><g fill="none" stroke="${colour}" stroke-width="${thick}" stroke-linecap="round" stroke-linejoin="round" opacity="${opacity}">${body}</g></svg>`
 }
 
 /** Fewer points, the same shape: none that is left out lies further than `off` from the line between its neighbours. */
